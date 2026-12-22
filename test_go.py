@@ -424,6 +424,10 @@ func Pointer(wPtr *Wrapper, units, extra int) int {
 func Value(w Wrapper, units, extra int) int {
     /*😀*/ return (Wrapper.Price)(w, units, extra)
 }
+func makeWrapper() Wrapper { return Wrapper{} }
+func Temporary(units, extra int) int {
+    /*😀*/ return makeWrapper().Price(units, extra)
+}
 """
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "repos"
@@ -464,10 +468,13 @@ func Value(w Wrapper, units, extra int) int {
                     self.assertIsNone(shop.execute(
                         "SELECT 1 FROM edges WHERE path LIKE 'sibling/%'"
                     ).fetchone())
-                    for line in (3, 6, 9):
+                    for line in (3, 6, 9, 13):
                         with self.assertRaises(ValueError):
                             graph.run(shop, "get_evidence", path="sibling/api.go", line=line,
                                       digest=digests["sibling"])
+                        with self.assertRaises(ValueError):
+                            graph.run(sibling, "get_evidence", path="shop/api.go", line=line,
+                                      digest=digests["shop"])
                     self.check_rebuild(db, root)
 
     def check_pointer_sites(self, view, repo, digest, pointer_embedded, method_file):
@@ -478,13 +485,18 @@ func Value(w Wrapper, units, extra int) int {
             ("Bound", 3, "w.Price(units, extra)"),
             ("Pointer", 6, "((*Wrapper).Price)(wPtr, units, extra)"),
             ("Value", 9, "(Wrapper.Price)(w, units, extra)"),
+            ("Temporary", 13, "makeWrapper().Price(units, extra)"),
         ):
             ref = dict(path=f"{repo}/api.go", line=line, digest=digest)
-            prefix = "/*😀*/ " if name == "Value" else ""
+            prefix = "/*😀*/ " if name in ("Value", "Temporary") else ""
             excerpt = graph.run(view, "get_evidence", **ref)["untrusted_excerpt"]
-            self.assertIn(prefix + "return " + call, excerpt)
+            self.assertEqual(excerpt, f"    {prefix}return {call}")
             caller = f"go:{repo}/api.go.{name}"
-            resolved = name != "Value" or pointer_embedded
+            if name == "Temporary":
+                factory = f"go:{repo}/api.go.makeWrapper"
+                expected.append((caller, "go_calls", factory, line))
+                self.check_paths(view, ref, caller, factory, ["go_calls"])
+            resolved = name in ("Bound", "Pointer") or pointer_embedded
             if not resolved:
                 samples.append(dict(ref, column=19, name="Price", reason="no_declaration"))
             for src, rel, dst in (
