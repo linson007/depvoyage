@@ -817,6 +817,44 @@ async def refund(total, order):
 
         self.check_await_refresh(helper, source, wrapped, expected_edges)
 
+    def test_shared_row_refresh(self):
+        helper = """async def convert(value, *, rate):
+    return value, rate
+"""
+        source = """from .money import convert as fetch
+
+async def refund(total, order):
+    rate = order.rate
+    rows = [(fetch(total, rate=rate), [
+        await fetch(order.extra, rate=rate)])]
+    total = order.next
+    rate = order.next_rate
+    for first, [second] in rows:
+        pass
+    for left, [right] in rows:
+        pass
+"""
+        changed = source.replace("left, [right]", "left, right")
+
+        def expected_edges(caller, factory, prefix, param, unpacked):
+            edges = []
+            for line, arg in ((5, "total"), (6, "order.extra")):
+                edges.extend([
+                    (caller, "py_calls", factory, line),
+                    (prefix + arg, "py_argument", param + "value", line),
+                    (prefix + "rate@4.4", "py_argument", param + "rate", line),
+                ])
+            edges.extend([
+                (factory, "py_result", prefix + "first", 5),
+                (factory, "py_result", prefix + "second", 6),
+                (factory, "py_result", prefix + "left", 5),
+            ])
+            if unpacked:
+                edges.append((factory, "py_result", prefix + "right", 6))
+            return edges
+
+        self.check_await_refresh(helper, source, changed, expected_edges)
+
     def check_await_refresh(self, helper, source, wrapped, expected_edges):
         self.api.write_text(source)
         self.helper.write_text(helper)

@@ -357,6 +357,7 @@ def reaching_literal(loop, start, offset, blocks, parents, writes, read_builtins
     pending = [(start, offset)]
     seen = set()
     literal = None
+    prior_patterns = set()
     while pending:
         block, end = pending.pop()
         if (block, end) in seen:
@@ -373,6 +374,12 @@ def reaching_literal(loop, start, offset, blocks, parents, writes, read_builtins
                     return None
                 literal = stmt.value
                 break
+            # Only defer the bare header read. The predecessor walk still
+            # checks target writes, body paths and the loop's else block.
+            if (isinstance(stmt, ast.For) and isinstance(stmt.iter, ast.Name)
+                    and stmt.iter.id == name and isinstance(stmt.target, (ast.Tuple, ast.List))):
+                prior_patterns.add(stmt.target)
+                continue
             # Even a simple alias could expose a mutable row.
             if unsafe_read(stmt, header_only=True):
                 return None
@@ -381,6 +388,17 @@ def reaching_literal(loop, start, offset, blocks, parents, writes, read_builtins
                 if parent is None:
                     return None
                 pending.append((parent, len(blocks[parent])))
+    if literal is None:
+        return None
+    for pattern in prior_patterns:
+        # A target holding a nested sequence could mutate it through an
+        # alias without another read of the collection name.
+        sources = {target: [] for target in loop_targets(pattern)}
+        if not all(match_row(pattern, row, sources) for row in literal.elts):
+            return None
+        if any(isinstance(item, (ast.List, ast.Tuple))
+               for items in sources.values() for item in items):
+            return None
     return literal
 
 

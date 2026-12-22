@@ -390,6 +390,71 @@ async def run(x, a, b, c, d, e):
                 self.assertEqual({e["source"] for e in edges if e["line"] == (12 if named else 10)
                                   and e["relation"] == "flows_to"}, {last_x})
 
+    def test_shared_row_slices(self):
+        (self.file.parent / "money.py").write_text("async def convert(value): return value\n")
+        factory = "python:shop/money.py.convert"
+        prefix = "value:python:shop/api.py.run:"
+        for between in ("pass", "expose(rows)"):
+            with self.subTest(between=between):
+                self.file.write_text(f"""from .money import convert as fetch
+
+async def run(a, b):
+    a = b
+    rows = [(fetch(a),
+             await fetch(b))]
+    a = other
+    for x, y in rows: pass
+    {between}
+    for u, v in rows: pass
+""")
+                self.assertEqual(engine.index(self.db, self.root)["errors"], [])
+                # Check multiplicity before SQLite can collapse identical bindings.
+                ports = []
+                extractors.python("shop/api.py", self.file.read_text(), ports=ports)
+                self.assertCountEqual(
+                    [(role, node, line) for _, role, node, line in ports
+                     if role in ("py_calls", "py_argument")],
+                    [("py_calls", "python:shop/api.py.run", line) for line in (5, 6)]
+                    + [("py_argument", prefix + "a@4.4", 5), ("py_argument", prefix + "b", 6)],
+                )
+                expected = []
+                for target, arg, line, header in (("x", "a@4.4", 5, 8), ("y", "b", 6, 8),
+                                                   ("u", "a@4.4", 5, 10), ("v", "b", 6, 10)):
+                    if header == 10 and between != "pass":
+                        expected.append((prefix + "rows", "flows_to", prefix + target, header))
+                    else:
+                        expected.extend([
+                            (factory, "py_result", prefix + target, line),
+                            (prefix + arg, "flows_to", prefix + target, header),
+                            (prefix + "fetch", "flows_to", prefix + target, header),
+                        ])
+                targets = {prefix + name for name in "xyuv"}
+                for direction, nodes, index in (
+                    ("forward", {factory, prefix + "a@4.4", prefix + "b", prefix + "rows"}, 0),
+                    ("backward", targets, 2),
+                ):
+                    for node in nodes:
+                        edges = graph.run(self.db, "code_slice", node=node, direction=direction)["evidence"]
+                        actual = [(e["source"], e["relation"], e["target"], e["line"]) for e in edges
+                                  if e["target"] in targets and e["relation"] in ("flows_to", "py_result")]
+                        self.assertCountEqual([e for e in actual if e[index] == node],
+                                              [e for e in expected if e[index] == node])
+
+    def test_unsafe_prior_iteration(self):
+        for header, body in (("x, [y]", "rows.clear()"), ("x, [y]", "alias = rows"),
+                             ("x, [y]", "rows = other"), ("rows, [y]", "pass"),
+                             ("x, y", "y.clear()"), ("x, y, z", "pass"),
+                             ("row", "expose(row)")):
+            source = f"""def run(a, b):
+    rows = [(a, [b])]
+    for {header} in rows: {body}
+    for u, [v] in rows: pass
+"""
+            prefix = "value:python:api.py.run:"
+            inputs = [(src.split("@")[0], dst) for src, rel, dst, _ in extractors.python("api.py", source)
+                      if rel == "flows_to" and dst in (prefix + "u", prefix + "v")]
+            self.assertEqual(set(inputs), {(prefix + "rows", prefix + n) for n in "uv"}, (header, body))
+
     def test_awaited_row_exclusions(self):
         (self.file.parent / "money.py").write_text("async def convert(value): return value\n")
         self.file.write_text("""from .money import convert as fetch
@@ -809,6 +874,14 @@ def run(a, secret, cb=lambda: send(a)):
         self.assertCountEqual([(src, dst) for src, rel, dst, _ in extractors.python("api.py", source)
                                if rel == "flows_to" and dst.startswith(prefix + "t")],
                               [(prefix + f"{r}{i}", prefix + f"t{i}") for i in range(width) for r in "ab"])
+
+        second = ", ".join(f"u{i}" for i in range(width))
+        shared = source + f"    for {second} in rows: pass\n"
+        self.assertCountEqual(
+            [(src, dst) for src, rel, dst, _ in extractors.python("api.py", shared)
+             if rel == "flows_to" and dst.startswith((prefix + "t", prefix + "u"))],
+            [(prefix + f"{r}{i}", prefix + f"{t}{i}") for t in "tu" for i in range(width) for r in "ab"],
+        )
 
     def test_unpack_guard_and_last_write(self):
         self.check_loop_slices("""def run(order, price):
