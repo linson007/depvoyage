@@ -255,7 +255,8 @@ def python(path, source, regions=None, ports=None):
     versions = local_versions(tree, unreachable, literals, module, nested_locals)
     loops = resolved_loops(tree, literals)
     if ports is not None:
-        ports.extend(bindings(path, tree, versions, unreachable, loops, module=module))
+        ports.extend(bindings(path, tree, versions, unreachable, loops, module=module,
+                              nested_locals=nested_locals))
     if regions is not None:
         regions.extend(python_regions(tree))
     visitor = PythonGraph(path, tree, versions, unreachable, loops, nested_locals)

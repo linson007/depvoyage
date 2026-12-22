@@ -36,12 +36,45 @@ def imports(tree, package, unit):
     return aliases
 
 
-def imported_name(expr, aliases, globals_, local):
+def target_only_names(fn, nested_locals, target_aliases):
+    """Inlined comprehension targets can look like function assignments on 3.12+."""
+    candidates = target_aliases.copy()
+    if not candidates:
+        return candidates
+    targets = set()
+    pending = list(fn.body)
+    while pending:
+        node = pending.pop()
+        if isinstance(node, (*FUNCTION, ast.ClassDef, ast.Lambda)):
+            # Defaults, decorators and class bases can bind names in fn.
+            for field, value in ast.iter_fields(node):
+                if field == "body":
+                    continue
+                if isinstance(value, ast.AST):
+                    pending.append(value)
+                elif isinstance(value, list):
+                    pending.extend(value)
+            continue
+        pending.extend(ast.iter_child_nodes(node))
+        if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            if node in nested_locals:
+                targets.add(node.id)
+            else:
+                candidates.discard(node.id)
+        elif isinstance(node, ast.ExceptHandler):
+            candidates.discard(node.name)
+        elif hasattr(ast, "pattern") and isinstance(node, ast.pattern):
+            candidates.discard(getattr(node, "name", None))
+            candidates.discard(getattr(node, "rest", None))
+    return candidates & targets
+
+
+def imported_name(expr, aliases, globals_, local, nested_locals, target_only):
     attrs = []
     while isinstance(expr, ast.Attribute):
         attrs.append(expr.attr)
         expr = expr.value
-    if not isinstance(expr, ast.Name) or aliases.get(expr.id) is None:
+    if expr in nested_locals or not isinstance(expr, ast.Name) or aliases.get(expr.id) is None:
         return
     if globals_.lookup(expr.id).is_assigned():
         return
@@ -49,9 +82,13 @@ def imported_name(expr, aliases, globals_, local):
         try:
             item = local.lookup(expr.id)
         except KeyError:
-            return
-        if not item.is_global() or item.is_assigned():
-            return
+            # Before comprehension inlining, implicit globals can appear only
+            # in the child table. An enclosing local would appear here too.
+            item = None
+        if item is not None and (not item.is_global() or item.is_assigned()):
+            if (expr.id not in target_only or item.is_parameter() or item.is_imported()
+                    or item.is_namespace()):
+                return
     return ".".join(aliases[expr.id] + attrs[::-1])
 
 
@@ -458,7 +495,8 @@ def resolved_loops(tree, literals):
             for node in ast.walk(tree) if isinstance(node, ast.For)}
 
 
-def bindings(path, tree, versions, unreachable=(), loops=None, *, module):
+def bindings(path, tree, versions, unreachable=(), loops=None, *, module,
+             nested_locals=None):
     """A key contains the permission scope, dotted symbol and argument slot."""
     parts = list(PurePosixPath(path).with_suffix("").parts)
     unit = parts.pop(0) if len(parts) > 1 else ""
@@ -483,10 +521,13 @@ def bindings(path, tree, versions, unreachable=(), loops=None, *, module):
         return
     tables = {(t.get_name(), t.get_lineno()): t for t in module.get_children()}
     # Register results before visiting calls, regardless of statement order.
-    if loops is None:
+    if loops is None or nested_locals is None:
         literals = {}
-        local_versions(tree, literals=literals, module=module)
-        loops = resolved_loops(tree, literals)
+        nested_locals = set()
+        local_versions(tree, literals=literals, module=module, nested_locals=nested_locals)
+        if loops is None:
+            loops = resolved_loops(tree, literals)
+    target_aliases = {n.id for n in nested_locals if isinstance(n.ctx, ast.Store)} & aliases.keys()
     loop_results = {}
     for loop, sources in loops.items():
         if loop in unreachable:
@@ -497,29 +538,42 @@ def bindings(path, tree, versions, unreachable=(), loops=None, *, module):
                     loop_results.setdefault(expr, []).append(target)
     for stmt in tree.body:
         local = None
+        target_only = set()
         caller = "python:" + path
         if isinstance(stmt, FUNCTION):
             local = tables.get((stmt.name, stmt.lineno))
             if local is None:
                 continue
+            target_only = target_only_names(stmt, nested_locals, target_aliases)
             caller += "." + stmt.name
             pending = [(n, None) for n in stmt.body]
         else:
             pending = [(stmt, None)]
         while pending:
-            node, parent = pending.pop()
+            node, destination = pending.pop()
             if node in unreachable:
                 continue
             if isinstance(node, EAGER_COMPS):
-                # Only this expression uses the caller's symbol table.
-                pending.append((node.generators[0].iter, node))
+                clauses = node.generators
+                pending.append((clauses[0].iter, None))
+                if any(c.is_async or loop_targets(c.target) is None for c in clauses):
+                    continue
+                pending.extend((c.iter, None) for c in clauses[1:])
+                pending.extend((test, None) for c in clauses for test in c.ifs)
+                # Only direct element, key and value calls supply the collection.
+                results = (node.key, node.value) if isinstance(node, ast.DictComp) else (node.elt,)
+                for result in results:
+                    pending.append((result, destination if isinstance(result, ast.Call) else None))
                 continue
             if isinstance(node, NESTED_SCOPES):
                 continue
-            pending.extend((n, node) for n in ast.iter_child_nodes(node))
+            for child in ast.iter_child_nodes(node):
+                supplies_value = (isinstance(node, (ast.Assign, ast.AnnAssign, ast.Return))
+                                  and child is node.value)
+                pending.append((child, node if supplies_value else None))
             if not isinstance(node, ast.Call):
                 continue
-            name = imported_name(node.func, aliases, module, local)
+            name = imported_name(node.func, aliases, module, local, nested_locals, target_only)
             if not name:
                 continue
             symbol = unit + "/" + name
@@ -527,14 +581,16 @@ def bindings(path, tree, versions, unreachable=(), loops=None, *, module):
             args = list(enumerate(node.args)) + [(kw.arg, kw.value) for kw in node.keywords if kw.arg]
             for slot, value in args:
                 if isinstance(value, (ast.Name, ast.Attribute)):
+                    if any(part in nested_locals for part in ast.walk(value)):
+                        continue
                     for value_name in versions.get(value, (ast.unparse(value),)):
                         yield f"{symbol}#{slot}", "py_argument", f"value:{caller}:{value_name}", node.lineno
             targets = loop_results.get(node, ())
-            if isinstance(parent, ast.Assign) and len(parent.targets) == 1:
-                targets = parent.targets
-            elif isinstance(parent, ast.AnnAssign) and parent.value is node:
-                targets = [parent.target]
-            elif isinstance(parent, ast.Return):
+            if isinstance(destination, ast.Assign) and len(destination.targets) == 1:
+                targets = destination.targets
+            elif isinstance(destination, ast.AnnAssign):
+                targets = [destination.target]
+            elif isinstance(destination, ast.Return):
                 yield symbol, "py_result", caller, node.lineno
             for target in targets:
                 if not isinstance(target, ast.Name):

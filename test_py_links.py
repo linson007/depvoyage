@@ -322,6 +322,176 @@ def refund(total):
             "SELECT role, node, line FROM bindings WHERE path='shop/api.py' AND role!='definition'"
         ), [("py_calls", CALLER, 4), ("py_argument", "value:" + CALLER + ":total@3.4", 4)])
 
+    def test_comprehension_import_scopes(self):
+        self.api.write_text("""from .money import convert as scale
+import money as m
+def refund(total, rows):
+    total = adjusted
+    values = [
+        scale(item.price)
+        for item, [key, *rest] in rows
+        if m.convert(value=total)
+        for part in scale(key)
+        if scale(value=rest)
+    ]
+    values: set = {
+        m.convert(total)
+        for item in rows if dynamic(item)
+    }
+    return {
+        scale(total):
+        m.convert(value=total)
+        for item in rows
+    }
+""")
+        prefix = "value:" + CALLER + ":"
+        expected = [("py_calls", CALLER, line) for line in (6, 8, 9, 10, 13, 17, 18)]
+        expected.extend(("py_argument", prefix + "total@4.4", line) for line in (8, 13, 17, 18))
+        expected.extend([("py_result", prefix + "values@5.4", 6),
+                         ("py_result", prefix + "values@12.4", 13),
+                         ("py_result", CALLER, 17), ("py_result", CALLER, 18)])
+        self.assertEqual(self.refresh(), 1)
+        self.assertCountEqual(self.db.execute(
+            "SELECT role,node,line FROM bindings WHERE path='shop/api.py' AND role!='definition'"
+        ), expected)
+
+    def test_comprehension_import_result_limits(self):
+        self.api.write_text("""from .money import convert as scale
+async def refund(rows):
+    skipped = [scale(x) async for x in scale(rows) if scale(x)]
+    return [
+        wrap(scale(rows))
+        for item in rows
+        if (lambda scale: scale(rows))(item)
+    ]
+""")
+        self.assertEqual(self.refresh(), 1)
+        self.assertCountEqual(self.db.execute(
+            "SELECT role,node,line FROM bindings WHERE path='shop/api.py' AND role!='definition'"
+        ), [(role, node, line) for line in (3, 5)
+            for role, node in (("py_calls", CALLER), ("py_argument", "value:" + CALLER + ":rows"))])
+
+    def test_nested_comprehension_import_shadowing(self):
+        self.api.write_text("""from .money import convert as scale
+import money as m
+def refund(total, rows):
+    return [
+        [m.convert(total) for m in scale(total) if m.convert(item)]
+        for item, total in rows
+        if [scale(item) for scale in rows]
+        if m.convert(total.price)
+        if [m.convert(item) for x in rows for m in m.convert(rows)]
+    ]
+""")
+        self.assertEqual(self.refresh(), 1)
+        self.assertCountEqual(self.db.execute(
+            "SELECT role,node,line FROM bindings WHERE path='shop/api.py' AND role!='definition'"
+        ), [("py_calls", CALLER, 5), ("py_calls", CALLER, 8)])
+
+    def test_comprehension_target_does_not_hide_sibling_import(self):
+        source = """from .money import convert as scale
+def refund(rows):
+    [scale(x) for scale, x in rows]
+    return [scale(x) for x in rows]
+"""
+        for edit, expected in (
+            (source, [("py_calls", CALLER, 4), ("py_result", CALLER, 4)]),
+            (source.replace("refund(rows)", "refund(rows, scale)"), []),
+            (source + "    scale = replacement\n", []),
+        ):
+            self.api.write_text(edit)
+            self.assertEqual(self.refresh(), 1)
+            self.assertCountEqual(self.db.execute(
+                "SELECT role,node,line FROM bindings WHERE path='shop/api.py' AND role!='definition'"
+            ), expected)
+
+    def test_sibling_import_with_nested_bindings(self):
+        for nested, resolves in (
+            ("def helper(): scale = replacement", True),
+            ("async def helper(): scale = replacement", True),
+            ("class Helper: scale = replacement", True),
+            ("helper = lambda: (scale := replacement)", True),
+            ("def helper(value=(scale := replacement)): pass", False),
+        ):
+            with self.subTest(nested=nested):
+                self.api.write_text(f"""from .money import convert as scale
+def refund(rows):
+    [scale(x) for scale, x in rows]
+    {nested}
+    return [scale(x) for x in rows]
+""")
+                self.assertEqual(self.refresh(), 1)
+                self.assertCountEqual(self.db.execute(
+                    "SELECT role,node,line FROM bindings WHERE path='shop/api.py' AND role!='definition'"
+                ), [("py_calls", CALLER, 5), ("py_result", CALLER, 5)] if resolves else [])
+
+    def test_comprehension_import_refresh(self):
+        source = """from .money import convert as scale
+import money as m
+def refund(total, rows):
+    total = adjusted
+    amounts = [
+        m.convert(value=total)
+        for item, [key, *rest] in rows
+        if scale(total)
+    ]
+    return amounts
+"""
+        shadow = source.replace("item, [key, *rest]", "scale, [key, *m]")
+        self.api.write_text(source)
+        other = self.root / "other"
+        other.mkdir()
+        (other / "api.py").write_text(source)
+        (other / "money.py").write_text(HELPER)
+        self.assertEqual(self.refresh(), 3)
+
+        def check(folder, code):
+            caller = CALLER.replace("shop", folder)
+            target = TARGET.replace("shop", folder)
+            path = folder + "/api.py"
+            arg = "value:" + caller + ":total@4.4"
+            result = "value:" + caller + ":amounts"
+            symbol = folder + "/money.convert"
+            expected = [(symbol, "py_calls", caller, 6),
+                        (symbol + "#value", "py_argument", arg, 6),
+                        (symbol, "py_result", result, 6),
+                        (symbol, "py_calls", caller, 8),
+                        (symbol + "#0", "py_argument", arg, 8)]
+            self.assertCountEqual(self.db.execute(
+                "SELECT symbol,role,node,line FROM bindings WHERE path=? AND role!='definition'",
+                (path,)
+            ), expected if code == source else [])
+            evidence = []
+            for start, direction in ((arg, "forward"), (result, "backward")):
+                edges = graph.run(self.db, "code_slice", node=start, direction=direction)["evidence"]
+                evidence.append(edges)
+                links = [e for e in edges if e["relation"] in ("py_argument", "py_result")]
+                self.assertCountEqual([(e["source"], e["target"], e["line"]) for e in links],
+                                      [(arg, "value:" + target + ":value", 6),
+                                       (arg, "value:" + target + ":value", 8),
+                                       (target, result, 6)] if code == source else [])
+                for edge in links:
+                    self.assertEqual((edge["path"], edge["digest"]),
+                                     (path, hashlib.sha256(code.encode()).hexdigest()))
+                    self.assertEqual(edge["definition"], {
+                        "path": folder + "/money.py", "line": 1,
+                        "digest": hashlib.sha256(HELPER.encode()).hexdigest(),
+                    })
+            return evidence
+
+        sibling = check("other", source)
+        original = check("shop", source)
+        for code in (shadow, source):
+            self.api.write_text(code)
+            with patch.object(engine, "extract", wraps=engine.extract) as extract:
+                self.assertEqual(self.refresh(), 1)
+                self.assertEqual([c.args[0] for c in extract.call_args_list], ["shop/api.py"])
+            current = check("shop", code)
+            if code == source:
+                self.assertEqual(current, original)
+            self.assertEqual(check("other", source), sibling)
+            self.assert_clean_rebuild()
+
     def test_alias_and_shadow(self):
         self.api.write_text(
             CLIENT.replace("from .money import convert as normalize", "import money as m").replace(
