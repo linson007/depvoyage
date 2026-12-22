@@ -856,6 +856,12 @@ async def refund(total, order):
         self.check_await_refresh(helper, source, changed, expected_edges)
 
     def test_nested_capture_refresh(self):
+        self.check_nested_capture_refresh("pass", "part.clear()")
+
+    def test_truth_test_capture_refresh(self):
+        self.check_nested_capture_refresh("if part: pass", "alias = part or order")
+
+    def check_nested_capture_refresh(self, safe, unsafe):
         helper = """async def convert(value, *, rate):
     return value, rate
 """
@@ -872,9 +878,10 @@ async def refund(total, order):
     for left, [right] in rows:
         pass
 """
-        changed = source.replace("pass", "part.clear()", 1)
+        source = source.replace("pass", safe, 1)
+        changed = source.replace(safe, unsafe, 1)
 
-        def expected_edges(caller, factory, prefix, param, unread):
+        def expected_edges(caller, factory, prefix, param, positional):
             edges = [(factory, "py_result", prefix + "first", 5)]
             for line, arg, result in ((5, "total", "left"), (6, "order.extra", "right")):
                 edges.extend([
@@ -882,7 +889,7 @@ async def refund(total, order):
                     (prefix + arg, "py_argument", param + "value", line),
                     (prefix + "rate@4.4", "py_argument", param + "rate", line),
                 ])
-                if unread:
+                if positional:
                     edges.append((factory, "py_result", prefix + result, line))
             return edges
 

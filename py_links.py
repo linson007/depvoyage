@@ -308,8 +308,18 @@ def lambda_reads(node):
             yield child, child.id in params
 
 
+def mark_truth_tests(node, tests):
+    """Propagate truth context to individual operands before visiting children."""
+    if isinstance(node, (ast.If, ast.While, ast.IfExp, ast.Assert)):
+        tests.add(node.test)
+    elif isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+        tests.add(node.operand)
+    elif isinstance(node, ast.BoolOp) and node in tests:
+        tests.update(node.values)
+
+
 def reaching_literal(loop, start, offset, blocks, parents, writes, read_builtins,
-                     nested_locals=(), unread_targets=()):
+                     nested_locals=(), safe_targets=()):
     """Require the same fresh literal on every path, even for single-write locals."""
     name = loop.iter.id
 
@@ -328,16 +338,11 @@ def reaching_literal(loop, start, offset, blocks, parents, writes, read_builtins
                     return True
                 continue
             pending.extend(ast.iter_child_nodes(node))
-            if isinstance(node, (ast.If, ast.While, ast.IfExp, ast.Assert)):
-                tests.add(node.test)
-            elif isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
-                tests.add(node.operand)
-            elif isinstance(node, ast.BoolOp) and node in tests:
-                tests.update(node.values)
-            elif (isinstance(node, ast.Call)
-                  and isinstance(node.func, ast.Name) and node.func.id in read_builtins
-                  and len(node.args) == 1 and not node.keywords
-                  and isinstance(node.args[0], ast.Name)):
+            mark_truth_tests(node, tests)
+            if (isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Name) and node.func.id in read_builtins
+                    and len(node.args) == 1 and not node.keywords
+                    and isinstance(node.args[0], ast.Name)):
                 tests.add(node.args[0])
             elif (isinstance(node, ast.Compare) and len(node.ops) == 1
                   and isinstance(node.ops[0], (ast.Is, ast.IsNot))):
@@ -397,7 +402,7 @@ def reaching_literal(loop, start, offset, blocks, parents, writes, read_builtins
         if not all(match_row(pattern, row, sources) for row in literal.elts):
             return None
         if any(isinstance(item, (ast.List, ast.Tuple))
-               for target, items in sources.items() if target not in unread_targets
+               for target, items in sources.items() if target not in safe_targets
                for item in items):
             return None
     return literal
@@ -495,7 +500,8 @@ def local_versions(tree, unreachable=None, literals=None, module=None, nested_lo
                 for start, block in blocks.items()
             }
             named_loops = []
-            read_versions = set()
+            unsafe_versions = set()
+            dynamic_locals = False
             for start, block in blocks.items():
                 current = {}
                 for offset, stmt in enumerate(block):
@@ -504,7 +510,17 @@ def local_versions(tree, unreachable=None, literals=None, module=None, nested_lo
                             and isinstance(stmt.target, (ast.Tuple, ast.List))
                             and isinstance(expr, ast.Name)):
                         named_loops.append((stmt, start, offset))
-                    for node in ast.walk(expr):
+                    tests = set()
+                    if expr is not stmt:
+                        mark_truth_tests(stmt, tests)
+                    # Visit parents first so only truth-tested Boolean results
+                    # propagate safety. Keep all reads for ordinary guard flow.
+                    pending = [expr]
+                    while pending:
+                        node = pending.pop()
+                        pending.extend(ast.iter_child_nodes(node))
+                        if literals is not None:
+                            mark_truth_tests(node, tests)
                         if not isinstance(node, ast.Name) or not isinstance(node.ctx, ast.Load):
                             continue
                         if node in nested_locals or node in deferred:
@@ -515,26 +531,29 @@ def local_versions(tree, unreachable=None, literals=None, module=None, nested_lo
                             if current[node.id] != (node.id,):
                                 versions[node] = current[node.id]
                         if literals is not None:
-                            read_versions.update(versions.get(node, (node.id,)))
+                            if node.id in {"locals", "vars", "eval", "exec"}:
+                                dynamic_locals = True
+                            if node not in tests:
+                                unsafe_versions.update(versions.get(node, (node.id,)))
                     if stmt in sites:
                         name, version = sites[stmt]
                         versions[writes[stmt]] = current[name] = (version,)
             if named_loops:
                 # Wait for reads in every live block, including back edges.
                 # A deferred free read can observe any version of its name.
-                unread_targets = set()
+                safe_targets = set()
                 # Dynamic access to the local namespace can bypass Name loads.
-                if read_versions.isdisjoint({"locals", "vars", "eval", "exec"}):
+                if not dynamic_locals:
                     for target in writes:
                         if not isinstance(target, ast.Name) or target.id in captured:
                             continue
                         version = sites[target][1] if target in sites else target.id
-                        if version not in read_versions:
-                            unread_targets.add(target)
+                        if version not in unsafe_versions:
+                            safe_targets.add(target)
                 for loop, start, offset in named_loops:
                     literals[loop] = None if loop.iter.id in captured else reaching_literal(
                         loop, start, offset, blocks, parents, writes, read_builtins,
-                        nested_locals, unread_targets
+                        nested_locals, safe_targets
                     )
     return versions
 

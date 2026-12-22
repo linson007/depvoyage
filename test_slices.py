@@ -451,7 +451,22 @@ async def run(a, b):
             ("key, part", "pass", "pass", "alias = part", False),
             ("key, part", "pass", "pass", "locals()['part'].clear()", False),
             ("key, part", "pass", "pass", "expose(part)", False),
-            ("key, part", "pass", "pass", "if part: pass", False),
+            ("key, part", "pass", "pass", "if part: pass", True),
+            ("key, part", "pass", "if part and a: pass", "assert not part or b", True),
+            ("key, part", "pass", "assert part", "while part: break", True),
+            ("key, part", "pass", "assert part", "flag = a if part else b", True),
+            ("key, part", "pass", "assert part", "lambda part: expose(part)", True),
+            ("key, part", "pass", "assert part", "[expose(part) for part in a]", True),
+            ("key, part", "pass", "assert part", "part = b; expose(part)", True),
+            ("key, part", "pass", "assert part", "if a: part = b\n    if part: pass", True),
+            ("key, part", "pass", "assert part", "if a: part = b\n    expose(part)", False),
+            ("key, part", "pass", "assert part", "if part and expose(part): pass", False),
+            ("key, part", "pass", "alias = part or a", "if part: pass", False),
+            ("key, part", "pass", "assert part", "alias = a and part", False),
+            ("key, part", "pass", "assert part", "if bool(part): pass", False),
+            ("key, part", "pass", "assert part", "if part is None: pass", False),
+            ("key, part", "pass", "assert part", "lambda: not part", False),
+            ("key, part", "pass", "assert part", "if locals(): pass", False),
             ("key, part", "pass", "pass", "lambda part=part: part", False),
             ("key, part", "callback = lambda: part", "pass", "pass", False),
             ("key, part", "pass", "pass", "[part for part in part]", False),
@@ -462,11 +477,31 @@ async def run(a, b):
                 self.file.write_text(f"""def run(a, b):
     {before}
     rows = [(a, [b]), (a, (b,))]
-    for {pattern} in rows: {body}
+    for {pattern} in rows:
+        {body}
     {between}
     for x, [y] in rows: pass
 """)
-                self.check_named_read(positional, 6 + between.count("\n"))
+                self.check_named_read(positional, 7 + body.count("\n") + between.count("\n"))
+
+    def test_nested_capture_guard_evidence(self):
+        self.file.write_text("""def run(a, b):
+    rows = [(a, [b])]
+    for key, part in rows:
+        if part: pass
+    if not part: pass
+    for x, [y] in rows: pass
+""")
+        self.check_named_read(True, 6)
+        prefix = "value:python:shop/api.py.run:"
+        for name, line in (("part", 4), ("part", 5), ("rows", 6)):
+            source = prefix + name
+            guard = f"condition:python:shop/api.py.run:{line}:true"
+            for direction, node in (("forward", source), ("backward", guard)):
+                edges = graph.run(self.db, "code_slice", node=node, direction=direction)["evidence"]
+                self.assertIn((source, "flows_to", guard, line), {
+                    (e["source"], e["relation"], e["target"], e["line"]) for e in edges
+                })
 
     def test_unsafe_prior_iteration(self):
         for header, body in (("x, [y]", "rows.clear()"), ("x, [y]", "alias = rows"),
@@ -916,14 +951,15 @@ def run(a, secret, cb=lambda: send(a)):
         unpack = ", ".join(f"[u{i}]" for i in range(width))
         captured = f"""def run():
     rows = [{nested}]
-    for {targets} in rows: pass
+    for {targets} in rows:
+        if {" and ".join(f"t{i}" for i in range(width))}: pass
     for {unpack} in rows: pass
 """
         self.assertCountEqual(
             [(src, dst, line) for src, rel, dst, line in extractors.python("api.py", captured)
              if rel == "flows_to" and dst.startswith((prefix + "t", prefix + "u"))],
             [(prefix + f"{r}{i}", prefix + f"{t}{i}", line)
-             for t, line in (("t", 3), ("u", 4)) for i in range(width) for r in "ab"],
+             for t, line in (("t", 3), ("u", 5)) for i in range(width) for r in "ab"],
         )
 
     def test_unpack_guard_and_last_write(self):
