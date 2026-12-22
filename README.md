@@ -1,6 +1,6 @@
 # DepVoyage
 
-Trace a proposed change across repositories before writing code. DepVoyage indexes local sources into SQLite and exposes six read-only tools over MCP. It runs locally without an LLM or a hosted database.
+Trace a proposed change across repositories before writing code. DepVoyage indexes local sources into SQLite and exposes seven read-only tools over MCP. It runs locally without an LLM or a hosted database.
 
 **Status** Local developer preview. DepVoyage finds candidate relationships. Review the cited evidence before treating a dependency as real.
 
@@ -87,6 +87,7 @@ Try this request against the demo.
 
 | MCP tool | Inputs | Result |
 |---|---|---|
+| `discover` | intent | [Semantic matches from locally embedded labels](architecture/DISCOVERY.md) |
 | `analyze_impact` | intent, optional depth | Ranked starting nodes and nearby evidence |
 | `expand_node` | node, optional direction and depth | Local neighborhood or directional slice |
 | `find_path` | node, end, optional direction and depth | One shortest path within traversal limits |

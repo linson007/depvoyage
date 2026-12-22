@@ -5,6 +5,7 @@ import re
 from collections import deque
 
 import regions
+from semantic import discover
 
 REVERSE = {"consumes", "handles", "mentions"}
 PROVENANCE = {
@@ -228,6 +229,12 @@ TOOLS = [
         ["node", "new_type"],
     ),
     tool(
+        discover,
+        "Find similar capability and integration labels, then verify with get_evidence.",
+        {"intent": STRING},
+        ["intent"],
+    ),
+    tool(
         code_slice,
         "Trace candidate code dependencies. Each region lists zero-based indices into evidence.",
         {**TRAVERSAL, "direction": {"type": "string", "enum": ["forward", "backward"]}},
@@ -242,7 +249,7 @@ TOOLS = [
 ]
 FUNCTIONS = {
     fn.__name__: fn
-    for fn in (analyze_impact, expand_node, find_path, simulate_change, code_slice, get_evidence)
+    for fn in (analyze_impact, expand_node, find_path, simulate_change, code_slice, discover, get_evidence)
 }
 
 
@@ -255,7 +262,7 @@ def restrict(db, prefixes):
     with db:
         db.execute("CREATE TEMP TABLE permitted(prefix TEXT PRIMARY KEY)")
         db.executemany("INSERT OR IGNORE INTO permitted VALUES(?)", ((p + "/",) for p in prefixes))
-        for table in ("files", "edges", "words", "excerpts", "regions"):
+        for table in ("files", "edges", "words", "excerpts", "regions", "concepts"):
             db.execute(f"""CREATE TEMP VIEW {table} AS SELECT * FROM main.{table}
                            WHERE substr(path,1,instr(path,'/')) IN (SELECT prefix FROM permitted)""")
 

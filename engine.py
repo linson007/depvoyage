@@ -12,6 +12,7 @@ from pathlib import Path
 
 import git_sources
 import graph
+import semantic
 import ts_analysis
 from extractors import extract, supported
 
@@ -42,8 +43,11 @@ def sources(root):
                 yield Path(directory) / name
 
 
-def index(db, root, git_mode=False, *, runtime_update=None, typescript=False):
+def index(db, root, git_mode=False, *, runtime_update=None, typescript=False, embeddings=False):
     db.executescript("""
+        CREATE TABLE IF NOT EXISTS concepts(path TEXT,node TEXT,label TEXT,line INTEGER,vector BLOB,
+                                           PRIMARY KEY(path,node));
+        CREATE INDEX IF NOT EXISTS pending ON concepts(label) WHERE vector IS NULL;
         CREATE TABLE IF NOT EXISTS regions(path TEXT,start INTEGER,end INTEGER,kind TEXT,name TEXT);
         CREATE INDEX IF NOT EXISTS region_lookup ON regions(path,start,end);
         CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY, value TEXT);
@@ -58,18 +62,19 @@ def index(db, root, git_mode=False, *, runtime_update=None, typescript=False):
         CREATE INDEX IF NOT EXISTS errors ON files(error) WHERE error IS NOT NULL;
         CREATE INDEX IF NOT EXISTS lookup ON words(term,node);
     """)
+    root = root.resolve()
     if not root.is_dir():
         raise ValueError("Expected a directory containing repositories")
     with db:
         db.execute("BEGIN IMMEDIATE")
         parsers = ("tree_sitter", "tree_sitter_java", "tree_sitter_go", "tree_sitter_typescript")
-        version = "5:" + "".join(str(int(find_spec(mod) is not None)) for mod in parsers)
+        version = "6:" + "".join(str(int(find_spec(mod) is not None)) for mod in parsers)
         if typescript:
             if not find_spec("tree_sitter") or not find_spec("tree_sitter_typescript"):
                 raise ValueError("Install requirements-languages.txt for --typescript")
             version += ":ts1"
         if db.execute("SELECT value FROM metadata WHERE key='extractors'").fetchone() != (version,):
-            for table in ("revisions", "edges", "files", "words", "excerpts", "regions"):
+            for table in ("revisions", "edges", "files", "words", "excerpts", "regions", "concepts"):
                 db.execute(f"DELETE FROM {table}")
             db.execute("INSERT OR REPLACE INTO metadata VALUES('extractors',?)", (version,))
         if git_mode:
@@ -81,6 +86,12 @@ def index(db, root, git_mode=False, *, runtime_update=None, typescript=False):
         else:
             db.execute("DELETE FROM revisions")
             changed, removed = refresh_files(db, root, typescript)
+        model_key = semantic.REVISION if embeddings else "disabled"
+        if db.execute("SELECT value FROM metadata WHERE key='model'").fetchone() != (model_key,):
+            db.execute("UPDATE concepts SET vector=NULL WHERE vector IS NOT NULL")
+            db.execute("INSERT OR REPLACE INTO metadata VALUES('model',?)", (model_key,))
+        if embeddings:
+            semantic.build(db)
         errors = db.execute("SELECT path,error FROM files WHERE error IS NOT NULL").fetchall()
     return {"reindexed": changed, "removed": removed, "errors": errors}
 
@@ -202,6 +213,7 @@ def store_file(db, path, data, digest, extra=()):
     for src, rel, dst, line in edges:
         db.execute("INSERT OR IGNORE INTO excerpts VALUES(?,?,?)", (path, line, lines[line - 1][:400]))
         db.execute("INSERT INTO edges VALUES(?,?,?,?,?)", (path, src, rel, dst, line))
+        semantic.record(db, path, src, rel, dst, line)
         for node in (src, dst):
             db.executemany(
                 "INSERT OR IGNORE INTO words VALUES(?,?,?)", ((path, t, node) for t in graph.terms(node))
@@ -209,7 +221,7 @@ def store_file(db, path, data, digest, extra=()):
 
 
 def clear(db, path):
-    for table in ("words", "edges", "files", "excerpts", "regions"):
+    for table in ("words", "edges", "files", "excerpts", "regions", "concepts"):
         db.execute(f"DELETE FROM {table} WHERE path=?", (path,))
 
 
@@ -267,6 +279,7 @@ def main():
     actions = parser.add_subparsers(required=True, dest="action")
     indexing = actions.add_parser("index")
     indexing.add_argument("root", type=Path)
+    indexing.add_argument("--semantic", action="store_true", help="Embed local capability labels")
     indexing.add_argument(
         "--typescript", action="store_true", help="Resolve calls with the TypeScript compiler"
     )
@@ -294,12 +307,14 @@ def main():
         if not args.db.exists():
             args.db.touch(mode=0o600, exist_ok=False)
         with sqlite3.connect(args.db) as db:
-            result = index(db, args.root.resolve(), args.git, typescript=args.typescript)
+            result = index(
+                db, args.root.resolve(), args.git, typescript=args.typescript, embeddings=args.semantic
+            )
     else:
         if not args.db.is_file():
             parser.error("Database missing. Run index first.")
         db = sqlite3.connect(args.db.resolve().as_uri() + "?mode=ro", uri=True)
-        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='regions'").fetchone():
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='concepts'").fetchone():
             parser.error("Index format is outdated. Run index again.")
         graph.restrict(db, args.allow)
         if args.action == "serve":
