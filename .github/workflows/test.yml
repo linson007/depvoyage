@@ -20,4 +20,4 @@ jobs:
       - run: npm ci --prefix compiler --ignore-scripts --no-audit --no-fund
       - run: python -m pip install -r requirements-languages.txt -r requirements-identity.txt
       - run: python -m unittest discover -v
-      - run: python benchmark.py --pairs 100 --queries 20
+      - run: python benchmark.py --pairs 100 --queries 20 --repos 4

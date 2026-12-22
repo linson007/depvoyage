@@ -8,29 +8,34 @@ from pathlib import Path
 from statistics import median
 from tempfile import TemporaryDirectory
 from time import perf_counter
+from unittest.mock import patch
 
 import engine
+import git_sources
 
 
 def elapsed(start):
     return round((perf_counter() - start) * 1000, 3)
 
 
-def benchmark(count, queries):
+def benchmark(count, queries, repos=1):
+    if not 1 <= repos <= count:
+        raise ValueError("Expected one or more repositories up to the pair count")
     with TemporaryDirectory() as directory:
         root = Path(directory).resolve()
         checkout = root / "checkout"
         checkout.mkdir()
+        roots = [checkout] if repos == 1 else [checkout / f"service{i}" for i in range(repos)]
         database = root / "benchmark.sqlite"
         db = sqlite3.connect(database)
         try:
 
-            def git(*args):
+            def git(repo, *args):
                 subprocess.run(
                     [
                         "git",
                         "-C",
-                        str(checkout),
+                        str(repo),
                         "-c",
                         "user.name=Benchmark",
                         "-c",
@@ -42,25 +47,43 @@ def benchmark(count, queries):
                     check=True,
                 )
 
-            git("init", "-q")
+            for repo in roots:
+                repo.mkdir(exist_ok=True)
+                git(repo, "init", "-q")
             for n in range(count):
-                (checkout / f"publisher{n}.py").write_text(
+                (roots[n % repos] / f"publisher{n}.py").write_text(
                     f'def order{n}():\n    broker.publish({{}}, topic="event{n}")\n'
                 )
-                (checkout / f"consumer{n}.py").write_text(
+                (roots[(n + 1) % repos] / f"consumer{n}.py").write_text(
                     f'@broker.subscriber("event{n}")\ndef process():\n    requests.post("https://partner{n}.example/")\n'
                 )
-            git("add", ".")
-            git("commit", "-qm", "initial")
-            report = {"pairs": count, "queries": queries}
+            for repo in roots:
+                git(repo, "add", ".")
+                git(repo, "commit", "-qm", "initial")
+            report = {"repositories": repos, "pairs": count, "queries": queries}
+            read_blobs = git_sources.blobs
+
+            def counted(repo, entries):
+                nonlocal reads
+                for name, data in read_blobs(repo, entries):
+                    reads += int(data is not None)
+                    yield name, data
+
             for label, expected in (("cold", 2 * count), ("unchanged", 0), ("edited", 1)):
                 if label == "edited":
-                    with (checkout / "publisher0.py").open("a") as f:
+                    with (roots[0] / "publisher0.py").open("a") as f:
                         f.write("# changed\n")
-                    git("commit", "-qam", "one change")
-                start = perf_counter()
-                result = engine.index(db, checkout, True)
-                report[label + "_ms"] = elapsed(start)
+                    git(roots[0], "commit", "-qam", "one change")
+                reads = 0
+                with patch.object(git_sources, "blobs", counted):
+                    start = perf_counter()
+                    result = engine.index(db, checkout, True)
+                    duration = elapsed(start)
+                report[label + "_blob_reads"] = reads
+                report[label + "_reindexed"] = result["reindexed"]
+                if reads != expected:
+                    raise RuntimeError(f"{label} read {reads} blobs, expected {expected}")
+                report[label + "_ms"] = duration
                 if result["errors"] or result["reindexed"] != expected:
                     raise RuntimeError(result)
 
@@ -83,6 +106,8 @@ def benchmark(count, queries):
                 endpoint_recall=hits / queries,
                 endpoint_precision=hits / max(predicted, 1),
             )
+            if hits != queries or predicted != queries:
+                raise RuntimeError(report)
             return report
         finally:
             db.close()
@@ -92,7 +117,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--pairs", type=int, default=1000)
     parser.add_argument("--queries", type=int, default=100)
+    parser.add_argument("--repos", type=int, default=1)
     args = parser.parse_args()
-    if min(args.pairs, args.queries) < 1:
-        parser.error("Use positive sizes")
-    print(json.dumps(benchmark(args.pairs, args.queries), indent=2))
+    if min(args.pairs, args.queries, args.repos) < 1 or args.repos > args.pairs:
+        parser.error("Use positive sizes with at most one repository per pair")
+    print(json.dumps(benchmark(args.pairs, args.queries, args.repos), indent=2))

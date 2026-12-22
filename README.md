@@ -175,10 +175,10 @@ The [cross-repository evaluation](architecture/EVALUATION.md) traces Angular HTT
 
 ```sh
 .venv/bin/python -m unittest discover -v
-.venv/bin/python benchmark.py --pairs 5000 --queries 200
+.venv/bin/python benchmark.py --pairs 5000 --queries 200 --repos 50
 ```
 
-The benchmark creates a temporary Git checkout of synthetic Python publisher/consumer pairs. It reports cold and incremental refresh times, database size, in-process query latency, serialized response size and endpoint precision and recall. Unique identifiers make this a repeatable performance check. Real-world accuracy, ambiguous business language, network and LLM costs require separate evaluation.
+The benchmark creates temporary Git checkouts with synthetic Python publishers and consumers in separate repositories when --repos exceeds one. It reports cold and incremental refresh times, database size, in-process query latency, serialized response size and endpoint precision and recall. Unique identifiers make this a repeatable performance check. Real-world accuracy, ambiguous business language, network and LLM costs require separate evaluation.
 
 ## Contributing
 

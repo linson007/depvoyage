@@ -63,3 +63,17 @@ A [server change](https://github.com/spring-petclinic/spring-petclinic-rest/comm
 The two candidates match the reviewed write methods. The third server operation has no linked caller in this snapshot. The incremental result matched a clean rebuild. The prediction identifies payloads to inspect. It does not establish that either writer omitted a date or caused a failure. This single retrospective case uses the same application family as the direct-link benchmark.
 
 The `field_impact` tool follows local JSON request references and top-level allOf composition back to client writers. It excludes response-only schema references. A true `listed_required` flag identifies an explicit required list entry in the traversed evidence. Absence can also indicate unsupported composition or incomplete coverage.
+
+## How much source is reread?
+
+Run `.venv/bin/python benchmark.py --pairs 5000 --queries 200 --repos 50`. Each publisher uses a unique topic and its consumer lives in the next repository. The fixture counts Git source blobs delivered to the indexer separately from files reindexed. Repository creation and commits fall outside refresh timings.
+
+One local macOS arm64 run with Python 3.13 and 10,000 generated Python files produced the following results.
+
+| Refresh | Source blobs read | Files reindexed | Sequential HEAD checks | Up to eight parallel HEAD checks |
+| --- | ---: | ---: | ---: | ---: |
+| First index | 10,000 | 10,000 | 2,494 ms | 2,274 ms |
+| Same revisions | 0 | 0 | 291 ms | 83 ms |
+| One changed publisher | 1 | 1 | 319 ms | 98 ms |
+
+All 200 in-process queries returned only the intended endpoint. The 95th percentile was 0.082 ms with a warm database. This excludes MCP transport and agent reasoning. Each column represents one run, so treat these times as illustrative. Git still checks all 50 revisions. Only those checks run concurrently. A failed check aborts the refresh and preserves the previous snapshot. Compiler-backed projects can reread additional files within a changed compilation unit.

@@ -185,9 +185,10 @@ def refresh_git(db, root, compilers):
             if reset or path.partition("/")[0] + "/" not in repos
         }
     changed = removed = 0
+    heads = git_sources.heads(repos)
     db.execute("DELETE FROM revisions")
     for prefix, repo in repos.items():
-        head = git_sources.git(repo, "rev-parse", "--verify", "HEAD^{commit}").decode().strip()
+        head = heads[prefix]
         previous = None if reset else revisions.get(prefix)
         db.execute("INSERT INTO revisions VALUES(?,?)", (prefix, head))
         if head == previous:

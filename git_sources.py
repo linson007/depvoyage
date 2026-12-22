@@ -1,6 +1,7 @@
 """Read committed source blobs without walking worktrees."""
 
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from extractors import supported
@@ -21,6 +22,18 @@ def repositories(root, skip):
     if not repos:
         raise ValueError("Expected a Git checkout or a directory of Git checkouts")
     return repos
+
+
+def revision(repo):
+    return git(repo, "rev-parse", "--verify", "HEAD^{commit}").decode().strip()
+
+
+def heads(repos):
+    """Resolve each checkout once. Keep SQLite and blob reads on the caller thread."""
+    if len(repos) < 2:
+        return {prefix: revision(repo) for prefix, repo in repos.items()}
+    with ThreadPoolExecutor(max_workers=8) as workers:
+        return dict(zip(repos, workers.map(revision, repos.values())))
 
 
 def changes(repo, previous, head, skip):

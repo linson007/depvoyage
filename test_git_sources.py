@@ -117,3 +117,27 @@ class GitIndex(unittest.TestCase):
         self.commit()
         self.assertEqual(self.refresh()["removed"], 1)
         self.assert_clean_build()
+
+    def test_partial_head_failure_preserves_snapshot(self):
+        other = self.root / "shipping"
+        subprocess.check_call(["git", "clone", "-q", str(self.repo), str(other)])
+        self.refresh()
+        saved = dict(self.db.execute("SELECT prefix,head FROM revisions"))
+        stamp = self.db.execute("SELECT value FROM metadata WHERE key='refreshed_at'").fetchone()
+        self.file.write_text("pass")
+        self.commit()
+        original = git_sources.revision
+
+        def fail_one(repo):
+            if repo == other:
+                raise OSError("checkout unavailable")
+            return original(repo)
+
+        with patch.object(git_sources, "revision", fail_one), self.assertRaises(OSError):
+            self.refresh()
+        self.assertEqual(saved, dict(self.db.execute("SELECT prefix,head FROM revisions")))
+        self.assertEqual(
+            stamp, self.db.execute("SELECT value FROM metadata WHERE key='refreshed_at'").fetchone()
+        )
+        self.assertEqual(self.refresh()["reindexed"], 1)
+        self.assert_clean_build()
