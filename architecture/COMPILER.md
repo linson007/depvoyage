@@ -50,3 +50,13 @@ Add `--java` to `engine.py index` or `sync.py` with a JDK 17+ installation avail
 - On the pinned PetClinic server, the owner lookup controller links to the local ClinicService.findOwnerById declaration. Dynamic dispatch can still select another implementation at runtime.
 
 Missing third-party symbols, generated sources, incompatible language levels and unresolved dependencies can leave gaps. A successful run indicates completion of extraction, not compilation of the application. Compiler diagnostics are suppressed. Method names from syntax extraction can still be less specific than overloaded compiler identifiers. Run `.venv/bin/python -m unittest test_java -v` for the overload and invalidation checks.
+
+## Go package resolution
+
+Add `--go` to the indexer or poller with the Go toolchain on PATH and the optional language packages installed. A parent of checkouts is the preferred root. That arrangement keeps each go.mod file and its subpackages inside the same permission scope.
+
+DepVoyage runs [its own Go helper](../compiler/analyze_go.go) from a temporary directory. It parses the supplied source text and uses go/types with an in-memory importer. The helper compiles against the Go standard library, with module fetching and toolchain downloads disabled. It does not run application code, build the target project, fetch its dependencies or execute go generate. The first invocation may need time to build the helper.
+
+Local calls emit `go_calls`. Named arguments flowing into parameters, simple assignments and single returns use `go_flows` and `go_returns`. A change to go.mod invalidates the associated scope. Run `.venv/bin/python -m unittest test_go -v` to check an aliased package import, argument and result dependencies, unchanged refresh and removal of a path after a module rename.
+
+This subset skips test files and compiler resolution of imports outside the snapshot, including external library and standard-library calls. Syntax extraction can still recognize common HTTP calls. Build tags, workspace replacements, embedded interfaces and multiple return values need further validation. Go compilation is optional. Ordinary syntax extraction does not require an installed Go toolchain.

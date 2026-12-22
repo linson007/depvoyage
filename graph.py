@@ -24,6 +24,7 @@ PROVENANCE = {
         )
     },
     **{key: "compiler" for key in ("java_calls", "java_flows", "java_returns")},
+    **{key: "compiler" for key in ("go_calls", "go_flows", "go_returns")},
     "implemented_by": "inferred",
     "mentions": "documented",
     "observed_call": "observed",

@@ -45,7 +45,7 @@ class TraceDirectory:
         return b"".join(json.dumps(latest[key][1]).encode() + b"\n" for key in sorted(latest))
 
 
-def refresh(db, root, traces=None, now=None, *, typescript=False, java=False, embeddings=False):
+def refresh(db, root, traces=None, now=None, *, typescript=False, java=False, go=False, embeddings=False):
     data = traces.snapshot(time.time() if now is None else now) if traces else b""
     digest = hashlib.sha256(data).hexdigest()
 
@@ -65,6 +65,7 @@ def refresh(db, root, traces=None, now=None, *, typescript=False, java=False, em
         runtime_update=update,
         typescript=typescript,
         java=java,
+        go=go,
         embeddings=embeddings,
     )
     result["observations"] = data.count(b"\n")
@@ -80,6 +81,7 @@ def main():
     parser.add_argument("--max-age", type=int, default=86400, help="Observation lifetime in seconds")
     parser.add_argument("--interval", type=int, default=60, help="Seconds between refreshes")
     parser.add_argument("--semantic", action="store_true")
+    parser.add_argument("--go", action="store_true")
     parser.add_argument("--java", action="store_true")
     parser.add_argument("--typescript", action="store_true")
     parser.add_argument("--once", action="store_true")
@@ -99,6 +101,7 @@ def main():
                     traces,
                     typescript=args.typescript,
                     java=args.java,
+                    go=args.go,
                     embeddings=args.semantic,
                 )
             except (

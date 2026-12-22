@@ -262,7 +262,13 @@ def compiled(path, source, regions=None):
     return parse(path, source, regions)
 
 
+def go_module(path, source):
+    # Invalidation input to the Go compiler. No unscoped graph links.
+    return []
+
+
 REGISTRY = {
+    "go.mod": go_module,
     "openapi.yml": openapi,
     "openapi.yaml": openapi,
     "openapi.json": openapi,

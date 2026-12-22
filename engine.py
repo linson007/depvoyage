@@ -11,6 +11,7 @@ from importlib.util import find_spec
 from pathlib import Path
 
 import git_sources
+import go_analysis
 import graph
 import java_analysis
 import semantic
@@ -44,7 +45,9 @@ def sources(root):
                 yield Path(directory) / name
 
 
-def index(db, root, git_mode=False, *, runtime_update=None, typescript=False, java=False, embeddings=False):
+def index(
+    db, root, git_mode=False, *, runtime_update=None, typescript=False, java=False, go=False, embeddings=False
+):
     db.executescript("""
         CREATE TABLE IF NOT EXISTS bindings(path TEXT, symbol TEXT, role TEXT, node TEXT, line INTEGER);
         CREATE INDEX IF NOT EXISTS binding_file ON bindings(path);
@@ -73,13 +76,18 @@ def index(db, root, git_mode=False, *, runtime_update=None, typescript=False, ja
     with db:
         db.execute("BEGIN IMMEDIATE")
         parsers = ("yaml", "tree_sitter", "tree_sitter_java", "tree_sitter_go", "tree_sitter_typescript")
-        version = "9:" + "".join(str(int(find_spec(mod) is not None)) for mod in parsers)
+        version = "10:" + "".join(str(int(find_spec(mod) is not None)) for mod in parsers)
         compilers = {}
         if typescript:
             if not find_spec("tree_sitter") or not find_spec("tree_sitter_typescript"):
                 raise ValueError("Install requirements-languages.txt for --typescript")
             version += ":ts1"
             compilers[".ts"] = ts_analysis.compile_files
+        if go:
+            if not find_spec("tree_sitter") or not find_spec("tree_sitter_go"):
+                raise ValueError("Install requirements-languages.txt for --go")
+            version += ":go1"
+            compilers[".go"] = go_analysis.compile_files
         if java:
             if not find_spec("tree_sitter") or not find_spec("tree_sitter_java"):
                 raise ValueError("Install requirements-languages.txt for --java")
@@ -117,9 +125,14 @@ def index(db, root, git_mode=False, *, runtime_update=None, typescript=False, ja
     return {"reindexed": changed, "removed": removed, "errors": errors}
 
 
+def source_suffix(path):
+    file = Path(path)
+    return ".go" if file.name == "go.mod" else file.suffix
+
+
 def compilation_unit(path):
     """Keep languages and top-level access boundaries separate."""
-    return (Path(path).suffix, path.partition("/")[0] if "/" in path else "")
+    return (source_suffix(path), path.partition("/")[0] if "/" in path else "")
 
 
 def refresh_files(db, root, compilers):
@@ -134,7 +147,7 @@ def refresh_files(db, root, compilers):
         data = file.read_bytes()
         digest = hashlib.sha256(data).hexdigest()
         modified = old.pop(path, None) != digest
-        if Path(path).suffix in compilers:
+        if source_suffix(path) in compilers:
             unit = compilation_unit(path)
             units.setdefault(unit, {})[path] = data
             if modified:
@@ -143,7 +156,7 @@ def refresh_files(db, root, compilers):
             store_file(db, path, data, digest)
             changed += 1
     for path in old:
-        if Path(path).suffix in compilers:
+        if source_suffix(path) in compilers:
             dirty.add(compilation_unit(path))
         clear(db, path)
     for unit in sorted(dirty):
@@ -183,14 +196,16 @@ def refresh_git(db, root, compilers):
         entries = git_sources.changes(repo, previous, head, SKIP)
         if compilers:
             entries = list(entries)
-            dirty = {compilation_unit(prefix + name) for name, _ in entries if Path(name).suffix in compilers}
+            dirty = {
+                compilation_unit(prefix + name) for name, _ in entries if source_suffix(name) in compilers
+            }
             # A deletion can invalidate facts whose evidence lives in an unchanged caller.
             if dirty:
                 snapshot = git_sources.changes(repo, None, head, SKIP) if previous else entries
                 selected = [
                     (name, oid)
                     for name, oid in snapshot
-                    if Path(name).suffix in compilers and oid and compilation_unit(prefix + name) in dirty
+                    if source_suffix(name) in compilers and oid and compilation_unit(prefix + name) in dirty
                 ]
                 units = {}
                 for name, data in git_sources.blobs(repo, selected):
@@ -200,7 +215,7 @@ def refresh_git(db, root, compilers):
                 for (suffix, _), files in units.items():
                     changed += store_compiled(db, files, compilers[suffix])
                 entries = [
-                    (name, oid) for name, oid in entries if Path(name).suffix not in compilers or not oid
+                    (name, oid) for name, oid in entries if source_suffix(name) not in compilers or not oid
                 ]
         for name, data in git_sources.blobs(repo, entries):
             path = prefix + name
@@ -315,6 +330,7 @@ def main():
     actions = parser.add_subparsers(required=True, dest="action")
     indexing = actions.add_parser("index")
     indexing.add_argument("root", type=Path)
+    indexing.add_argument("--go", action="store_true", help="Resolve Go packages with go/types")
     indexing.add_argument("--java", action="store_true", help="Resolve local methods with javac")
     indexing.add_argument("--semantic", action="store_true", help="Embed local capability labels")
     indexing.add_argument(
@@ -350,6 +366,7 @@ def main():
                 args.git,
                 typescript=args.typescript,
                 java=args.java,
+                go=args.go,
                 embeddings=args.semantic,
             )
     else:
