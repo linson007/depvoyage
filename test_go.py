@@ -146,12 +146,18 @@ var Convert = []func(int) int{identity}
                           "concepts", "call_gaps", "excerpts")
         }
 
-    def check_paths(self, conn, ref, src, dst, relations):
+    def check_paths(self, conn, ref, src, dst, relations, *, hops=None):
         for direction, start, end in (("forward", src, dst), ("backward", dst, src)):
             path = graph.run(conn, "find_path", node=start, end=end, direction=direction)
             self.assertEqual(path["path_found"], bool(relations), (direction, src, dst))
             expected = relations if direction == "forward" else relations[::-1]
             self.assertEqual([e["relation"] for e in path["evidence"]], expected)
+            if hops:
+                ordered = hops if direction == "forward" else hops[::-1]
+                self.assertEqual(len(path["evidence"]), len(ordered))
+                for edge, (source, target, line) in zip(path["evidence"], ordered):
+                    self.assertEqual((edge["source"], edge["target"]), (source, target))
+                    self.assertEqual({k: edge[k] for k in ref}, dict(ref, line=line))
             # The first and last edges of the flow chain are at the caller.
             if expected:
                 evidence = path["evidence"]
@@ -521,6 +527,14 @@ func Dynamic(w Pricing) int { return w.Price(5, 6) }
     def test_imported_map_range_across_factory_value_edits(self):
         self.check_pointer_edits(imported=True, factory_returns=self.factory_value_edits)
 
+    factory_local_edits = (("Wrapper{}", False), ("input[0]", True), ("Wrapper{}", False))
+
+    def test_map_range_across_factory_local_edits(self):
+        self.check_pointer_edits(imported=False, factory_locals=self.factory_local_edits)
+
+    def test_imported_map_range_across_factory_local_edits(self):
+        self.check_pointer_edits(imported=True, factory_locals=self.factory_local_edits)
+
     def test_map_range_flows_only_to_named_value(self):
         edges = go_analysis.compile_files({"api.go": b"""package rates
 type Prices map[int]int
@@ -537,8 +551,9 @@ func read(items Prices, list []int) {
         self.assertCountEqual(edges["api.go"], [(prefix + "items", "go_flows", prefix + "value", 5)])
 
     def check_pointer_edits(self, *, imported, intermediate=None, competing=False,
-                            direct_receivers=None, bound_receivers=None, factory_returns=None):
-        if factory_returns:
+                            direct_receivers=None, bound_receivers=None, factory_returns=None,
+                            factory_locals=None):
+        if factory_returns or factory_locals:
             bound_receivers = ("range makeItems(items)",) * 3
         if direct_receivers:
             intermediate = "*Intermediate"
@@ -584,6 +599,7 @@ func TemporaryPtr(units, extra int) int {
                 source.write_text(api + suffix)
                 digests[repo] = hashlib.sha256(source.read_bytes()).hexdigest()
             has_factory = "range makeItems(items)" in (bound_receivers or ())
+            factory_lines = (23, 24) if factory_locals else (22,) if has_factory else ()
             sibling_field = "Intermediate" if intermediate else None
             (root / "sibling/rates.go").write_text(
                 "package rates" + methods + wrapper("Retail", sibling_field)
@@ -627,6 +643,10 @@ func TemporaryPtr(units, extra int) int {
                     addressable = bound in ("w", "local", "[]Wrapper")
                     pointer_lookup = bound == "map[int]*Wrapper"
                     factory_result, depends_on_input = factory_returns[step] if factory_returns else self.identity_map
+                    local_rhs = None
+                    if factory_locals:
+                        local_rhs, depends_on_input = factory_locals[step]
+                        factory_result = "map[int]Wrapper{0: copied}"
                     if bound_receivers:
                         previous_digest = digests["shop"]
                         caller = api
@@ -646,8 +666,11 @@ func TemporaryPtr(units, extra int) int {
                             assignment = f"local := {initializer}\n    " if bound == "local" else ""
                             caller = caller.replace("return w.Price", f"{assignment}return {bound}.Price")
                         if has_factory:
+                            body = f" return {factory_result} "
+                            if local_rhs:
+                                body = f"\n    copied := {local_rhs}\n    return {factory_result}\n"
                             caller += ("func makeItems(input map[int]Wrapper) map[int]Wrapper "
-                                       f"{{ return {factory_result} }}\n")
+                                       f"{{{body}}}\n")
                         source.write_text(caller)
                         digests["shop"] = hashlib.sha256(source.read_bytes()).hexdigest()
                     if not bound_receivers or step == 0:
@@ -668,7 +691,7 @@ func TemporaryPtr(units, extra int) int {
                     self.assertEqual(result["reindexed"], sum(map(len, batches)))
                     self.assertEqual(self.snapshot(sibling), baseline)
                     if step and bound_receivers:
-                        for line in ((3, 22) if has_factory else (3,)):
+                        for line in (3, *factory_lines):
                             with self.assertRaises(ValueError):
                                 graph.run(shop, "get_evidence", path="shop/api.go", line=line,
                                           digest=previous_digest)
@@ -682,6 +705,7 @@ func TemporaryPtr(units, extra int) int {
                                              pointer_lookup=pointer_lookup, map_local=map_local,
                                              map_range=map_range, has_factory=has_factory,
                                              factory_result=factory_result, depends_on_input=depends_on_input,
+                                             local_rhs=local_rhs,
                                              via_factory=range_clause == "range makeItems(items)")
                     self.check_pointer_sites(sibling, "sibling", digests["sibling"], False,
                                              "sibling/rates.go")
@@ -695,9 +719,7 @@ func TemporaryPtr(units, extra int) int {
                     shop_lines = (3, 4, 7, 10, 14, 18) if bound == "local" else (3, 6, 9, 13, 17)
                     if map_range:
                         shop_lines = (3, 4, 9, 12, 16, 20)
-                    if has_factory:
-                        shop_lines += (22,)
-                    for line in shop_lines:
+                    for line in (*shop_lines, *factory_lines):
                         with self.assertRaises(ValueError):
                             graph.run(sibling, "get_evidence", path="shop/api.go", line=line,
                                       digest=digests["shop"])
@@ -707,7 +729,7 @@ func TemporaryPtr(units, extra int) int {
                             *, competing=False, winner="Retail", bound="w", addressable=True,
                             pointer_lookup=False, map_local=False, map_range=False,
                             has_factory=False, via_factory=False,
-                            factory_result="input", depends_on_input=True):
+                            factory_result="input", depends_on_input=True, local_rhs=None):
         implementations = [("Retail", "count", "fee")]
         if competing:
             implementations.append(("Wholesale", "quantity", "tax"))
@@ -743,19 +765,30 @@ func TemporaryPtr(units, extra int) int {
                 if has_factory:
                     factory = f"go:{repo}/api.go.makeItems"
                     param, result = f"value:{factory}:input", f"return:{factory}"
-                    body_ref = dict(ref, line=22)
-                    if not depends_on_input:
-                        # With no edge or gap on this line, the old excerpt must disappear.
+                    body_ref = dict(ref, line=23 if local_rhs else 22)
+                    param_target = result
+                    body_excerpt = ("func makeItems(input map[int]Wrapper) map[int]Wrapper "
+                                    f"{{ return {factory_result} }}")
+                    if local_rhs:
+                        param_target = f"value:{factory}:copied"
+                        body_excerpt = f"    copied := {local_rhs}"
+                        return_ref = dict(ref, line=24)
+                        self.assertEqual(
+                            graph.run(view, "get_evidence", **return_ref)["untrusted_excerpt"],
+                            f"    return {factory_result}",
+                        )
+                        expected.append((param_target, "go_flows", result, 24))
+                        self.check_paths(view, return_ref, param_target, result, ["go_flows"])
+                    if depends_on_input:
+                        self.assertEqual(graph.run(view, "get_evidence", **body_ref)["untrusted_excerpt"],
+                                         body_excerpt)
+                        expected.append((param, "go_flows", param_target, body_ref["line"]))
+                    else:
+                        # A constant assignment or return has no edge to cite.
                         with self.assertRaises(ValueError):
                             graph.run(view, "get_evidence", **body_ref)
-                    else:
-                        self.assertEqual(
-                            graph.run(view, "get_evidence", **body_ref)["untrusted_excerpt"],
-                            "func makeItems(input map[int]Wrapper) map[int]Wrapper "
-                            f"{{ return {factory_result} }}",
-                        )
-                        expected.append((param, "go_flows", result, 22))
-                    self.check_paths(view, body_ref, param, result, [] if not depends_on_input else ["go_flows"])
+                    self.check_paths(view, body_ref, param, param_target,
+                                     ["go_flows"] if depends_on_input else [])
                     for start, relation, end in (
                         (caller, "go_calls", factory),
                         (src, "go_flows", param),
@@ -765,9 +798,16 @@ func TemporaryPtr(units, extra int) int {
                             expected.append((start, relation, end, 3))
                         self.check_paths(view, lookup_ref, start, end, [relation] if via_factory else [])
                 chain = ["go_flows"] if map_local else []
+                hops = None
                 if via_factory:
-                    chain = [] if not depends_on_input else ["go_flows", "go_flows", "go_returns"]
-                self.check_paths(view, lookup_ref, src, dst, chain)
+                    chain = []
+                    if depends_on_input:
+                        hops = [(src, param, 3), (param, param_target, body_ref["line"])]
+                        if local_rhs:
+                            hops.append((param_target, result, 24))
+                        hops.append((result, dst, 3))
+                        chain = ["go_flows"] * (len(hops) - 1) + ["go_returns"]
+                self.check_paths(view, lookup_ref, src, dst, chain, hops=hops)
             if factory_name:
                 factory = f"go:{repo}/api.go.{factory_name}"
                 factory_ref = ref
