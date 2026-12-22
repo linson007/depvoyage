@@ -3,6 +3,7 @@
 import ast
 import json
 import re
+import symtable
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -236,10 +237,15 @@ def python(path, source, regions=None, ports=None):
     tree = ast.parse(source)
     unreachable = set()
     literals = {}
-    versions = local_versions(tree, unreachable, literals)
+    try:
+        module = symtable.symtable(source, path, "exec")
+    except SyntaxError:
+        # Some parseable trees have invalid scope declarations.
+        module = None
+    versions = local_versions(tree, unreachable, literals, module)
     loops = resolved_loops(tree, literals)
     if ports is not None:
-        ports.extend(bindings(path, source, tree, versions, unreachable, loops))
+        ports.extend(bindings(path, tree, versions, unreachable, loops, module=module))
     if regions is not None:
         regions.extend(python_regions(tree))
     visitor = PythonGraph(path, tree, versions, unreachable, loops)

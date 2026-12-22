@@ -1,10 +1,13 @@
 """Join Python import calls to file-local declarations without importing source."""
 
 import ast
-import symtable
 from pathlib import PurePosixPath
 
 FUNCTION = (ast.FunctionDef, ast.AsyncFunctionDef)
+NESTED_SCOPES = (
+    *FUNCTION, ast.ClassDef, ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp,
+    ast.GeneratorExp,
+)
 
 
 def imports(tree, package, unit):
@@ -211,7 +214,27 @@ def statement_expr(stmt):
     return stmt
 
 
-def reaching_literal(loop, start, offset, blocks, parents, writes):
+def builtin_len_scopes(tree, module):
+    """Identify implicit global references with no possible lexical override."""
+    if module is None or any(isinstance(n, ast.alias) and n.name == "*" for n in ast.walk(tree)):
+        return set()
+    if "len" in module.get_identifiers():
+        symbol = module.lookup("len")
+        if symbol.is_local() or symbol.is_declared_global():
+            return set()
+    scopes = set()
+    pending = [module]
+    while pending:
+        table = pending.pop()
+        pending.extend(table.get_children())
+        if table.get_type() == "function" and "len" in table.get_identifiers():
+            symbol = table.lookup("len")
+            if symbol.is_global() and not symbol.is_declared_global():
+                scopes.add((table.get_name(), table.get_lineno()))
+    return scopes
+
+
+def reaching_literal(loop, start, offset, blocks, parents, writes, builtin_len):
     """Require the same fresh literal on every path, even for single-write locals."""
     name = loop.iter.id
 
@@ -223,6 +246,12 @@ def reaching_literal(loop, start, offset, blocks, parents, writes):
         pending = [expr]
         while pending:
             node = pending.pop()
+            if isinstance(node, NESTED_SCOPES):
+                # The enclosing function's len lookup cannot certify nested calls.
+                if any(isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Load)
+                       for n in ast.walk(node)):
+                    return True
+                continue
             pending.extend(ast.iter_child_nodes(node))
             if isinstance(node, (ast.If, ast.While, ast.IfExp, ast.Assert)):
                 tests.add(node.test)
@@ -230,6 +259,11 @@ def reaching_literal(loop, start, offset, blocks, parents, writes):
                 tests.add(node.operand)
             elif isinstance(node, ast.BoolOp) and node in tests:
                 tests.update(node.values)
+            elif (builtin_len and isinstance(node, ast.Call)
+                  and isinstance(node.func, ast.Name) and node.func.id == "len"
+                  and len(node.args) == 1 and not node.keywords
+                  and isinstance(node.args[0], ast.Name)):
+                tests.add(node.args[0])
             elif (isinstance(node, ast.Compare) and len(node.ops) == 1
                   and isinstance(node.ops[0], (ast.Is, ast.IsNot))):
                 left, right = node.left, node.comparators[0]
@@ -275,12 +309,14 @@ def reaching_literal(loop, start, offset, blocks, parents, writes):
     return literal
 
 
-def local_versions(tree, unreachable=None, literals=None):
+def local_versions(tree, unreachable=None, literals=None, module=None):
     """Map simple writes and reads to reaching names and flag dead statements."""
+    len_scopes = builtin_len_scopes(tree, module) if literals is not None else set()
     versions = {}
     for fn in ast.walk(tree):
         if not isinstance(fn, FUNCTION):
             continue
+        builtin_len = (fn.name, fn.lineno) in len_scopes
         seen = {arg.arg for arg in ast.walk(fn.args) if isinstance(arg, ast.arg)}
         repeated = set()
         writes = {}
@@ -328,7 +364,9 @@ def local_versions(tree, unreachable=None, literals=None):
                     if (literals is not None and isinstance(stmt, ast.For)
                             and isinstance(stmt.target, (ast.Tuple, ast.List))
                             and isinstance(expr, ast.Name)):
-                        literals[stmt] = reaching_literal(stmt, start, offset, blocks, parents, writes)
+                        literals[stmt] = reaching_literal(
+                            stmt, start, offset, blocks, parents, writes, builtin_len
+                        )
                     for node in ast.walk(expr):
                         if not isinstance(node, ast.Name) or not isinstance(node.ctx, ast.Load):
                             continue
@@ -349,7 +387,7 @@ def resolved_loops(tree, literals):
             for node in ast.walk(tree) if isinstance(node, ast.For)}
 
 
-def bindings(path, source, tree, versions, unreachable=(), loops=None):
+def bindings(path, tree, versions, unreachable=(), loops=None, *, module):
     """A key contains the permission scope, dotted symbol and argument slot."""
     parts = list(PurePosixPath(path).with_suffix("").parts)
     unit = parts.pop(0) if len(parts) > 1 else ""
@@ -366,15 +404,17 @@ def bindings(path, source, tree, versions, unreachable=(), loops=None):
             yield f"{symbol}#{i}", "definition", f"value:{node}:{param.arg}", param.lineno
         for param in fn.args.args + fn.args.kwonlyargs:
             yield f"{symbol}#{param.arg}", "definition", f"value:{node}:{param.arg}", param.lineno
+    # Keep declarations when scope analysis failed, but skip import resolution.
+    if module is None:
+        return
     aliases = imports(tree, package, unit)
     if not aliases:
         return
-    module = symtable.symtable(source, path, "exec")
     tables = {(t.get_name(), t.get_lineno()): t for t in module.get_children()}
     # Register results before visiting calls, regardless of statement order.
     if loops is None:
         literals = {}
-        local_versions(tree, literals=literals)
+        local_versions(tree, literals=literals, module=module)
         loops = resolved_loops(tree, literals)
     loop_results = {}
     for loop, sources in loops.items():
@@ -399,18 +439,7 @@ def bindings(path, source, tree, versions, unreachable=(), loops=None):
             node, parent = pending.pop()
             if node in unreachable:
                 continue
-            if isinstance(
-                node,
-                (
-                    *FUNCTION,
-                    ast.ClassDef,
-                    ast.Lambda,
-                    ast.ListComp,
-                    ast.SetComp,
-                    ast.DictComp,
-                    ast.GeneratorExp,
-                ),
-            ):
+            if isinstance(node, NESTED_SCOPES):
                 continue
             pending.extend((n, node) for n in ast.iter_child_nodes(node))
             if not isinstance(node, ast.Call):

@@ -1,6 +1,7 @@
 import hashlib
 import sqlite3
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -335,7 +336,7 @@ def run(x, a, b, c, d, e, f):
 def run(a, b, flag):
     a = b
     rows: tuple = ((b, [a, rate(), b]),)
-    if rows and flag:
+    if rows and flag and len(rows):
         a = rate()
     for x, [x, *mid, last] in rows:
         requests.post("https://billing.example/head", json=x)
@@ -361,7 +362,6 @@ def run(a, b, flag):
                           if e["line"] == 10 and e["relation"] == "flows_to"}, {prefix + "x@9.12"})
 
     def test_named_literal_read_slices(self):
-        prefix = "value:python:shop/api.py.run:"
         for read, positional in (
             ("if rows: pass", True),
             ("if not rows: pass", True),
@@ -375,7 +375,18 @@ def run(a, b, flag):
             ("alias = rows is not None and rows", False),
             ("if a: expose(rows); present = not rows", False),
             ("if None is not rows == b: pass", False),
-            ("if len(rows): pass", False),
+            ("if len(rows): pass", True),
+            ("assert len(rows) > 0", True),
+            ("if len(rows) and expose(rows): pass", False),
+            ("if rows.pop() or len(rows): pass", False),
+            ("if len(rows) and rows: alias = rows", False),
+            ("if obj.len(rows): pass", False),
+            ("if size(rows): pass", False),
+            ("if len(*rows): pass", False),
+            ("if len(obj=rows): pass", False),
+            ("if len(rows, a): pass", False),
+            ("if len(rows, extra=a): pass", False),
+            ("if len(rows[0]): pass", False),
         ):
             for inside in (False, True):
                 with self.subTest(read=read, inside=inside):
@@ -385,20 +396,77 @@ def run(a, b, flag):
     for x, y in rows:
         {read if inside else "pass"}
 """)
-                    self.assertEqual(engine.index(self.db, self.root)["errors"], [])
-                    inputs = ("a", "b") if positional else ("rows", "rows")
-                    expected = {(prefix + src, prefix + dst)
-                                for src, dst in zip(inputs, ("x", "y"))}
-                    for direction, names in (("forward", ("a", "b", "rows")), ("backward", ("x", "y"))):
-                        for name in names:
-                            node = prefix + name
-                            edges = graph.run(self.db, "code_slice", node=node,
-                                              direction=direction)["evidence"]
-                            direct = {(e["source"], e["target"]) for e in edges
-                                      if e["relation"] == "flows_to" and e["line"] == 4
-                                      and e["target"] in (prefix + "x", prefix + "y")}
-                            self.assertEqual({pair for pair in direct if node in pair},
-                                             {pair for pair in expected if node in pair})
+                    self.check_named_read(positional, 4)
+
+    def test_named_literal_len_scope(self):
+        for setup, positional in (
+            ("def unrelated(len): pass", True),
+            ("def invalid(): nonlocal missing", False),
+            ("import helpers\ndef invalid(): nonlocal missing", False),
+            ("import helpers", True),
+            ("def len(value): return value", False),
+            ("len = custom", False),
+            ("from helpers import size as len", False),
+            ("import helpers as len", False),
+            ("from helpers import *", False),
+            ("def outer(len):", False),
+            ("def outer(other):", True),
+        ):
+            with self.subTest(setup=setup):
+                nested = setup.endswith(":")
+                body = """def run(a, b):
+    rows = [(a, b)]
+    if len(rows): pass
+    for x, y in rows:
+        assert len(rows)
+"""
+                if nested:
+                    body = textwrap.indent(body, "    ")
+                self.file.write_text(setup + "\n" + body)
+                self.check_named_read(positional, 5 + setup.count("\n"),
+                                      "outer.run" if nested else "run")
+
+        for params, before, after in (
+            ("a, b, len", "pass", "pass"),
+            ("a, b", "len = custom", "pass"),
+            ("a, b", "pass", "len = custom"),
+            ("a, b", "for len in items: pass", "pass"),
+            ("a, b", "from helpers import len", "pass"),
+        ):
+            with self.subTest(params=params, before=before, after=after):
+                self.file.write_text(f"""def run({params}):
+    rows = [(a, b)]
+    {before}
+    if len(rows): pass
+    for x, y in rows:
+        assert len(rows)
+    {after}
+""")
+                self.check_named_read(False, 5)
+
+        self.file.write_text("""def run(a, b):
+    rows = [(a, b)]
+    for x, len in rows:
+        if len(rows): pass
+""")
+        self.check_named_read(False, 3, targets=("x", "len"))
+
+    def check_named_read(self, positional, line, scope="run", targets=("x", "y")):
+        prefix = f"value:python:shop/api.py.{scope}:"
+        self.assertEqual(engine.index(self.db, self.root)["errors"], [])
+        inputs = ("a", "b") if positional else ("rows", "rows")
+        expected = {(prefix + src, prefix + dst)
+                    for src, dst in zip(inputs, targets)}
+        for direction, names in (("forward", ("a", "b", "rows")), ("backward", targets)):
+            for name in names:
+                node = prefix + name
+                edges = graph.run(self.db, "code_slice", node=node,
+                                  direction=direction)["evidence"]
+                direct = {(e["source"], e["target"]) for e in edges
+                          if e["relation"] == "flows_to" and e["line"] == line
+                          and e["target"] in {prefix + name for name in targets}}
+                self.assertEqual({pair for pair in direct if node in pair},
+                                 {pair for pair in expected if node in pair})
 
     def test_named_literal_fallback(self):
         for setup in ("if flag: rows = [(a,b)]", "rows = [(a,b)]\n    if flag: rows = [(b,a)]",
@@ -438,8 +506,10 @@ def run(a, b, flag):
     rows = [{rows}]
     if rows: pass
     if not rows: pass
+    if len(rows): pass
     for {targets} in rows:
         if rows is not None: pass
+        assert len(rows) == 2
 """
         self.assertCountEqual([(src, dst) for src, rel, dst, _ in extractors.python("api.py", source)
                                if rel == "flows_to" and dst.startswith(prefix + "t")],

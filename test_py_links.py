@@ -24,6 +24,25 @@ TARGET = "python:shop/money.py.convert"
 
 
 class LocalVersions(unittest.TestCase):
+    def test_reaching_literal_nested_len(self):
+        # Exercise the read check independently of local_versions' syntax filter.
+        for read, safe in (
+            ("(lambda len: len(other))(mutate)", True),
+            ("(lambda len: len(rows))(mutate)", False),
+            ("[len(rows) for len in callbacks]", False),
+        ):
+            with self.subTest(read=read):
+                assignment, check, nested, loop = ast.parse(f"""rows = [(a, b)]
+len(rows)
+{read}
+for x, y in rows: pass
+""").body
+                block = [assignment, check, nested, loop]
+                literal = py_links.reaching_literal(
+                    loop, 0, 3, {0: block}, {}, {assignment: assignment.targets[0]}, True
+                )
+                self.assertIs(literal, assignment.value if safe else None)
+
     def test_wide_loop(self):
         for header in ("while active:", "for item in active:", "for a, [b, *rest] in active:"):
             with self.subTest(header=header):
@@ -423,10 +442,10 @@ def refund(total, fee):
         (fee, [convert(total), fee]),
     ]
     total = fee
-    if fee and rows is not None:
+    if fee and rows is not None and len(rows):
         pass
     for total, [total, *rest] in rows:
-        if rows: return total
+        if rows and len(rows): return total
 """
         other = self.root / "other"
         other.mkdir()
@@ -467,7 +486,9 @@ def refund(total, fee):
         swapped = source.replace("(fee, [convert(total), fee])", "(convert(total), [fee, fee])")
         ambiguous = swapped.replace("pass", "rows = [(fee, [total])]")
         escaped = source.replace("rows is not None", "rows is not None and expose(rows)")
-        for code, column in ((escaped, None), (source, 16), (swapped, 8), (ambiguous, None)):
+        shadowed = source + "\nlen = custom\n"
+        for code, column in ((shadowed, None), (source, 16), (escaped, None),
+                             (source, 16), (swapped, 8), (ambiguous, None)):
             self.api.write_text(code)
             self.assertEqual(self.refresh(), 1)
             check("shop", code, column)
