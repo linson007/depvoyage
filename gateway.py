@@ -58,7 +58,10 @@ def grants(path, uid):
         policy = json.load(handle, object_pairs_hook=unique)
     if not isinstance(policy, dict) or set(policy) != {"users"} or not isinstance(policy["users"], dict):
         raise ValueError("Expected users mapping")
-    folders = policy["users"].get(str(uid))
+    return validated(policy["users"].get(str(uid)))
+
+
+def validated(folders):
     if (
         not isinstance(folders, list)
         or not folders
@@ -96,10 +99,17 @@ def audit(path, uid, request, outcome):
             raise OSError("Incomplete audit entry")
 
 
-def authorized(db_path, policy, log, uid, request):
+def authorized(db_path, policy, log, uid, request, federation=None, token=None):
     try:
         allowed = grants(policy, uid)
-    except (OSError, ValueError, RecursionError):
+        if federation is not None:
+            import identity
+
+            subject = validated(identity.verify(federation, token, check_file, unique))
+            allowed = validated(sorted(set(allowed).intersection(subject)))
+        elif token is not None:
+            raise PermissionError("Federation is disabled")
+    except (OSError, ValueError, RecursionError, ImportError):
         outcome = "denied"
         response = failure(request, "Access denied")
     else:
@@ -129,7 +139,13 @@ class Handler(socketserver.StreamRequestHandler):
 
     def handle(self):
         raw = self.rfile.readline(MAX_REQUEST + 1)
+        token = None
         try:
+            if raw.startswith(b"Bearer "):
+                if len(raw) > 16392 or not raw.endswith(b"\n"):
+                    raise ValueError
+                token = raw[7:-1].decode("ascii")
+                raw = self.rfile.readline(MAX_REQUEST + 1)
             if len(raw) > MAX_REQUEST or not raw.endswith(b"\n"):
                 raise ValueError
             request = json.loads(raw)
@@ -140,7 +156,7 @@ class Handler(socketserver.StreamRequestHandler):
         else:
             try:
                 uid = peer_uid(self.request)
-                response = authorized(*self.server.paths, uid, request)
+                response = authorized(*self.server.paths, uid, request, self.server.federation, token)
             except OSError:
                 response = failure(request, "Peer identity unavailable")
             if "id" not in request:
@@ -153,7 +169,10 @@ class Gateway(socketserver.ThreadingUnixStreamServer):
     daemon_threads = True
     request_queue_size = 32
 
-    def __init__(self, address, db, policy, log):
+    def __init__(self, address, db, policy, log, federation=None):
+        self.federation = federation
+        if federation is not None:
+            check_file(federation.stat())
         self.paths = (db.resolve(), policy, log)
         self.slots = threading.BoundedSemaphore(16)
         if len({p.resolve() for p in self.paths}) != 3:
@@ -181,11 +200,20 @@ class Gateway(socketserver.ThreadingUnixStreamServer):
             self.slots.release()
 
 
-def relay(address):
+def relay(address, token_file=None, service_uid=None):
     for line in sys.stdin.buffer:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
             conn.settimeout(30)
             conn.connect(str(address))
+            if token_file is not None:
+                if peer_uid(conn) != service_uid:
+                    raise PermissionError("Unexpected gateway account")
+                with token_file.open("rb") as handle:
+                    check_file(os.fstat(handle.fileno()), private=True)
+                    token = handle.read(16386).strip()
+                if not token or len(token) > 16384 or any(c < 33 or c > 126 for c in token):
+                    raise ValueError("Invalid token file")
+                conn.sendall(b"Bearer " + token + b"\n")
             conn.sendall(line.rstrip(b"\n") + b"\n")
             with conn.makefile("rb") as reader:
                 response = reader.readline()
@@ -202,13 +230,24 @@ def main():
     serve.add_argument("--db", type=Path, required=True)
     serve.add_argument("--policy", type=Path, required=True)
     serve.add_argument("--audit", type=Path, required=True)
-    commands.add_parser("relay").add_argument("--socket", type=Path, required=True)
+    serve.add_argument("--issuer-policy", type=Path, help="Require access tokens from this issuer policy")
+    client = commands.add_parser("relay")
+    client.add_argument("--socket", type=Path, required=True)
+    client.add_argument("--token-file", type=Path)
+    client.add_argument("--service-uid", type=int)
     args = parser.parse_args()
     if args.command == "relay":
-        relay(args.socket)
+        if (args.token_file is None) != (args.service_uid is None):
+            parser.error("Pair --token-file with --service-uid")
+        relay(args.socket, args.token_file, args.service_uid)
         return
     os.umask(0o077)
-    with Gateway(args.socket, args.db, args.policy, args.audit) as server:
+    if args.issuer_policy:
+        try:
+            import identity  # noqa: F401
+        except ImportError:
+            parser.error("Install requirements-identity.txt first")
+    with Gateway(args.socket, args.db, args.policy, args.audit, args.issuer_policy) as server:
         try:
             server.serve_forever()
         except KeyboardInterrupt:

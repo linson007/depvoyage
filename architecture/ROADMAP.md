@@ -7,7 +7,7 @@ The goal is a defensible change plan before implementation. A working example de
 | Compiler-backed call graph and cross-file flow | [TypeScript compiler](COMPILER.md) resolves renamed imports, argument and return dependencies. Deletions tested against a clean build | Extend equivalent cross-file evidence to Python and validate shadowed imports |
 | Hierarchical slicing | [Directional slices](SLICES.md) group evidence by enclosing syntax. Tested nested decisions in both directions | Distinguish mutually exclusive branch effects and overwritten definitions |
 | Business capability discovery | [Local MiniLM ranking](DISCOVERY.md) with citations, no-overlap paraphrase and access tests | Measure top-five retrieval on independent business requests and tune the cutoff |
-| Federated identity | Local Unix peer identity | Verify issuer, audience, expiry and signing keys using a maintained library, deny unknown identities and apply the same evidence permissions across tools |
+| Federated identity | [Federated gateway](IDENTITY.md) verifies signed access tokens and intersects grants. Tested with temporary keys | Validate a staging provider and operator key rotation procedure |
 | Multi-repository evaluation | Generated publisher and consumer pairs | Measure retrieval against reviewed expectations for independently versioned projects, including negative cases, stale dependencies, latency and false positives |
 
 ## Verification

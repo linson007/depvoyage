@@ -4,6 +4,8 @@ For a single trusted developer, use the standalone server in [the README](README
 
 The gateway reads the connecting process's effective UID using [Linux SO_PEERCRED](https://man7.org/linux/man-pages/man7/unix.7.html) or [macOS getpeereid](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man3/getpeereid.3.html). Each request opens a new connection, reloads the policy and uses a fresh read-only database connection. A policy change applies to the next request. In-flight calls can complete.
 
+To require both a trusted Unix account and a signed access token, see [federated access](architecture/IDENTITY.md).
+
 ## Try it under your own account
 
 From the repository root, use a new private directory for this exercise.
@@ -44,4 +46,4 @@ Ask for the impact of order cancellation. Only evidence originating under `fulfi
 
 - Update the service-owned JSON policy by atomic replacement. Empty or invalid grants, unknown UIDs and unreadable policies deny access. Review grants when a directory or UID changes ownership. Allowed source lines can still mention other services. Shared identifiers such as topic names can connect permitted sources.
 - The audit file records UID, timestamp, method, recognized tool and outcome for tool calls and denied requests. Arguments and returned data are excluded. If the log cannot be written, the gateway withholds tool results. Rotate it in a protected directory. Local logs can be modified by the service account.
-- The relay accepts newline-delimited MCP messages up to 64 KiB. The service caps concurrent handlers at 16. Keep the socket local. This is host-level access control, without federated login or transport for remote clients.
+- The relay accepts newline-delimited MCP messages up to 64 KiB. The service caps concurrent handlers at 16. Keep the socket local. The optional token check runs on the same host. The gateway has no remote transport.

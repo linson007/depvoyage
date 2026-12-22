@@ -9,6 +9,7 @@
 | Follow a compiler-resolved call | [TypeScript analysis](COMPILER.md) |
 | Explore nested code decisions | [Directional slices](SLICES.md) |
 | Start with business language | [Local semantic discovery](DISCOVERY.md) |
+| Connect an identity provider | [Federated access](IDENTITY.md) |
 | See progress and remaining work | [Engineering roadmap](ROADMAP.md) |
 | Run the examples and connect an agent | [Setup guide](../README.md) |
 | Share an index across accounts | [Gateway guide](../GATEWAY.md) |
