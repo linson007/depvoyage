@@ -308,8 +308,8 @@ def lambda_reads(node):
             yield child, child.id in params
 
 
-def mark_safe_tests(node, tests):
-    """Mark truth tests and direct None checks before visiting children."""
+def mark_safe_tests(node, tests, read_builtins=()):
+    """Mark truth tests, direct None checks and builtin reads before visiting children."""
     if isinstance(node, (ast.If, ast.While, ast.IfExp, ast.Assert)):
         tests.add(node.test)
     elif isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
@@ -322,6 +322,11 @@ def mark_safe_tests(node, tests):
         for operand, other in ((left, right), (right, left)):
             if isinstance(operand, ast.Name) and isinstance(other, ast.Constant) and other.value is None:
                 tests.add(operand)
+    elif (isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name) and node.func.id in read_builtins
+            and len(node.args) == 1 and not node.keywords
+            and isinstance(node.args[0], ast.Name)):
+        tests.add(node.args[0])
 
 
 def reaching_literal(loop, start, offset, blocks, parents, writes, read_builtins,
@@ -344,14 +349,9 @@ def reaching_literal(loop, start, offset, blocks, parents, writes, read_builtins
                     return True
                 continue
             pending.extend(ast.iter_child_nodes(node))
-            mark_safe_tests(node, tests)
-            if (isinstance(node, ast.Call)
-                    and isinstance(node.func, ast.Name) and node.func.id in read_builtins
-                    and len(node.args) == 1 and not node.keywords
-                    and isinstance(node.args[0], ast.Name)):
-                tests.add(node.args[0])
-            elif (isinstance(node, ast.Name) and node.id == name
-                  and isinstance(node.ctx, ast.Load) and node not in tests):
+            mark_safe_tests(node, tests, read_builtins)
+            if (isinstance(node, ast.Name) and node.id == name
+                    and isinstance(node.ctx, ast.Load) and node not in tests):
                 return True
         return False
 
@@ -514,12 +514,15 @@ def local_versions(tree, unreachable=None, literals=None, module=None, nested_lo
                         mark_safe_tests(stmt, tests)
                     # Visit parents first so only truth-tested Boolean results
                     # propagate safety. Keep all reads for ordinary guard flow.
-                    pending = [expr]
+                    pending = [(expr, read_builtins)]
                     while pending:
-                        node = pending.pop()
-                        pending.extend(ast.iter_child_nodes(node))
+                        node, scope_builtins = pending.pop()
+                        # Nested scopes may bind their own len or bool.
+                        if isinstance(node, NESTED_SCOPES):
+                            scope_builtins = ()
+                        pending.extend((child, scope_builtins) for child in ast.iter_child_nodes(node))
                         if literals is not None:
-                            mark_safe_tests(node, tests)
+                            mark_safe_tests(node, tests, scope_builtins)
                         if not isinstance(node, ast.Name) or not isinstance(node.ctx, ast.Load):
                             continue
                         if node in nested_locals or node in deferred:

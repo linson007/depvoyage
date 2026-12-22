@@ -865,6 +865,12 @@ async def refund(total, order):
         self.check_nested_capture_refresh("if None is not part: pass",
                                           "if None is not part: expose(part)")
 
+    def test_builtin_capture_shadow_refresh(self):
+        self.check_nested_capture_refresh(
+            "assert len(part)\n    if bool(part): pass",
+            "assert len(part)\n    bool = order.check\n    if bool(part): pass",
+        )
+
     def check_nested_capture_refresh(self, safe, unsafe):
         helper = """async def convert(value, *, rate):
     return value, rate

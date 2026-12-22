@@ -463,7 +463,21 @@ async def run(a, b):
             ("key, part", "pass", "assert part", "if part and expose(part): pass", False),
             ("key, part", "pass", "alias = part or a", "if part: pass", False),
             ("key, part", "pass", "assert part", "alias = a and part", False),
-            ("key, part", "pass", "assert part", "if bool(part): pass", False),
+            ("key, part", "pass", "assert part", "if bool(part): pass", True),
+            ("key, part", "pass", "size = len(part)", "flag = bool(part)", True),
+            ("key, part", "len = a", "assert bool(part)", "assert bool(part)", True),
+            ("key, part", "len = a", "assert len(part)", "assert bool(part)", False),
+            ("key, part", "pass", "assert len(part)", "bool(part); bool = a", False),
+            ("key, part", "check = len", "check(part)", "bool(part)", False),
+            ("key, part", "pass", "len(part)", "a.bool(part)", False),
+            ("key, part", "pass", "len(part, a)", "bool(part)", False),
+            ("key, part", "pass", "len(part)", "bool(part, flag=a)", False),
+            ("key, part", "pass", "len(*part)", "bool(part)", False),
+            ("key, part", "pass", "len(part)", "bool(part or a)", False),
+            ("key, part", "pass", "bool(part)", "lambda: len(part)", False),
+            ("key, part", "pass", "len(part)", "[bool(part) for bool in a]", False),
+            ("key, part", "pass", "len(part)", "if bool(part) and expose(part): pass", False),
+            ("key, part", "pass", "if len(part): part.clear()", "bool(part)", False),
             ("key, part", "pass", "assert part", "if part is None: pass", True),
             ("key, part", "pass", "flag = None is part", "assert part is not None", True),
             ("key, part", "pass", "assert None is not part", "part = b; expose(part)", True),
@@ -496,10 +510,14 @@ async def run(a, b):
     def test_nested_capture_guard_evidence(self):
         self.check_nested_guards("part", "not part")
 
+    def test_nested_builtin_guard_evidence(self):
+        self.check_nested_guards("len(part)", "bool(part)", {4: "len", 5: "bool"})
+        self.check_nested_guards("bool(part)", "len(part)", {4: "bool", 5: "len"})
+
     def test_nested_identity_guard_evidence(self):
         self.check_nested_guards("part is None", "None is not part")
 
-    def check_nested_guards(self, inside, between):
+    def check_nested_guards(self, inside, between, callees=None):
         self.file.write_text(f"""def run(a, b):
     rows = [(a, [b])]
     for key, part in rows:
@@ -514,10 +532,13 @@ async def run(a, b):
             guard = f"condition:python:shop/api.py.run:{line}:true"
             for direction, node in (("forward", source), ("backward", guard)):
                 edges = graph.run(self.db, "code_slice", node=node, direction=direction)["evidence"]
+                expected = {(source, line)}
+                if direction == "backward" and callees and line in callees:
+                    expected.add((prefix + callees[line], line))
                 self.assertEqual({
                     (e["source"], e["line"]) for e in edges
                     if e["relation"] == "flows_to" and e["target"] == guard
-                }, {(source, line)})
+                }, expected)
 
     def test_unsafe_prior_iteration(self):
         for header, body in (("x, [y]", "rows.clear()"), ("x, [y]", "alias = rows"),
@@ -969,13 +990,15 @@ def run(a, secret, cb=lambda: send(a)):
     rows = [{nested}]
     for {targets} in rows:
         if {" and ".join(f"t{i}" for i in range(width))}: pass
+        if {" and ".join(f"len(t{i})" for i in range(width))}: pass
+    if {" and ".join(f"bool(t{i})" for i in range(width))}: pass
     for {unpack} in rows: pass
 """
         self.assertCountEqual(
             [(src, dst, line) for src, rel, dst, line in extractors.python("api.py", captured)
              if rel == "flows_to" and dst.startswith((prefix + "t", prefix + "u"))],
             [(prefix + f"{r}{i}", prefix + f"{t}{i}", line)
-             for t, line in (("t", 3), ("u", 5)) for i in range(width) for r in "ab"],
+             for t, line in (("t", 3), ("u", 7)) for i in range(width) for r in "ab"],
         )
 
     def test_unpack_guard_and_last_write(self):
