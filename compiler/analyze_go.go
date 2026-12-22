@@ -21,6 +21,7 @@ type gaps struct {
 }
 
 type workspace struct {
+	locals     map[*ast.Ident]string
 	bodies     map[token.Pos]bool
 	sources    map[string]string
 	bareCR     map[string][]int
@@ -139,6 +140,108 @@ func (w *workspace) emit(site ast.Node, src, kind, dst string) {
 	w.output = append(w.output, []any{pos.Filename, src, kind, dst, pos.Line})
 }
 
+func (w *workspace) localName(id *ast.Ident) string {
+	if name, ok := w.locals[id]; ok {
+		return name
+	}
+	return id.Name
+}
+
+// The guard identifier has no Def. Each clause declares its own variable.
+func (w *workspace) caseLocal(clause ast.Stmt) (*types.Var, string) {
+	sym, _ := w.info.Implicits[clause].(*types.Var)
+	if sym == nil || sym.Name() == "_" {
+		return nil, ""
+	}
+	return sym, fmt.Sprintf("%s@%d", sym.Name(), w.fset.PositionFor(clause.Pos(), false).Offset)
+}
+
+// Only direct statements in the function body can replace a reaching write.
+// Reuse the name if the prior write was unread. If the old value was
+// consumed, separate the new value so earlier edges cannot reach later uses.
+func (w *workspace) localWrites(body *ast.BlockStmt) map[*ast.Ident]string {
+	type local struct {
+		name    string
+		pending *ast.Ident
+	}
+	// A jump prevents overwrite pruning, but declarations still need distinct names.
+	unsafeJump := false
+	ast.Inspect(body, func(n ast.Node) bool {
+		if branch, ok := n.(*ast.BranchStmt); ok && branch.Tok == token.GOTO {
+			unsafeJump = true
+		}
+		return !unsafeJump
+	})
+	names := make(map[*ast.Ident]string)
+	claimed := make(map[string]bool)
+	values := make(map[*types.Var]*local)
+	distinct := func(id *ast.Ident) string {
+		return fmt.Sprintf("%s@%d", id.Name, w.fset.PositionFor(id.Pos(), false).Offset)
+	}
+	for _, stmt := range body.List {
+		var lhs *ast.Ident
+		if a, ok := stmt.(*ast.AssignStmt); ok && len(a.Lhs) == 1 && len(a.Rhs) == 1 &&
+			(a.Tok == token.ASSIGN || a.Tok == token.DEFINE) {
+			lhs, _ = a.Lhs[0].(*ast.Ident)
+		}
+		var target *local
+		self := false
+		ast.Inspect(stmt, func(n ast.Node) bool {
+			switch id := n.(type) {
+			case *ast.TypeSwitchStmt:
+				if guard, ok := id.Assign.(*ast.AssignStmt); ok && len(guard.Lhs) == 1 {
+					if ident, ok := guard.Lhs[0].(*ast.Ident); ok {
+						names[ident] = "" // Skip ordinary assignment flow for the guard.
+					}
+				}
+			case *ast.CaseClause:
+				if sym, name := w.caseLocal(id); sym != nil {
+					values[sym] = &local{name: name}
+				}
+			case *ast.Ident:
+				sym, ok := w.info.ObjectOf(id).(*types.Var)
+				if !ok || sym.IsField() || id.Name == "_" {
+					return true
+				}
+				if w.info.Defs[id] == sym && sym.Parent() != nil {
+					name := id.Name
+					_, outer := sym.Parent().Parent().LookupParent(name, id.Pos())
+					// LookupParent misses declarations in blocks that have ended.
+					if _, shadow := outer.(*types.Var); shadow || claimed[name] {
+						name = distinct(id)
+					} else {
+						claimed[name] = true
+					}
+					values[sym] = &local{name: name}
+				}
+				if value := values[sym]; value != nil {
+					names[id] = value.name
+					if id == lhs {
+						target = value
+					} else {
+						// Includes nested writes, which may not execute.
+						value.pending = nil
+						if value == target {
+							self = true
+						}
+					}
+				}
+			}
+			return true
+		})
+		if !unsafeJump && target != nil && !self {
+			if target.pending != nil {
+				names[target.pending] = "" // No read before this overwrite.
+			} else if w.info.Defs[lhs] == nil {
+				target.name = distinct(lhs)
+			}
+			names[lhs] = target.name
+			target.pending = lhs
+		}
+	}
+	return names
+}
+
 func (w *workspace) flow(expr ast.Expr, scope, dest string) {
 	ast.Inspect(expr, func(n ast.Node) bool {
 		switch v := n.(type) {
@@ -146,7 +249,7 @@ func (w *workspace) flow(expr ast.Expr, scope, dest string) {
 			return false
 		case *ast.Ident:
 			if sym, ok := w.info.Uses[v].(*types.Var); ok && !sym.IsField() {
-				w.emit(v, "value:"+scope+":"+v.Name, "go_flows", dest)
+				w.emit(v, "value:"+scope+":"+w.localName(v), "go_flows", dest)
 			}
 		case *ast.CallExpr:
 			if callee := w.call(v); callee != nil {
@@ -199,7 +302,9 @@ func (w *workspace) visit(root ast.Node, scope string) {
 		case *ast.FuncDecl:
 			w.visit(v.Type, "")
 			if v.Body != nil {
+				w.locals = w.localWrites(v.Body)
 				w.visit(v.Body, w.fn(w.info.Defs[v.Name]))
+				w.locals = nil
 			}
 			return false
 		case *ast.FuncLit:
@@ -234,19 +339,27 @@ func (w *workspace) visit(root ast.Node, scope string) {
 					w.flow(arg, scope, "value:"+target+":"+params.At(i).Name())
 				}
 			}
+		case *ast.TypeSwitchStmt:
+			if guard, ok := v.Assign.(*ast.AssignStmt); ok && scope != "" && len(guard.Rhs) == 1 {
+				for _, clause := range v.Body.List {
+					if _, name := w.caseLocal(clause); name != "" {
+						w.flow(guard.Rhs[0], scope, "value:"+scope+":"+name)
+					}
+				}
+			}
 		case *ast.RangeStmt:
 			// A single range variable receives the key, never the map value.
 			if id, ok := v.Value.(*ast.Ident); ok && scope != "" && id.Name != "_" {
 				if t := w.info.TypeOf(v.X); t != nil {
 					if _, ok := t.Underlying().(*types.Map); ok {
-						w.flow(v.X, scope, "value:"+scope+":"+id.Name)
+						w.flow(v.X, scope, "value:"+scope+":"+w.localName(id))
 					}
 				}
 			}
 		case *ast.AssignStmt:
 			if scope != "" && len(v.Lhs) == 1 && len(v.Rhs) == 1 {
-				if id, ok := v.Lhs[0].(*ast.Ident); ok && id.Name != "_" {
-					w.flow(v.Rhs[0], scope, "value:"+scope+":"+id.Name)
+				if id, ok := v.Lhs[0].(*ast.Ident); ok && id.Name != "_" && w.localName(id) != "" {
+					w.flow(v.Rhs[0], scope, "value:"+scope+":"+w.localName(id))
 				}
 			}
 		case *ast.ReturnStmt:
@@ -274,6 +387,7 @@ func main() {
 		output:     [][]any{},
 		info: &types.Info{
 			Types:      map[ast.Expr]types.TypeAndValue{},
+			Implicits:  map[ast.Node]types.Object{},
 			Defs:       map[*ast.Ident]types.Object{},
 			Uses:       map[*ast.Ident]types.Object{},
 			Instances:  map[*ast.Ident]types.Instance{},

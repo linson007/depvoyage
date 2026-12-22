@@ -527,7 +527,138 @@ func Dynamic(w Pricing) int { return w.Price(5, 6) }
     def test_imported_map_range_across_factory_value_edits(self):
         self.check_pointer_edits(imported=True, factory_returns=self.factory_value_edits)
 
-    factory_local_edits = (("Wrapper{}", False), ("input[0]", True), ("Wrapper{}", False))
+    # Initializer, overwrite before return, expected input dependence.
+    empty_local = ("Wrapper{}", False, False)
+    input_local = ("input[0]", False, True)
+    factory_local_edits = (empty_local, input_local, empty_local)
+    overwrite_edits = (input_local, ("input[0]", True, False), input_local)
+
+    def test_map_range_across_factory_overwrite(self):
+        self.check_pointer_edits(imported=False, factory_locals=self.overwrite_edits)
+
+    def test_imported_map_range_across_factory_overwrite(self):
+        self.check_pointer_edits(imported=True, factory_locals=self.overwrite_edits)
+
+    def test_local_names_after_block_exit(self):
+        edges = go_analysis.compile_files({"api.go": b"""package rates
+func consume(value int) {}
+func save(value int) {}
+func separate(input, other, replacement int) int {
+    { x := input; consume(x) }
+    { x := other; save(x) }
+    x := replacement
+    return x
+}
+func jump(input, replacement int) int {
+    { x := input; consume(x) }
+    x := replacement
+    goto done
+done:
+    return x
+}
+"""})["api.go"]
+        for name, first, assignment, last in (("separate", 5, 7, 8), ("jump", 11, 12, 15)):
+            with self.subTest(name=name):
+                scope = f"go:api.go.{name}"
+                prefix = f"value:{scope}:"
+                flows = [edge for edge in edges if edge[0].startswith(prefix)]
+                routes = [
+                    ("input", first, "value:go:api.go.consume:value", first),
+                    ("replacement", assignment, "return:" + scope, last),
+                ]
+                if name == "separate":
+                    routes.append(("other", 6, "value:go:api.go.save:value", 6))
+                expected = []
+                locals_seen = set()
+                for source, write, destination, read in routes:
+                    local, = [dst for src, _, dst, _ in flows if src == prefix + source]
+                    self.assertNotIn(local, locals_seen)
+                    locals_seen.add(local)
+                    expected.extend([
+                        (prefix + source, "go_flows", local, write),
+                        (local, "go_flows", destination, read),
+                    ])
+                self.assertCountEqual(flows, expected)
+
+    def test_type_switch_case_locals(self):
+        edges = go_analysis.compile_files({"api.go": b"""package rates
+func consume(value any) {}
+func choose(x int, v any) int {
+    switch x := v.(type) {
+    case int:
+        return x
+    default:
+        consume(x)
+    }
+    consume(x)
+    return 0
+}
+"""})["api.go"]
+        prefix = "value:go:api.go.choose:"
+        sink = "value:go:api.go.consume:value"
+        result = "return:go:api.go.choose"
+        flows = [edge for edge in edges if edge[1] == "go_flows"]
+        integer, = [src for src, _, dst, _ in flows if dst == result]
+        fallback, = [src for src, _, dst, line in flows if dst == sink and line == 8]
+        self.assertEqual(len({integer, fallback, prefix + "x"}), 3)
+        self.assertCountEqual(flows, [
+            (prefix + "v", "go_flows", integer, 4),
+            (prefix + "v", "go_flows", fallback, 4),
+            (integer, "go_flows", result, 6),
+            (fallback, "go_flows", sink, 8),
+            (prefix + "x", "go_flows", sink, 10),
+        ])
+
+    def test_local_reaching_writes(self):
+        edges = go_analysis.compile_files({"api.go": b"""package rates
+func earlier(input, replacement int) int {
+    copied := input
+    saved := copied
+    copied = replacement
+    _ = saved
+    return copied
+}
+func conditional(input int, flag bool) int {
+    copied := input
+    if flag { copied = 0 }
+    return copied
+}
+func self(input int) int {
+    copied := input
+    copied = copied + 1
+    return copied
+}
+func shadow(input, other int) int {
+    copied := input
+    {
+        copied := other
+        _ = copied
+        copied = 0
+    }
+    return copied
+}
+"""})["api.go"]
+        for name, first, last in (("conditional", 10, 12), ("self", 15, 17), ("shadow", 20, 26)):
+            with self.subTest(name=name):
+                scope = f"go:api.go.{name}"
+                prefix = f"value:{scope}:"
+                flows = [edge for edge in edges if edge[0].startswith(prefix)]
+                self.assertIn((prefix + "input", "go_flows", prefix + "copied", first), flows)
+                self.assertIn((prefix + "copied", "go_flows", "return:" + scope, last), flows)
+                if name == "shadow":
+                    inner, = [dst for src, _, dst, _ in flows if src == prefix + "other"]
+                    self.assertNotEqual(inner, prefix + "copied")
+
+        prefix = "value:go:api.go.earlier:"
+        flows = [edge for edge in edges if edge[0].startswith(prefix)]
+        replacement, = [dst for src, _, dst, _ in flows if src == prefix + "replacement"]
+        self.assertNotEqual(replacement, prefix + "copied")
+        self.assertCountEqual(flows, [
+            (prefix + "input", "go_flows", prefix + "copied", 3),
+            (prefix + "copied", "go_flows", prefix + "saved", 4),
+            (prefix + "replacement", "go_flows", replacement, 5),
+            (replacement, "go_flows", "return:go:api.go.earlier", 7),
+        ])
 
     def test_map_range_across_factory_local_edits(self):
         self.check_pointer_edits(imported=False, factory_locals=self.factory_local_edits)
@@ -599,7 +730,7 @@ func TemporaryPtr(units, extra int) int {
                 source.write_text(api + suffix)
                 digests[repo] = hashlib.sha256(source.read_bytes()).hexdigest()
             has_factory = "range makeItems(items)" in (bound_receivers or ())
-            factory_lines = (23, 24) if factory_locals else (22,) if has_factory else ()
+            factory_lines = (22,) if has_factory else ()
             sibling_field = "Intermediate" if intermediate else None
             (root / "sibling/rates.go").write_text(
                 "package rates" + methods + wrapper("Retail", sibling_field)
@@ -644,8 +775,11 @@ func TemporaryPtr(units, extra int) int {
                     pointer_lookup = bound == "map[int]*Wrapper"
                     factory_result, depends_on_input = factory_returns[step] if factory_returns else self.identity_map
                     local_rhs = None
+                    overwrite = False
+                    previous_lines = factory_lines
                     if factory_locals:
-                        local_rhs, depends_on_input = factory_locals[step]
+                        local_rhs, overwrite, depends_on_input = factory_locals[step]
+                        factory_lines = (23, 24, 25) if overwrite else (23, 24)
                         factory_result = "map[int]Wrapper{0: copied}"
                     if bound_receivers:
                         previous_digest = digests["shop"]
@@ -668,7 +802,8 @@ func TemporaryPtr(units, extra int) int {
                         if has_factory:
                             body = f" return {factory_result} "
                             if local_rhs:
-                                body = f"\n    copied := {local_rhs}\n    return {factory_result}\n"
+                                write = "    copied = Wrapper{}\n" if overwrite else ""
+                                body = f"\n    copied := {local_rhs}\n{write}    return {factory_result}\n"
                             caller += ("func makeItems(input map[int]Wrapper) map[int]Wrapper "
                                        f"{{{body}}}\n")
                         source.write_text(caller)
@@ -691,7 +826,7 @@ func TemporaryPtr(units, extra int) int {
                     self.assertEqual(result["reindexed"], sum(map(len, batches)))
                     self.assertEqual(self.snapshot(sibling), baseline)
                     if step and bound_receivers:
-                        for line in (3, *factory_lines):
+                        for line in (3, *set(previous_lines + factory_lines)):
                             with self.assertRaises(ValueError):
                                 graph.run(shop, "get_evidence", path="shop/api.go", line=line,
                                           digest=previous_digest)
@@ -705,7 +840,7 @@ func TemporaryPtr(units, extra int) int {
                                              pointer_lookup=pointer_lookup, map_local=map_local,
                                              map_range=map_range, has_factory=has_factory,
                                              factory_result=factory_result, depends_on_input=depends_on_input,
-                                             local_rhs=local_rhs,
+                                             local_rhs=local_rhs, overwrite=overwrite,
                                              via_factory=range_clause == "range makeItems(items)")
                     self.check_pointer_sites(sibling, "sibling", digests["sibling"], False,
                                              "sibling/rates.go")
@@ -729,7 +864,7 @@ func TemporaryPtr(units, extra int) int {
                             *, competing=False, winner="Retail", bound="w", addressable=True,
                             pointer_lookup=False, map_local=False, map_range=False,
                             has_factory=False, via_factory=False,
-                            factory_result="input", depends_on_input=True, local_rhs=None):
+                            factory_result="input", depends_on_input=True, local_rhs=None, overwrite=False):
         implementations = [("Retail", "count", "fee")]
         if competing:
             implementations.append(("Wholesale", "quantity", "tax"))
@@ -772,19 +907,22 @@ func TemporaryPtr(units, extra int) int {
                     if local_rhs:
                         param_target = f"value:{factory}:copied"
                         body_excerpt = f"    copied := {local_rhs}"
-                        return_ref = dict(ref, line=24)
+                        if overwrite:
+                            with self.assertRaises(ValueError):
+                                graph.run(view, "get_evidence", **dict(ref, line=24))
+                        return_ref = dict(ref, line=25 if overwrite else 24)
                         self.assertEqual(
                             graph.run(view, "get_evidence", **return_ref)["untrusted_excerpt"],
                             f"    return {factory_result}",
                         )
-                        expected.append((param_target, "go_flows", result, 24))
+                        expected.append((param_target, "go_flows", result, return_ref["line"]))
                         self.check_paths(view, return_ref, param_target, result, ["go_flows"])
                     if depends_on_input:
                         self.assertEqual(graph.run(view, "get_evidence", **body_ref)["untrusted_excerpt"],
                                          body_excerpt)
                         expected.append((param, "go_flows", param_target, body_ref["line"]))
                     else:
-                        # A constant assignment or return has no edge to cite.
+                        # A constant or overwritten input has no edge to cite.
                         with self.assertRaises(ValueError):
                             graph.run(view, "get_evidence", **body_ref)
                     self.check_paths(view, body_ref, param, param_target,
@@ -804,7 +942,7 @@ func TemporaryPtr(units, extra int) int {
                     if depends_on_input:
                         hops = [(src, param, 3), (param, param_target, body_ref["line"])]
                         if local_rhs:
-                            hops.append((param_target, result, 24))
+                            hops.append((param_target, result, return_ref["line"]))
                         hops.append((result, dst, 3))
                         chain = ["go_flows"] * (len(hops) - 1) + ["go_returns"]
                 self.check_paths(view, lookup_ref, src, dst, chain, hops=hops)
