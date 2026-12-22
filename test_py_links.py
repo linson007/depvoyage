@@ -900,6 +900,10 @@ async def refund(total, order):
         safe = "[i for i in order.items if len(part)]\n    {1 for j in order.items if bool(part)}"
         self.check_nested_capture_refresh(safe, safe.replace("for j in", "for bool in"))
 
+    def test_capture_result_shadow_refresh(self):
+        safe = "{len(part): bool(part) for item in order.items}"
+        self.check_nested_capture_refresh(safe, safe.replace("for item in", "for bool in"))
+
     def check_nested_capture_refresh(self, safe, unsafe):
         helper = """async def convert(value, *, rate):
     return value, rate

@@ -281,7 +281,7 @@ def builtin_read_scopes(functions, module, nested_locals):
                                                   or symbol.is_namespace()):
                         local.add(name)
             # Inlined targets can mask a sibling's implicit global. Before
-            # inlining, a filter-only global can be absent from this table.
+            # inlining, a comprehension-only global can be absent from this table.
             allowed.update(target_only_names(functions[key], nested_locals, local))
             scopes[key] = available = allowed
         pending.extend((child, available) for child in table.get_children())
@@ -534,15 +534,16 @@ def local_versions(tree, unreachable=None, literals=None, module=None, nested_lo
                     while pending:
                         node, scope_builtins = pending.pop()
                         if isinstance(node, EAGER_COMPS):
-                            # Only the first iterable runs in the enclosing scope.
-                            # nested_locals covers all clauses, including later targets.
+                            # Results and filters inherit eligible builtins. nested_locals
+                            # excludes shadowed occurrences except in the first iterable.
+                            # Keep later iterables disabled even across nested comprehensions.
                             for child in ast.iter_child_nodes(node):
                                 if not isinstance(child, ast.comprehension):
-                                    pending.append((child, ()))
+                                    pending.append((child, scope_builtins))
                             for i, clause in enumerate(node.generators):
                                 pending.append((clause.target, ()))
                                 pending.append((clause.iter, scope_builtins if i == 0 else ()))
-                                pending.extend((test, read_builtins) for test in clause.ifs)
+                                pending.extend((test, scope_builtins) for test in clause.ifs)
                             continue
                         if isinstance(node, NESTED_SCOPES):
                             scope_builtins = ()
