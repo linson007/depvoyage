@@ -77,3 +77,22 @@ One local macOS arm64 run with Python 3.13 and 10,000 generated Python files pro
 | One changed publisher | 1 | 1 | 319 ms | 98 ms |
 
 All 200 in-process queries returned only the intended endpoint. The 95th percentile was 0.082 ms with a warm database. This excludes MCP transport and agent reasoning. Each column represents one run, so treat these times as illustrative. Git still checks all 50 revisions. Only those checks run concurrently. A failed check aborts the refresh and preserves the previous snapshot. Compiler-backed projects can reread additional files within a changed compilation unit.
+
+## Synthetic radio network
+
+Run `.venv/bin/python benchmark_radio.py` offline and `.venv/bin/python -m unittest -v test_benchmark_radio` for the regression tests. The [fixture and frozen labels](../benchmark_radio.py) model four repositories as separate filesystem folders in a temporary directory. The two snapshots are authored source strings. No Git history, network, running broker or application imports are needed.
+
+The first index and queries finish before the replay writes the studio and display updates. Both move from `radio.live` to `radio.live.v2`. The archive remains on the old topic and metrics already listens on the new one.
+
+| Studio publisher | Expected before | Expected after |
+| --- | --- | --- |
+| transmit | archive.record, display.announce | display.announce, metrics.tally |
+| rehearsal | archive.preview | archive.preview |
+| silence | none | none |
+| relay | unsupported | unsupported |
+
+Each forward traversal uses four hops and collects distinct subscriber identifiers from consumes edges. The benchmark compares exact publisher and subscriber pairs with hand-written expectations. Missing or extra pairs, missing scored publisher evidence, parse failures, truncation or disagreement with a fresh final index cause a nonzero exit. The report lists observations for relay separately because its caller chooses the topic at runtime. An empty observation there gives no evidence of safety.
+
+A local run recovered 3/3 pairs with zero extras in each snapshot. The initial index, incremental refresh and clean rebuild processed 4, 2 and 4 files respectively. The final query results agreed. Three of four publishers were scored per snapshot. The unsupported publisher had no observed subscribers. The clean rebuild repeats the final case and adds no independent examples.
+
+This regression uses a separate application from PetClinic and the scale generator. It measures Python literal-topic links in simulated history. It does not measure Git refresh, runtime delivery, prediction of edits or accuracy on independently reviewed production changes.
