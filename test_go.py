@@ -502,11 +502,24 @@ func Dynamic(w Pricing) int { return w.Price(5, 6) }
             imported=True, bound_receivers=("range items", "range makeItems(items)", "range items")
         )
 
+    # Each return expression is paired with its expected dependence on input.
+    identity_map = ("input", True)
+    constant_map = ("map[int]Wrapper{0: {}}", False)
+    copied_map = ("map[int]Wrapper{0: input[0]}", True)
+    factory_body_edits = (identity_map, constant_map, identity_map)
+    factory_value_edits = (constant_map, copied_map, constant_map)
+
     def test_map_range_across_factory_body_edits(self):
-        self.check_pointer_edits(imported=False, edit_factory=True)
+        self.check_pointer_edits(imported=False, factory_returns=self.factory_body_edits)
 
     def test_imported_map_range_across_factory_body_edits(self):
-        self.check_pointer_edits(imported=True, edit_factory=True)
+        self.check_pointer_edits(imported=True, factory_returns=self.factory_body_edits)
+
+    def test_map_range_across_factory_value_edits(self):
+        self.check_pointer_edits(imported=False, factory_returns=self.factory_value_edits)
+
+    def test_imported_map_range_across_factory_value_edits(self):
+        self.check_pointer_edits(imported=True, factory_returns=self.factory_value_edits)
 
     def test_map_range_flows_only_to_named_value(self):
         edges = go_analysis.compile_files({"api.go": b"""package rates
@@ -524,8 +537,8 @@ func read(items Prices, list []int) {
         self.assertCountEqual(edges["api.go"], [(prefix + "items", "go_flows", prefix + "value", 5)])
 
     def check_pointer_edits(self, *, imported, intermediate=None, competing=False,
-                            direct_receivers=None, bound_receivers=None, edit_factory=False):
-        if edit_factory:
+                            direct_receivers=None, bound_receivers=None, factory_returns=None):
+        if factory_returns:
             bound_receivers = ("range makeItems(items)",) * 3
         if direct_receivers:
             intermediate = "*Intermediate"
@@ -613,7 +626,7 @@ func TemporaryPtr(units, extra int) int {
                     # Neither map lookup is addressable, but *Wrapper already has the method.
                     addressable = bound in ("w", "local", "[]Wrapper")
                     pointer_lookup = bound == "map[int]*Wrapper"
-                    fresh_map = edit_factory and step == 1
+                    factory_result, depends_on_input = factory_returns[step] if factory_returns else self.identity_map
                     if bound_receivers:
                         previous_digest = digests["shop"]
                         caller = api
@@ -633,7 +646,6 @@ func TemporaryPtr(units, extra int) int {
                             assignment = f"local := {initializer}\n    " if bound == "local" else ""
                             caller = caller.replace("return w.Price", f"{assignment}return {bound}.Price")
                         if has_factory:
-                            factory_result = "map[int]Wrapper{0: {}}" if fresh_map else "input"
                             caller += ("func makeItems(input map[int]Wrapper) map[int]Wrapper "
                                        f"{{ return {factory_result} }}\n")
                         source.write_text(caller)
@@ -669,7 +681,7 @@ func TemporaryPtr(units, extra int) int {
                                              winner=winner, bound=bound, addressable=addressable,
                                              pointer_lookup=pointer_lookup, map_local=map_local,
                                              map_range=map_range, has_factory=has_factory,
-                                             fresh_map=fresh_map,
+                                             factory_result=factory_result, depends_on_input=depends_on_input,
                                              via_factory=range_clause == "range makeItems(items)")
                     self.check_pointer_sites(sibling, "sibling", digests["sibling"], False,
                                              "sibling/rates.go")
@@ -694,7 +706,8 @@ func TemporaryPtr(units, extra int) int {
     def check_pointer_sites(self, view, repo, digest, value_method, method_file,
                             *, competing=False, winner="Retail", bound="w", addressable=True,
                             pointer_lookup=False, map_local=False, map_range=False,
-                            has_factory=False, via_factory=False, fresh_map=False):
+                            has_factory=False, via_factory=False,
+                            factory_result="input", depends_on_input=True):
         implementations = [("Retail", "count", "fee")]
         if competing:
             implementations.append(("Wholesale", "quantity", "tax"))
@@ -731,17 +744,18 @@ func TemporaryPtr(units, extra int) int {
                     factory = f"go:{repo}/api.go.makeItems"
                     param, result = f"value:{factory}:input", f"return:{factory}"
                     body_ref = dict(ref, line=22)
-                    if fresh_map:
+                    if not depends_on_input:
                         # With no edge or gap on this line, the old excerpt must disappear.
                         with self.assertRaises(ValueError):
                             graph.run(view, "get_evidence", **body_ref)
                     else:
                         self.assertEqual(
                             graph.run(view, "get_evidence", **body_ref)["untrusted_excerpt"],
-                            "func makeItems(input map[int]Wrapper) map[int]Wrapper { return input }",
+                            "func makeItems(input map[int]Wrapper) map[int]Wrapper "
+                            f"{{ return {factory_result} }}",
                         )
                         expected.append((param, "go_flows", result, 22))
-                    self.check_paths(view, body_ref, param, result, [] if fresh_map else ["go_flows"])
+                    self.check_paths(view, body_ref, param, result, [] if not depends_on_input else ["go_flows"])
                     for start, relation, end in (
                         (caller, "go_calls", factory),
                         (src, "go_flows", param),
@@ -752,7 +766,7 @@ func TemporaryPtr(units, extra int) int {
                         self.check_paths(view, lookup_ref, start, end, [relation] if via_factory else [])
                 chain = ["go_flows"] if map_local else []
                 if via_factory:
-                    chain = [] if fresh_map else ["go_flows", "go_flows", "go_returns"]
+                    chain = [] if not depends_on_input else ["go_flows", "go_flows", "go_returns"]
                 self.check_paths(view, lookup_ref, src, dst, chain)
             if factory_name:
                 factory = f"go:{repo}/api.go.{factory_name}"
