@@ -409,19 +409,26 @@ func Dynamic(w Pricing) int { return w.Price(5, 6) }
         self.check_pointer_edits(imported=True)
 
     def test_nested_pointer_receiver_across_embedding_edits(self):
-        self.check_pointer_edits(imported=False, nested=True)
+        self.check_pointer_edits(imported=False, intermediate="Intermediate")
 
     def test_imported_nested_pointer_receiver_across_embedding_edits(self):
-        self.check_pointer_edits(imported=True, nested=True)
+        self.check_pointer_edits(imported=True, intermediate="Intermediate")
 
-    def check_pointer_edits(self, *, imported, nested=False):
+    def test_pointer_intermediate_across_embedding_edits(self):
+        self.check_pointer_edits(imported=False, intermediate="*Intermediate")
+
+    def test_imported_pointer_intermediate_across_embedding_edits(self):
+        self.check_pointer_edits(imported=True, intermediate="*Intermediate")
+
+    def check_pointer_edits(self, *, imported, intermediate=None):
         methods = """
 type Retail struct{}
 func (*Retail) Price(count, fee int) int { return count + fee }
 """
-        wrapper = "type Wrapper struct { %s }\n"
-        if nested:
-            wrapper = "type Intermediate struct { %s }\ntype Wrapper struct { Intermediate }\n"
+        def wrapper(inner, outer):
+            declaration = f"type Intermediate struct {{ {inner} }}\n" if outer else ""
+            return declaration + f"type Wrapper struct {{ {outer or inner} }}\n"
+
         api = """package rates
 func Bound(w Wrapper, units, extra int) int {
     return w.Price(units, extra)
@@ -449,7 +456,10 @@ func TemporaryPtr(units, extra int) int {
                 source = root / repo / "api.go"
                 source.write_text(api + suffix)
                 digests[repo] = hashlib.sha256(source.read_bytes()).hexdigest()
-            (root / "sibling/rates.go").write_text("package rates" + methods + wrapper % "Retail")
+            sibling_field = "Intermediate" if intermediate else None
+            (root / "sibling/rates.go").write_text(
+                "package rates" + methods + wrapper("Retail", sibling_field)
+            )
             shop_batch, method_file, header = self.setup_shop_rates(root / "shop", methods, imported)
             retail = "pricing.Retail" if imported else "Retail"
             database = Path(tmp) / "index.db"
@@ -458,7 +468,7 @@ func TemporaryPtr(units, extra int) int {
 
             for step, embedded in enumerate(("*" + retail, retail, "*" + retail)):
                 with self.subTest(step=step, embedded=embedded):
-                    (root / "shop/rates.go").write_text(header + wrapper % embedded)
+                    (root / "shop/rates.go").write_text(header + wrapper(embedded, intermediate))
                     with patch.object(
                         go_analysis, "compile_files", wraps=go_analysis.compile_files
                     ) as compile_go:
@@ -473,8 +483,9 @@ func TemporaryPtr(units, extra int) int {
                     self.assertCountEqual([set(c.args[0]) for c in compile_go.call_args_list], batches)
                     self.assertEqual(result["reindexed"], sum(map(len, batches)))
                     self.assertEqual(self.snapshot(sibling), baseline)
+                    pointer_embedded = intermediate == "*Intermediate" or embedded.startswith("*")
                     self.check_pointer_sites(shop, "shop", digests["shop"],
-                                             embedded.startswith("*"), method_file)
+                                             pointer_embedded, method_file)
                     self.check_pointer_sites(sibling, "sibling", digests["sibling"], False,
                                              "sibling/rates.go")
                     self.assertIsNone(shop.execute(
