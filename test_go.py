@@ -456,6 +456,12 @@ func Dynamic(w Pricing) int { return w.Price(5, 6) }
     def test_imported_local_factory_receiver_across_caller_edits(self):
         self.check_pointer_edits(imported=True, bound_receivers=("makeWrapper()", "local", "makeWrapper()"))
 
+    def test_indexed_receiver_across_caller_edits(self):
+        self.check_pointer_edits(imported=False, bound_receivers=("[]Wrapper", "map[int]Wrapper", "[]Wrapper"))
+
+    def test_imported_indexed_receiver_across_caller_edits(self):
+        self.check_pointer_edits(imported=True, bound_receivers=("[]Wrapper", "map[int]Wrapper", "[]Wrapper"))
+
     def check_pointer_edits(self, *, imported, intermediate=None, competing=False,
                             direct_receivers=None, bound_receivers=None):
         if direct_receivers:
@@ -535,10 +541,16 @@ func TemporaryPtr(units, extra int) int {
                         declaration = (f"func ({receiver}) Price(amount, surcharge int) int "
                                        "{ return amount + surcharge }\n")
                     bound = bound_receivers[step] if bound_receivers else "w"
+                    addressable = bound not in ("makeWrapper()", "map[int]Wrapper")
                     if bound_receivers:
+                        previous_digest = digests["shop"]
+                        caller = api
+                        if bound in ("[]Wrapper", "map[int]Wrapper"):
+                            caller = api.replace("Bound(w Wrapper,", f"Bound(items {bound},")
+                            bound = "items[0]"
                         source = root / "shop/api.go"
                         assignment = "local := makeWrapper()\n    " if bound == "local" else ""
-                        source.write_text(api.replace("return w.Price", f"{assignment}return {bound}.Price"))
+                        source.write_text(caller.replace("return w.Price", f"{assignment}return {bound}.Price"))
                         digests["shop"] = hashlib.sha256(source.read_bytes()).hexdigest()
                     if not bound_receivers or step == 0:
                         rates = header + wrapper(embedded, outer) + declaration
@@ -557,13 +569,17 @@ func TemporaryPtr(units, extra int) int {
                     self.assertCountEqual([set(c.args[0]) for c in compile_go.call_args_list], batches)
                     self.assertEqual(result["reindexed"], sum(map(len, batches)))
                     self.assertEqual(self.snapshot(sibling), baseline)
+                    if step and bound_receivers:
+                        with self.assertRaises(ValueError):
+                            graph.run(shop, "get_evidence", path="shop/api.go", line=3,
+                                      digest=previous_digest)
                     if direct_receivers:
                         value_method = receiver == "Wrapper"
                     else:
                         value_method = intermediate == "*Intermediate" or embedded.startswith("*")
                     self.check_pointer_sites(shop, "shop", digests["shop"],
                                              value_method, method_file, competing=competing,
-                                             winner=winner, bound=bound)
+                                             winner=winner, bound=bound, addressable=addressable)
                     self.check_pointer_sites(sibling, "sibling", digests["sibling"], False,
                                              "sibling/rates.go")
                     self.assertIsNone(shop.execute(
@@ -581,16 +597,17 @@ func TemporaryPtr(units, extra int) int {
                     self.check_rebuild(db, root)
 
     def check_pointer_sites(self, view, repo, digest, value_method, method_file,
-                            *, competing=False, winner="Retail", bound="w"):
+                            *, competing=False, winner="Retail", bound="w", addressable=True):
         implementations = [("Retail", "count", "fee")]
         if competing:
             implementations.append(("Wholesale", "quantity", "tax"))
             implementations.append(("Wrapper", "amount", "surcharge"))
         expected = []
         samples = []
+        bound_factory = "makeWrapper" if bound in ("local", "makeWrapper()") else None
         shift = 1 if bound == "local" else 0
         for name, line, call, factory_name in (
-            ("Bound", 3 + shift, f"{bound}.Price(units, extra)", "makeWrapper" if bound != "w" else None),
+            ("Bound", 3 + shift, f"{bound}.Price(units, extra)", bound_factory),
             ("Pointer", 6 + shift, "((*Wrapper).Price)(wPtr, units, extra)", None),
             ("Value", 9 + shift, "(Wrapper.Price)(w, units, extra)", None),
             ("Temporary", 13 + shift, "makeWrapper().Price(units, extra)", "makeWrapper"),
@@ -614,7 +631,7 @@ func TemporaryPtr(units, extra int) int {
                 expected.append((caller, "go_calls", factory, factory_ref["line"]))
                 self.check_paths(view, factory_ref, caller, factory, ["go_calls"])
             resolved = winner is not None and (
-                value_method or name in ("Pointer", "TemporaryPtr") or (name == "Bound" and bound != "makeWrapper()")
+                value_method or name in ("Pointer", "TemporaryPtr") or (name == "Bound" and addressable)
             )
             if not resolved:
                 column = 19 if prefix else 12
