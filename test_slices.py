@@ -581,18 +581,64 @@ async def run(a, b):
                       "{j for i in b for j in (bool(part),)}", positional, setup)
                 check("[len(part) for i in a]", "{j: bool(part) for j in b}", positional, setup)
 
+    def test_mixed_async_capture_slices(self):
+        inside = "[bool(part) async for i in stream if len(part) for j in (bool(part),)]"
+        between = "{len(part): bool(part) for i in items async for j in scan(len(part)) if bool(part)}"
+        self.check_nested_guards(inside, between, {
+            4: ("stream", "len", "bool"),
+            5: ("items", "scan", "len", "bool"),
+        }, asynchronous=True)
+
+        for body, after, positional in (
+            ("{len(part) for i in items async for j in stream if bool(part)}", inside, True),
+            ("[len async for len in scan(len(part)) for j in items]",
+             "[bool for bool in (bool(part),) async for j in stream]", True),
+            ("[part async for part in stream for j in items if expose(part)]", between, True),
+            ("[part async for part in scan(part) for j in items]", between, False),
+            (inside.replace("for j in", "for len in"), between, False),
+            ("[bool(part) async for bool in stream for j in items]", between, False),
+            (inside, "{j for len in items async for j in scan(len(part))}", False),
+            (inside, "{i: bool(part) for i in items async for bool in stream}", False),
+            ("[j async for i in stream for j in await load(len(part))]",
+             "{await check(bool(part)) for i in items async for j in stream}", True),
+            ("[part.clear() async for i in stream for j in items if len(part)]", between, False),
+            (inside, "{j for i in items async for j in scan(bool(part), part)}", False),
+            (inside, "[lambda: len(part) async for i in stream for j in items]", False),
+        ):
+            with self.subTest(body=body, after=after):
+                self.file.write_text(f"""async def run(a, b):
+    rows = [(a, [b])]
+    for key, part in rows:
+        {body}
+    {after}
+    for x, [y] in rows: pass
+""")
+                self.check_named_read(True, 3, targets=("key", "part"))
+                self.check_named_read(positional, 6)
+
+    def test_mixed_async_generator_capture_fallback(self):
+        self.file.write_text("""async def run(a, b):
+    rows = [(a, [b])]
+    for key, part in rows: pass
+    deferred = (bool(part) for i in items async for j in stream)
+    for x, [y] in rows: pass
+""")
+        self.check_named_read(False, 3, targets=("key", "part"))
+        self.check_named_read(False, 5)
+
     def test_nested_capture_guard_evidence(self):
         self.check_nested_guards("part", "not part")
 
     def test_nested_builtin_guard_evidence(self):
-        self.check_nested_guards("len(part)", "bool(part)", {4: "len", 5: "bool"})
-        self.check_nested_guards("bool(part)", "len(part)", {4: "bool", 5: "len"})
+        self.check_nested_guards("len(part)", "bool(part)", {4: ("len",), 5: ("bool",)})
+        self.check_nested_guards("bool(part)", "len(part)", {4: ("bool",), 5: ("len",)})
 
     def test_nested_identity_guard_evidence(self):
         self.check_nested_guards("part is None", "None is not part")
 
-    def check_nested_guards(self, inside, between, callees=None):
-        self.file.write_text(f"""def run(a, b):
+    def check_nested_guards(self, inside, between, extra_reads=None, *, asynchronous=False):
+        header = "async def" if asynchronous else "def"
+        self.file.write_text(f"""{header} run(a, b):
     rows = [(a, [b])]
     for key, part in rows:
         if {inside}: pass
@@ -607,8 +653,8 @@ async def run(a, b):
             for direction, node in (("forward", source), ("backward", guard)):
                 edges = graph.run(self.db, "code_slice", node=node, direction=direction)["evidence"]
                 expected = {(source, line)}
-                if direction == "backward" and callees and line in callees:
-                    expected.add((prefix + callees[line], line))
+                if direction == "backward" and extra_reads:
+                    expected.update((prefix + read, line) for read in extra_reads.get(line, ()))
                 self.assertEqual({
                     (e["source"], e["line"]) for e in edges
                     if e["relation"] == "flows_to" and e["target"] == guard
@@ -1072,12 +1118,23 @@ def run(a, secret, cb=lambda: send(a)):
     [j for item in items for j in ({", ".join(f"len(t{i}), bool(t{i})" for i in range(width))})]
     for {unpack} in rows: pass
 """
-        self.assertCountEqual(
-            [(src, dst, line) for src, rel, dst, line in extractors.python("api.py", captured)
-             if rel == "flows_to" and dst.startswith((prefix + "t", prefix + "u"))],
-            [(prefix + f"{r}{i}", prefix + f"{t}{i}", line)
-             for t, line in (("t", 3), ("u", 11)) for i in range(width) for r in "ab"],
-        )
+        reads = ", ".join(f"len(t{i}), bool(t{i})" for i in range(width))
+        filters = " and ".join(f"len(t{i}) and bool(t{i})" for i in range(width))
+        mixed = f"""async def run():
+    rows = [{nested}]
+    for {targets} in rows:
+        [({reads}) async for item in stream if {filters} for j in ({reads})]
+    [({reads}) for item in items async for j in scan(({reads})) if {filters}]
+    for {unpack} in rows: pass
+"""
+        for code, second_line in ((captured, 11), (mixed, 6)):
+            with self.subTest(second_line=second_line):
+                self.assertCountEqual(
+                    [(src, dst, line) for src, rel, dst, line in extractors.python("api.py", code)
+                     if rel == "flows_to" and dst.startswith((prefix + "t", prefix + "u"))],
+                    [(prefix + f"{r}{i}", prefix + f"{t}{i}", line)
+                     for t, line in (("t", 3), ("u", second_line)) for i in range(width) for r in "ab"],
+                )
 
     def test_unpack_guard_and_last_write(self):
         self.check_loop_slices("""def run(order, price):
