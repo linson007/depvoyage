@@ -629,6 +629,22 @@ async def run(a, b):
                 }, asynchronous=True, positional=shadow is None)
                 self.check_named_read(True, 3, targets=("key", "part"))
 
+    def test_nested_filter_later_async_target(self):
+        def guard(name, target):
+            return (f"[j for i in items if [{name} async for {name} in scan({name}(part))] "
+                    f"async for j, {target} in stream]")
+
+        reads = ("items", "scan", "stream")
+        for shadow in (None, "len", "bool"):
+            with self.subTest(shadow=shadow):
+                inside = guard("len", "len" if shadow == "len" else "tag")
+                between = guard("bool", "bool" if shadow == "bool" else "tag")
+                self.check_nested_guards(inside, between, {
+                    4: reads if shadow == "len" else (*reads, "len"),
+                    5: reads if shadow == "bool" else (*reads, "bool"),
+                }, asynchronous=True, positional=shadow is None)
+                self.check_named_read(True, 3, targets=("key", "part"))
+
     def test_mixed_async_generator_capture_fallback(self):
         self.file.write_text("""async def run(a, b):
     rows = [(a, [b])]
@@ -1147,7 +1163,14 @@ def run(a, secret, cb=lambda: send(a)):
     [[(len, bool) async for len, bool in scan(({reads}))] async for item in stream]
     for {unpack} in rows: pass
 """
-        for code, second_line in ((captured, 11), (mixed, 6), (nested_async, 5)):
+        nested_filter = f"""async def run():
+    rows = [{nested}]
+    for {targets} in rows: pass
+    [j for i in items if [(len, bool) async for len, bool in scan(({reads}))]
+     async for j, tag in stream]
+    for {unpack} in rows: pass
+"""
+        for code, second_line in ((captured, 11), (mixed, 6), (nested_async, 5), (nested_filter, 6)):
             with self.subTest(second_line=second_line):
                 self.assertCountEqual(
                     [(src, dst, line) for src, rel, dst, line in extractors.python("api.py", code)
