@@ -357,6 +357,95 @@ func Dynamic(w Pricing) int { return w.Price(5, 6) }
                     ), expected)
                     self.check_rebuild(db, root)
 
+    def test_pointer_receiver_across_embedding_edits(self):
+        rates = """package rates
+type Retail struct{}
+func (*Retail) Price(count, fee int) int { return count + fee }
+type Wrapper struct { %s }
+"""
+        api = """package rates
+func Bound(w Wrapper, units, extra int) int {
+    return w.Price(units, extra)
+}
+func Pointer(wPtr *Wrapper, units, extra int) int {
+    return ((*Wrapper).Price)(wPtr, units, extra)
+}
+func Value(w Wrapper, units, extra int) int {
+    return (Wrapper.Price)(w, units, extra)
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repos"
+            digests = {}
+            for repo, suffix in (("shop", ""), ("sibling", "// sibling\n")):
+                (root / repo).mkdir(parents=True)
+                source = root / repo / "api.go"
+                source.write_text(api + suffix)
+                digests[repo] = hashlib.sha256(source.read_bytes()).hexdigest()
+            (root / "sibling/rates.go").write_text(rates % "Retail")
+            database = Path(tmp) / "index.db"
+            db = sqlite3.connect(database)
+            self.addCleanup(db.close)
+
+            for step, embedded in enumerate(("*Retail", "Retail", "*Retail")):
+                with self.subTest(step=step, embedded=embedded):
+                    (root / "shop/rates.go").write_text(rates % embedded)
+                    with patch.object(
+                        go_analysis, "compile_files", wraps=go_analysis.compile_files
+                    ) as compile_go:
+                        result = engine.index(db, root, go=True)
+                    self.assertEqual(result["errors"], [])
+                    batches = [{"shop/api.go", "shop/rates.go"}]
+                    if step == 0:
+                        batches.append({"sibling/api.go", "sibling/rates.go"})
+                        shop = self.scoped(database, "shop")
+                        sibling = self.scoped(database, "sibling")
+                        baseline = self.snapshot(sibling)
+                    self.assertCountEqual([set(c.args[0]) for c in compile_go.call_args_list], batches)
+                    self.assertEqual(result["reindexed"], 2 * len(batches))
+                    self.assertEqual(self.snapshot(sibling), baseline)
+                    self.check_pointer_sites(shop, "shop", digests["shop"], embedded == "*Retail")
+                    self.check_pointer_sites(sibling, "sibling", digests["sibling"], False)
+                    with self.assertRaises(ValueError):
+                        graph.run(shop, "get_evidence", path="sibling/api.go", line=9,
+                                  digest=digests["sibling"])
+                    self.check_rebuild(db, root)
+
+    def check_pointer_sites(self, view, repo, digest, pointer_embedded):
+        target = f"go:{repo}/rates.go.Retail.Price"
+        expected = []
+        samples = []
+        for name, line, call in (
+            ("Bound", 3, "w.Price(units, extra)"),
+            ("Pointer", 6, "((*Wrapper).Price)(wPtr, units, extra)"),
+            ("Value", 9, "(Wrapper.Price)(w, units, extra)"),
+        ):
+            ref = dict(path=f"{repo}/api.go", line=line, digest=digest)
+            self.assertIn("return " + call, graph.run(view, "get_evidence", **ref)["untrusted_excerpt"])
+            caller = f"go:{repo}/api.go.{name}"
+            resolved = name != "Value" or pointer_embedded
+            if not resolved:
+                samples.append(dict(ref, column=12, name="Price", reason="no_declaration"))
+            for src, rel, dst in (
+                (caller, "go_calls", target),
+                (f"value:{caller}:units", "go_flows", f"value:{target}:count"),
+                (f"value:{caller}:extra", "go_flows", f"value:{target}:fee"),
+                (f"return:{target}", "go_returns", f"return:{caller}"),
+            ):
+                if resolved:
+                    expected.append((src, rel, dst, line))
+                self.check_paths(view, ref, src, dst, [rel] if resolved else [])
+            for arg in ("units", "extra"):
+                chain = ["go_flows", "go_flows", "go_returns"]
+                self.check_paths(view, ref, f"value:{caller}:{arg}", f"return:{caller}",
+                                 chain if resolved else [])
+        self.assertCountEqual(view.execute(
+            "SELECT src, rel, dst, line FROM edges WHERE path=? AND rel GLOB 'go_*'",
+            (f"{repo}/api.go",),
+        ), expected)
+        self.assertEqual(graph.run(view, "index_status")["go_unresolved_calls"],
+                         dict(count=len(samples), samples=samples, truncated=False))
+
     def test_carriage_return_does_not_end_go_comment(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
