@@ -440,6 +440,34 @@ async def run(a, b):
                         self.assertCountEqual([e for e in actual if e[index] == node],
                                               [e for e in expected if e[index] == node])
 
+    def test_nested_capture_slices(self):
+        for pattern, before, body, between, positional in (
+            ("key, part", "pass", "pass", "pass", True),
+            ("key, *part", "pass", "pass", "pass", True),
+            ("key, part", "pass", "lambda part: part.clear()", "pass", True),
+            ("key, part", "pass", "pass", "[part for part in a if part]", True),
+            ("key, part", "part = a; use(part)", "pass", "part = b; use(part)", True),
+            ("key, part", "pass", "part.clear()", "pass", False),
+            ("key, part", "pass", "pass", "alias = part", False),
+            ("key, part", "pass", "pass", "locals()['part'].clear()", False),
+            ("key, part", "pass", "pass", "expose(part)", False),
+            ("key, part", "pass", "pass", "if part: pass", False),
+            ("key, part", "pass", "pass", "lambda part=part: part", False),
+            ("key, part", "callback = lambda: part", "pass", "pass", False),
+            ("key, part", "pass", "pass", "[part for part in part]", False),
+            ("key, part", "pass", "pass", "if a: part = b\n    expose(part)", False),
+            ("key, *part", "pass", "pass", "part[0].clear()", False),
+        ):
+            with self.subTest(pattern=pattern, before=before, body=body, between=between):
+                self.file.write_text(f"""def run(a, b):
+    {before}
+    rows = [(a, [b]), (a, (b,))]
+    for {pattern} in rows: {body}
+    {between}
+    for x, [y] in rows: pass
+""")
+                self.check_named_read(positional, 6 + between.count("\n"))
+
     def test_unsafe_prior_iteration(self):
         for header, body in (("x, [y]", "rows.clear()"), ("x, [y]", "alias = rows"),
                              ("x, [y]", "rows = other"), ("rows, [y]", "pass"),
@@ -881,6 +909,21 @@ def run(a, secret, cb=lambda: send(a)):
             [(src, dst) for src, rel, dst, _ in extractors.python("api.py", shared)
              if rel == "flows_to" and dst.startswith((prefix + "t", prefix + "u"))],
             [(prefix + f"{r}{i}", prefix + f"{t}{i}") for t in "tu" for i in range(width) for r in "ab"],
+        )
+
+        nested = ", ".join("(" + ", ".join(f"[{r}{i}]" for i in range(width)) + ")"
+                           for r in "ab")
+        unpack = ", ".join(f"[u{i}]" for i in range(width))
+        captured = f"""def run():
+    rows = [{nested}]
+    for {targets} in rows: pass
+    for {unpack} in rows: pass
+"""
+        self.assertCountEqual(
+            [(src, dst, line) for src, rel, dst, line in extractors.python("api.py", captured)
+             if rel == "flows_to" and dst.startswith((prefix + "t", prefix + "u"))],
+            [(prefix + f"{r}{i}", prefix + f"{t}{i}", line)
+             for t, line in (("t", 3), ("u", 4)) for i in range(width) for r in "ab"],
         )
 
     def test_unpack_guard_and_last_write(self):

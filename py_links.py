@@ -309,7 +309,7 @@ def lambda_reads(node):
 
 
 def reaching_literal(loop, start, offset, blocks, parents, writes, read_builtins,
-                     nested_locals=()):
+                     nested_locals=(), unread_targets=()):
     """Require the same fresh literal on every path, even for single-write locals."""
     name = loop.iter.id
 
@@ -397,7 +397,8 @@ def reaching_literal(loop, start, offset, blocks, parents, writes, read_builtins
         if not all(match_row(pattern, row, sources) for row in literal.elts):
             return None
         if any(isinstance(item, (ast.List, ast.Tuple))
-               for items in sources.values() for item in items):
+               for target, items in sources.items() if target not in unread_targets
+               for item in items):
             return None
     return literal
 
@@ -493,6 +494,8 @@ def local_versions(tree, unreachable=None, literals=None, module=None, nested_lo
                 start: dict(sites[stmt] for stmt in block if stmt in sites)
                 for start, block in blocks.items()
             }
+            named_loops = []
+            read_versions = set()
             for start, block in blocks.items():
                 current = {}
                 for offset, stmt in enumerate(block):
@@ -500,22 +503,39 @@ def local_versions(tree, unreachable=None, literals=None, module=None, nested_lo
                     if (literals is not None and isinstance(stmt, ast.For)
                             and isinstance(stmt.target, (ast.Tuple, ast.List))
                             and isinstance(expr, ast.Name)):
-                        literals[stmt] = None if expr.id in captured else reaching_literal(
-                            stmt, start, offset, blocks, parents, writes, read_builtins,
-                            nested_locals
-                        )
+                        named_loops.append((stmt, start, offset))
                     for node in ast.walk(expr):
                         if not isinstance(node, ast.Name) or not isinstance(node.ctx, ast.Load):
                             continue
-                        if node in nested_locals or node in deferred or node.id not in repeated:
+                        if node in nested_locals or node in deferred:
                             continue
-                        if node.id not in current:
-                            current[node.id] = incoming_versions(start, node.id, parents, last)
-                        if current[node.id] != (node.id,):
-                            versions[node] = current[node.id]
+                        if node.id in repeated:
+                            if node.id not in current:
+                                current[node.id] = incoming_versions(start, node.id, parents, last)
+                            if current[node.id] != (node.id,):
+                                versions[node] = current[node.id]
+                        if literals is not None:
+                            read_versions.update(versions.get(node, (node.id,)))
                     if stmt in sites:
                         name, version = sites[stmt]
                         versions[writes[stmt]] = current[name] = (version,)
+            if named_loops:
+                # Wait for reads in every live block, including back edges.
+                # A deferred free read can observe any version of its name.
+                unread_targets = set()
+                # Dynamic access to the local namespace can bypass Name loads.
+                if read_versions.isdisjoint({"locals", "vars", "eval", "exec"}):
+                    for target in writes:
+                        if not isinstance(target, ast.Name) or target.id in captured:
+                            continue
+                        version = sites[target][1] if target in sites else target.id
+                        if version not in read_versions:
+                            unread_targets.add(target)
+                for loop, start, offset in named_loops:
+                    literals[loop] = None if loop.iter.id in captured else reaching_literal(
+                        loop, start, offset, blocks, parents, writes, read_builtins,
+                        nested_locals, unread_targets
+                    )
     return versions
 
 
