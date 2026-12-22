@@ -256,6 +256,13 @@ func Dynamic(f func()) { f() }
         self.assertEqual(self.snapshot(db), self.snapshot(fresh))
 
     def test_promoted_methods_across_embedding_edits(self):
+        self.check_promotion_edits("Pricing", "no_body")
+
+    def test_ambiguous_promotion_across_embedding_edits(self):
+        # The emoji occupies two UTF-16 units, four UTF-8 bytes and one code point.
+        self.check_promotion_edits("Retail; Wholesale", "no_declaration", prefix="/*😀*/ ", column=19)
+
+    def check_promotion_edits(self, middle, reason, prefix="", column=12):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "repos"
             shop = root / "shop"
@@ -271,13 +278,13 @@ func (Retail) Price(count, fee int) int { return count + fee }
 func (Wholesale) Price(quantity, tax int) int { return quantity + tax }
 """
             api = shop / "api.go"
-            api.write_text("""package rates
-func Bound(w Wrapper, units, extra int) int {
-    return w.Price(units, extra)
-}
-func Expression(w Wrapper, units, extra int) int {
-    return (Wrapper.Price)(w, units, extra)
-}
+            api.write_text(f"""package rates
+func Bound(w Wrapper, units, extra int) int {{
+    {prefix}return w.Price(units, extra)
+}}
+func Expression(w Wrapper, units, extra int) int {{
+    {prefix}return (Wrapper.Price)(w, units, extra)
+}}
 """)
             digest = hashlib.sha256(api.read_bytes()).hexdigest()
             sites = [("Bound", 3, "w.Price(units, extra)"),
@@ -295,7 +302,7 @@ func Dynamic(w Pricing) int { return w.Price(5, 6) }
             db = sqlite3.connect(database)
             self.addCleanup(db.close)
             baseline = None
-            for embedded in ("Retail", "Pricing", "Wholesale"):
+            for embedded in ("Retail", middle, "Wholesale"):
                 with self.subTest(embedded=embedded):
                     (shop / "rates.go").write_text(rates + f"type Wrapper struct {{ {embedded} }}\n")
                     with patch.object(
@@ -329,8 +336,10 @@ func Dynamic(w Pricing) int { return w.Price(5, 6) }
                     samples = []
                     for name, line, call in sites:
                         ref = dict(path="shop/api.go", line=line, digest=digest)
-                        if embedded == "Pricing":
-                            samples.append(dict(ref, column=12, name="Price", reason="no_body"))
+                        with self.assertRaises(ValueError):
+                            graph.run(neighbor, "get_evidence", **ref)
+                        if embedded == middle:
+                            samples.append(dict(ref, column=column, name="Price", reason=reason))
                         excerpt = graph.run(visible, "get_evidence", **ref)["untrusted_excerpt"]
                         self.assertIn("return " + call, excerpt)
                         caller = f"go:shop/api.go.{name}"
@@ -349,7 +358,7 @@ func Dynamic(w Pricing) int { return w.Price(5, 6) }
                         for arg in ("units", "extra"):
                             chain = ["go_flows", "go_flows", "go_returns"]
                             self.check_paths(visible, ref, f"value:{caller}:{arg}", f"return:{caller}",
-                                             [] if embedded == "Pricing" else chain)
+                                             [] if embedded == middle else chain)
                     self.assertEqual(graph.run(visible, "index_status")["go_unresolved_calls"],
                                      dict(count=len(samples), samples=samples, truncated=False))
                     self.assertCountEqual(visible.execute(
