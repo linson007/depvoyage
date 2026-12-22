@@ -1,6 +1,7 @@
 import ast
 import hashlib
 import sqlite3
+import symtable
 import tempfile
 import tracemalloc
 import unittest
@@ -25,6 +26,30 @@ TARGET = "python:shop/money.py.convert"
 
 
 class LocalVersions(unittest.TestCase):
+    def test_default_comprehension_shares_function_name_and_line(self):
+        for name, default in (
+            ("listcomp", "[i for i in items]"),
+            ("setcomp", "{i for i in items}"),
+            ("dictcomp", "{i: i for i in items}"),
+            # Generator expressions still have separate tables after inlining.
+            ("genexpr", "(i for i in items)"),
+        ):
+            for builtin in ("len", "bool"):
+                for parameter in (builtin, "other"):
+                    with self.subTest(name=name, builtin=builtin, parameter=parameter):
+                        source = f"""def {name}({parameter}, xs={default}):
+    rows = [(a, b)]
+    {builtin}(rows)
+    for x, y in rows: pass
+"""
+                        tree = ast.parse(source)
+                        module = symtable.symtable(source, "example.py", "exec")
+                        literals = {}
+                        py_links.local_versions(tree, literals=literals, module=module)
+                        assignment, _, loop = tree.body[0].body
+                        expected = None if parameter == builtin else assignment.value
+                        self.assertIs(literals[loop], expected)
+
     def test_reaching_literal_nested_builtins(self):
         # Exercise the read check independently of local_versions' syntax filter.
         for read, safe in (
@@ -870,6 +895,10 @@ async def refund(total, order):
             "assert len(part)\n    if bool(part): pass",
             "assert len(part)\n    bool = order.check\n    if bool(part): pass",
         )
+
+    def test_capture_filter_shadow_refresh(self):
+        safe = "[i for i in order.items if len(part)]\n    {1 for j in order.items if bool(part)}"
+        self.check_nested_capture_refresh(safe, safe.replace("for j in", "for bool in"))
 
     def check_nested_capture_refresh(self, safe, unsafe):
         helper = """async def convert(value, *, rate):

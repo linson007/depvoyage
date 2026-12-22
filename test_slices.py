@@ -507,6 +507,53 @@ async def run(a, b):
 """)
                 self.check_named_read(positional, 7 + body.count("\n") + between.count("\n"))
 
+    def test_capture_filter_slices(self):
+        size = "[i for i in a if len(part)]"
+        flag = "{i for i in b if bool(part)}"
+
+        def check(body, between, positional, setup=""):
+            source = f"""def run(a, b):
+    rows = [(a, [b])]
+    for key, part in rows:
+        {body}
+    {between}
+    for x, [y] in rows: pass
+"""
+            nested = setup.endswith(":")
+            if nested:
+                source = textwrap.indent(source, "    ")
+            self.file.write_text(setup + "\n" + source)
+            self.check_named_read(positional, 7, "outer.run" if nested else "run")
+
+        for body, between, positional in (
+            (size, flag, True),
+            (flag, "{i: j for i in a if bool(part) for j in b if len(part)}", True),
+            ("[len for len in a]", size, True),
+            ("[len for len in range(len(part))]", flag, True),
+            ("[part for part in a if expose(part)]", flag, True),
+            ("[part for part in expose(part) if len(part)]", flag, False),
+            ("[i for i in a if len(part) for j, len in b]", flag, False),
+            (size, "{i: j for bool in a for i, j in b if bool(part)}", False),
+            (size, "[i for bool in a if [i for i in b if bool(part)]]", False),
+            (size, "{i for i in b if bool(part) and expose(part)}", False),
+            ("[part.clear() for i in a if len(part)]", flag, False),
+            (size, "[part for i in a if bool(part)]", False),
+            ("[i for i in a if len(part, b)]", flag, False),
+            (size, "[i for i in b if bool(*part)]", False),
+            (size, "[i for i in b if bool(part, flag=a)]", False),
+            ("[len(part) for i in a]", flag, False),
+            (size, "[j for i in a for j in range(len(part))]", False),
+            (size, "[lambda: bool(part) for i in b if bool(part)]", False),
+            (size, "bool = a; " + flag, False),
+        ):
+            with self.subTest(body=body, between=between):
+                check(body, between, positional)
+
+        for setup, positional in (("len = custom", False), ("def outer(bool):", False),
+                                  ("def outer(other):", True)):
+            with self.subTest(setup=setup):
+                check(size, flag, positional, setup)
+
     def test_nested_capture_guard_evidence(self):
         self.check_nested_guards("part", "not part")
 
@@ -991,14 +1038,16 @@ def run(a, secret, cb=lambda: send(a)):
     for {targets} in rows:
         if {" and ".join(f"t{i}" for i in range(width))}: pass
         if {" and ".join(f"len(t{i})" for i in range(width))}: pass
+        {{item for item in items if {" and ".join(f"len(t{i})" for i in range(width))}}}
     if {" and ".join(f"bool(t{i})" for i in range(width))}: pass
+    [item for item in items if {" and ".join(f"bool(t{i})" for i in range(width))}]
     for {unpack} in rows: pass
 """
         self.assertCountEqual(
             [(src, dst, line) for src, rel, dst, line in extractors.python("api.py", captured)
              if rel == "flows_to" and dst.startswith((prefix + "t", prefix + "u"))],
             [(prefix + f"{r}{i}", prefix + f"{t}{i}", line)
-             for t, line in (("t", 3), ("u", 7)) for i in range(width) for r in "ab"],
+             for t, line in (("t", 3), ("u", 9)) for i in range(width) for r in "ab"],
         )
 
     def test_unpack_guard_and_last_write(self):

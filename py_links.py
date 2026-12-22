@@ -253,9 +253,9 @@ def statement_expr(stmt):
     return stmt
 
 
-def builtin_read_scopes(tree, module):
+def builtin_read_scopes(functions, module, nested_locals):
     """Collect unshadowed implicit globals in one walk of the scope tree."""
-    if module is None or any(isinstance(n, ast.alias) and n.name == "*" for n in ast.walk(tree)):
+    if module is None:
         return {}
     candidates = {"bool", "len"}
     for name in candidates.intersection(module.get_identifiers()):
@@ -263,16 +263,28 @@ def builtin_read_scopes(tree, module):
         if symbol.is_local() or symbol.is_declared_global():
             candidates.remove(name)
     scopes = {}
-    pending = [module]
+    pending = [(module, candidates)]
     while pending:
-        table = pending.pop()
-        pending.extend(table.get_children())
-        if table.get_type() != "function":
-            continue
-        for name in candidates.intersection(table.get_identifiers()):
-            symbol = table.lookup(name)
-            if symbol.is_global() and not symbol.is_declared_global():
-                scopes.setdefault((table.get_name(), table.get_lineno()), set()).add(name)
+        table, available = pending.pop()
+        key = table.get_name(), table.get_lineno()
+        # A default comprehension can share the def's name and line.
+        # Its implicit iterator parameter cannot occur in a source signature.
+        if (table.get_type() == "function" and key in functions
+                and ".0" not in table.get_identifiers()):
+            allowed = available.copy()
+            local = set()
+            for name in available.intersection(table.get_identifiers()):
+                symbol = table.lookup(name)
+                if symbol.is_declared_global() or not symbol.is_global():
+                    allowed.remove(name)
+                    if symbol.is_local() and not (symbol.is_parameter() or symbol.is_imported()
+                                                  or symbol.is_namespace()):
+                        local.add(name)
+            # Inlined targets can mask a sibling's implicit global. Before
+            # inlining, a filter-only global can be absent from this table.
+            allowed.update(target_only_names(functions[key], nested_locals, local))
+            scopes[key] = available = allowed
+        pending.extend((child, available) for child in table.get_children())
     return scopes
 
 
@@ -308,7 +320,7 @@ def lambda_reads(node):
             yield child, child.id in params
 
 
-def mark_safe_tests(node, tests, read_builtins=()):
+def mark_safe_tests(node, tests, read_builtins=(), nested_locals=()):
     """Mark truth tests, direct None checks and builtin reads before visiting children."""
     if isinstance(node, (ast.If, ast.While, ast.IfExp, ast.Assert)):
         tests.add(node.test)
@@ -324,6 +336,7 @@ def mark_safe_tests(node, tests, read_builtins=()):
                 tests.add(operand)
     elif (isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name) and node.func.id in read_builtins
+            and node.func not in nested_locals
             and len(node.args) == 1 and not node.keywords
             and isinstance(node.args[0], ast.Name)):
         tests.add(node.args[0])
@@ -409,14 +422,18 @@ def reaching_literal(loop, start, offset, blocks, parents, writes, read_builtins
 
 def local_versions(tree, unreachable=None, literals=None, module=None, nested_locals=None):
     """Map simple writes and reads to reaching names and flag dead statements."""
-    read_scopes = builtin_read_scopes(tree, module) if literals is not None else {}
     versions = {}
     if nested_locals is None:
         nested_locals = set()
     # Lexical bindings still apply when unsupported statements stop versioning.
     deferred_reads = {}
+    functions = {}
     for node in ast.walk(tree):
-        if isinstance(node, COMPREHENSIONS):
+        if isinstance(node, FUNCTION):
+            functions[node.name, node.lineno] = node
+        elif isinstance(node, ast.alias) and node.name == "*":
+            module = None
+        elif isinstance(node, COMPREHENSIONS):
             nested_locals.update(comprehension_locals(node))
         elif isinstance(node, ast.Lambda):
             reads = deferred_reads[node] = set()
@@ -424,10 +441,9 @@ def local_versions(tree, unreachable=None, literals=None, module=None, nested_lo
                 reads.add(read)
                 if local:
                     nested_locals.add(read)
-    for fn in ast.walk(tree):
-        if not isinstance(fn, FUNCTION):
-            continue
-        read_builtins = read_scopes.get((fn.name, fn.lineno), ())
+    read_scopes = builtin_read_scopes(functions, module, nested_locals) if literals is not None else {}
+    for key, fn in functions.items():
+        read_builtins = read_scopes.get(key, ())
         seen = {arg.arg for arg in ast.iter_child_nodes(fn.args) if isinstance(arg, ast.arg)}
         repeated = set()
         writes = {}
@@ -517,12 +533,22 @@ def local_versions(tree, unreachable=None, literals=None, module=None, nested_lo
                     pending = [(expr, read_builtins)]
                     while pending:
                         node, scope_builtins = pending.pop()
-                        # Nested scopes may bind their own len or bool.
+                        if isinstance(node, EAGER_COMPS):
+                            # Only the first iterable runs in the enclosing scope.
+                            # nested_locals covers all clauses, including later targets.
+                            for child in ast.iter_child_nodes(node):
+                                if not isinstance(child, ast.comprehension):
+                                    pending.append((child, ()))
+                            for i, clause in enumerate(node.generators):
+                                pending.append((clause.target, ()))
+                                pending.append((clause.iter, scope_builtins if i == 0 else ()))
+                                pending.extend((test, read_builtins) for test in clause.ifs)
+                            continue
                         if isinstance(node, NESTED_SCOPES):
                             scope_builtins = ()
                         pending.extend((child, scope_builtins) for child in ast.iter_child_nodes(node))
                         if literals is not None:
-                            mark_safe_tests(node, tests, scope_builtins)
+                            mark_safe_tests(node, tests, scope_builtins, nested_locals)
                         if not isinstance(node, ast.Name) or not isinstance(node.ctx, ast.Load):
                             continue
                         if node in nested_locals or node in deferred:
