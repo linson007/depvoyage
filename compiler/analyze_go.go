@@ -156,13 +156,42 @@ func (w *workspace) caseLocal(clause ast.Stmt) (*types.Var, string) {
 	return sym, fmt.Sprintf("%s@%d", sym.Name(), w.fset.PositionFor(clause.Pos(), false).Offset)
 }
 
+// A pair of exhaustive arms produces one reaching value with two sources.
+func (w *workspace) writeTargets(stmt ast.Stmt) []*ast.Ident {
+	single := func(stmt ast.Stmt, allowDefine bool) *ast.Ident {
+		a, ok := stmt.(*ast.AssignStmt)
+		if !ok || len(a.Lhs) != 1 || len(a.Rhs) != 1 ||
+			(a.Tok != token.ASSIGN && !(allowDefine && a.Tok == token.DEFINE)) {
+			return nil
+		}
+		id, _ := a.Lhs[0].(*ast.Ident)
+		return id
+	}
+	if id := single(stmt, true); id != nil {
+		return []*ast.Ident{id}
+	}
+	branch, ok := stmt.(*ast.IfStmt)
+	if !ok || branch.Init != nil || len(branch.Body.List) != 1 {
+		return nil
+	}
+	other, ok := branch.Else.(*ast.BlockStmt)
+	if !ok || len(other.List) != 1 {
+		return nil
+	}
+	left, right := single(branch.Body.List[0], false), single(other.List[0], false)
+	if left == nil || right == nil || w.info.Uses[left] != w.info.Uses[right] {
+		return nil
+	}
+	return []*ast.Ident{left, right}
+}
+
 // Only direct statements in the function body can replace a reaching write.
 // Reuse the name if the prior write was unread. If the old value was
 // consumed, separate the new value so earlier edges cannot reach later uses.
 func (w *workspace) localWrites(body *ast.BlockStmt) map[*ast.Ident]string {
 	type local struct {
 		name    string
-		pending *ast.Ident
+		pending []*ast.Ident
 	}
 	// A jump prevents overwrite pruning, but declarations still need distinct names.
 	unsafeJump := false
@@ -179,11 +208,7 @@ func (w *workspace) localWrites(body *ast.BlockStmt) map[*ast.Ident]string {
 		return fmt.Sprintf("%s@%d", id.Name, w.fset.PositionFor(id.Pos(), false).Offset)
 	}
 	for _, stmt := range body.List {
-		var lhs *ast.Ident
-		if a, ok := stmt.(*ast.AssignStmt); ok && len(a.Lhs) == 1 && len(a.Rhs) == 1 &&
-			(a.Tok == token.ASSIGN || a.Tok == token.DEFINE) {
-			lhs, _ = a.Lhs[0].(*ast.Ident)
-		}
+		writes := w.writeTargets(stmt)
 		var target *local
 		self := false
 		ast.Inspect(stmt, func(n ast.Node) bool {
@@ -216,7 +241,9 @@ func (w *workspace) localWrites(body *ast.BlockStmt) map[*ast.Ident]string {
 				}
 				if value := values[sym]; value != nil {
 					names[id] = value.name
-					if id == lhs {
+					// The condition precedes the first target, so its reads
+					// consume the old value. Either RHS may depend on it.
+					if len(writes) > 0 && (id == writes[0] || id == writes[len(writes)-1]) {
 						target = value
 					} else {
 						// Includes nested writes, which may not execute.
@@ -231,12 +258,16 @@ func (w *workspace) localWrites(body *ast.BlockStmt) map[*ast.Ident]string {
 		})
 		if !unsafeJump && target != nil && !self {
 			if target.pending != nil {
-				names[target.pending] = "" // No read before this overwrite.
-			} else if w.info.Defs[lhs] == nil {
-				target.name = distinct(lhs)
+				for _, prior := range target.pending {
+					names[prior] = ""
+				}
+			} else if w.info.Defs[writes[0]] == nil {
+				target.name = distinct(writes[0])
 			}
-			names[lhs] = target.name
-			target.pending = lhs
+			for _, id := range writes {
+				names[id] = target.name
+			}
+			target.pending = writes
 		}
 	}
 	return names
