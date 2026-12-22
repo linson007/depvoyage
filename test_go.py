@@ -472,6 +472,16 @@ func Dynamic(w Pricing) int { return w.Price(5, 6) }
             imported=True, bound_receivers=("map[int]Wrapper", "map[int]*Wrapper", "map[int]Wrapper")
         )
 
+    def test_map_lookup_local_across_caller_edits(self):
+        self.check_pointer_edits(
+            imported=False, bound_receivers=("map[int]Wrapper", "local := items[0]", "map[int]Wrapper")
+        )
+
+    def test_imported_map_lookup_local_across_caller_edits(self):
+        self.check_pointer_edits(
+            imported=True, bound_receivers=("map[int]Wrapper", "local := items[0]", "map[int]Wrapper")
+        )
+
     def check_pointer_edits(self, *, imported, intermediate=None, competing=False,
                             direct_receivers=None, bound_receivers=None):
         if direct_receivers:
@@ -551,17 +561,23 @@ func TemporaryPtr(units, extra int) int {
                         declaration = (f"func ({receiver}) Price(amount, surcharge int) int "
                                        "{ return amount + surcharge }\n")
                     bound = bound_receivers[step] if bound_receivers else "w"
+                    map_local = bound == "local := items[0]"
+                    if map_local:
+                        bound = "local"
                     # Neither map lookup is addressable, but *Wrapper already has the method.
                     addressable = bound in ("w", "local", "[]Wrapper")
                     pointer_lookup = bound == "map[int]*Wrapper"
                     if bound_receivers:
                         previous_digest = digests["shop"]
                         caller = api
-                        if bound in ("[]Wrapper", "map[int]Wrapper", "map[int]*Wrapper"):
+                        if map_local:
+                            caller = api.replace("Bound(w Wrapper,", "Bound(items map[int]Wrapper,")
+                        elif bound in ("[]Wrapper", "map[int]Wrapper", "map[int]*Wrapper"):
                             caller = api.replace("Bound(w Wrapper,", f"Bound(items {bound},")
                             bound = "items[0]"
                         source = root / "shop/api.go"
-                        assignment = "local := makeWrapper()\n    " if bound == "local" else ""
+                        initializer = "items[0]" if map_local else "makeWrapper()"
+                        assignment = f"local := {initializer}\n    " if bound == "local" else ""
                         source.write_text(caller.replace("return w.Price", f"{assignment}return {bound}.Price"))
                         digests["shop"] = hashlib.sha256(source.read_bytes()).hexdigest()
                     if not bound_receivers or step == 0:
@@ -592,7 +608,7 @@ func TemporaryPtr(units, extra int) int {
                     self.check_pointer_sites(shop, "shop", digests["shop"],
                                              value_method, method_file, competing=competing,
                                              winner=winner, bound=bound, addressable=addressable,
-                                             pointer_lookup=pointer_lookup)
+                                             pointer_lookup=pointer_lookup, map_local=map_local)
                     self.check_pointer_sites(sibling, "sibling", digests["sibling"], False,
                                              "sibling/rates.go")
                     self.assertIsNone(shop.execute(
@@ -611,14 +627,14 @@ func TemporaryPtr(units, extra int) int {
 
     def check_pointer_sites(self, view, repo, digest, value_method, method_file,
                             *, competing=False, winner="Retail", bound="w", addressable=True,
-                            pointer_lookup=False):
+                            pointer_lookup=False, map_local=False):
         implementations = [("Retail", "count", "fee")]
         if competing:
             implementations.append(("Wholesale", "quantity", "tax"))
             implementations.append(("Wrapper", "amount", "surcharge"))
         expected = []
         samples = []
-        bound_factory = "makeWrapper" if bound in ("local", "makeWrapper()") else None
+        bound_factory = "makeWrapper" if not map_local and bound in ("local", "makeWrapper()") else None
         shift = 1 if bound == "local" else 0
         for name, line, call, factory_name in (
             ("Bound", 3 + shift, f"{bound}.Price(units, extra)", bound_factory),
@@ -632,6 +648,14 @@ func TemporaryPtr(units, extra int) int {
             excerpt = graph.run(view, "get_evidence", **ref)["untrusted_excerpt"]
             self.assertEqual(excerpt, f"    {prefix}return {call}")
             caller = f"go:{repo}/api.go.{name}"
+            if name == "Bound":
+                lookup_ref = dict(ref, line=3)
+                src, dst = f"value:{caller}:items", f"value:{caller}:local"
+                if map_local:
+                    assignment = graph.run(view, "get_evidence", **lookup_ref)
+                    self.assertEqual(assignment["untrusted_excerpt"], "    local := items[0]")
+                    expected.append((src, "go_flows", dst, 3))
+                self.check_paths(view, lookup_ref, src, dst, ["go_flows"] if map_local else [])
             if factory_name:
                 factory = f"go:{repo}/api.go.{factory_name}"
                 factory_ref = ref
