@@ -347,6 +347,75 @@ async def run(price, order):
                     self.assertEqual({e["source"] for e in edges if e["line"] == line
                                       and e["relation"] == "flows_to"}, inputs)
 
+    def test_awaited_row_slices(self):
+        (self.file.parent / "money.py").write_text("async def convert(value): return value\n")
+        factory = "python:shop/money.py.convert"
+        prefix = "value:python:shop/api.py.run:"
+        row = """[
+        (await fetch(a), [
+            await fetch(b),
+            await fetch(c), await fetch(d), e]),
+        [a, (b, await fetch(e), d)],
+    ]"""
+        for named in (False, True):
+            with self.subTest(named=named):
+                header = "for x, [x, *mid, last] in "
+                loop = f"rows = {row}\n    a = e\n    {header}rows" if named else header + row
+                self.file.write_text(f"""from .money import convert as fetch
+
+async def run(x, a, b, c, d, e):
+    {loop}:
+        requests.post("https://billing.example/body", json=x)
+""")
+                self.assertEqual(engine.index(self.db, self.root)["errors"], [])
+                line = 11 if named else 4
+                guard = f"condition:python:shop/api.py.run:{line}:true"
+                first, last_x = prefix + f"x@{line}.8", prefix + f"x@{line}.12"
+                expected = {first: [5], last_x: [6], prefix + "mid": [7, 8], prefix + "last": []}
+                edges = graph.run(self.db, "code_slice", node=factory, direction="forward")["evidence"]
+                self.assertCountEqual([(e["target"], e["line"]) for e in edges
+                                       if e["source"] == factory and e["relation"] == "py_result"],
+                                      [(target, n) for target, lines in expected.items() for n in lines])
+                for target, lines in expected.items():
+                    edges = graph.run(self.db, "code_slice", node=target, direction="backward")["evidence"]
+                    self.assertCountEqual([(e["source"], e["line"]) for e in edges
+                                           if e["target"] == target and e["relation"] == "py_result"],
+                                          [(factory, n) for n in lines])
+                    self.assertIn((guard, "controls", target),
+                                  {(e["source"], e["relation"], e["target"]) for e in edges})
+                    inputs = {e["source"] for e in edges if e["target"] == guard
+                              and e["relation"] == "flows_to"}
+                    self.assertEqual(inputs, {prefix + n for n in (("rows",) if named else (*"abcde", "fetch"))})
+                edges = self.backward("body")["evidence"]
+                self.assertEqual({e["source"] for e in edges if e["line"] == (12 if named else 10)
+                                  and e["relation"] == "flows_to"}, {last_x})
+
+    def test_awaited_row_exclusions(self):
+        (self.file.parent / "money.py").write_text("async def convert(value): return value\n")
+        self.file.write_text("""from .money import convert as fetch
+
+async def run(a, extra):
+    for b, c in [(wrap(await fetch(a)), await wrap(fetch(a)))]: pass
+    for d, e in [(await fetch(a), a), (a,)]: pass
+    for f, g in [(await fetch(a), *extra)]: pass
+    for h, i in [(await fetch(a), a), *extra]: pass
+    rows = [(await fetch(a), a)]
+    expose(rows)
+    for j, k in rows: pass
+    async for m, n in [(await fetch(a), a)]: pass
+""")
+        self.assertEqual(engine.index(self.db, self.root)["errors"], [])
+        factory = "python:shop/money.py.convert"
+        edges = graph.run(self.db, "code_slice", node=factory, direction="forward")["evidence"]
+        self.assertFalse([e for e in edges if e["relation"] == "py_result"])
+        self.assertEqual({line for line, in self.db.execute(
+            "SELECT line FROM bindings WHERE role='py_argument'"
+        )}, {4, 5, 6, 7, 8, 11})
+        for name in "bcdefghijkmn":
+            edges = graph.run(self.db, "code_slice", node="value:python:shop/api.py.run:" + name,
+                              direction="backward")["evidence"]
+            self.assertFalse([e for e in edges if e["relation"] == "py_result"], name)
+
     def test_literal_unpack_data_and_shared_guard(self):
         self.file.write_text("""def rate():
     return 1

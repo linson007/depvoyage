@@ -540,6 +540,7 @@ def bindings(path, tree, versions, unreachable=(), loops=None, *, module,
             loops = resolved_loops(tree, literals)
     target_aliases = {n.id for n in nested_locals if isinstance(n.ctx, ast.Store)} & aliases.keys()
     loop_results = {}
+    awaited_results = {}
     for loop, sources in loops.items():
         if loop in unreachable:
             continue
@@ -547,6 +548,9 @@ def bindings(path, tree, versions, unreachable=(), loops=None, *, module,
             for expr in inputs:
                 if isinstance(expr, ast.Call):
                     loop_results.setdefault(expr, []).append(target)
+                elif isinstance(expr, ast.Await) and isinstance(expr.value, ast.Call):
+                    # The matched input can be a row element or the entire iterable.
+                    awaited_results.setdefault(expr.value, []).append(target)
     for stmt in tree.body:
         local = None
         target_only = set()
@@ -564,11 +568,6 @@ def bindings(path, tree, versions, unreachable=(), loops=None, *, module,
             node, destination = pending.pop()
             if node in unreachable:
                 continue
-            # Only unwrap an await on the entire iterable, never a literal row
-            # element or a call nested inside another expression.
-            if (isinstance(stmt, ast.AsyncFunctionDef) and isinstance(node, FOR_LOOPS)
-                    and isinstance(node.iter, ast.Await) and isinstance(node.iter.value, ast.Call)):
-                loop_results[node.iter.value] = list(loops.get(node) or ())
             if isinstance(node, EAGER_COMPS):
                 clauses = node.generators
                 pending.append((clauses[0].iter, None))
@@ -604,6 +603,8 @@ def bindings(path, tree, versions, unreachable=(), loops=None, *, module,
                     for value_name in versions.get(value, (ast.unparse(value),)):
                         yield f"{symbol}#{slot}", "py_argument", f"value:{caller}:{value_name}", node.lineno
             targets = loop_results.get(node, ())
+            if isinstance(stmt, ast.AsyncFunctionDef):
+                targets = awaited_results.get(node, targets)
             if isinstance(destination, ast.Assign) and len(destination.targets) == 1:
                 targets = destination.targets
             elif isinstance(destination, ast.AnnAssign):

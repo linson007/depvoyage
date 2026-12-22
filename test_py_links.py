@@ -761,6 +761,63 @@ async def refund(total, order):
     return total
 """
         wrapped = source.replace("in await (", "in wrap(await (").replace("    ):", "    )):")
+
+        def expected_edges(caller, factory, prefix, param, direct):
+            expected = [(caller, "py_calls", factory, line) for line in (6, 10)]
+            expected.extend([
+                (prefix + "total", "py_argument", param + "value", 6),
+                (prefix + "rate@4.4", "py_argument", param + "rate", 6),
+                (prefix + "total", "py_argument", param + "value", 10),
+                (prefix + "total@5.22", "py_argument", param + "value", 10),
+                (prefix + "order.rate", "py_argument", param + "rate", 10),
+                (factory, "py_result", prefix + "item", 10),
+            ])
+            if direct:
+                expected.extend((factory, "py_result", prefix + name, 6)
+                                for name in ("total@5.14", "total@5.22", "rest"))
+            return expected
+
+        self.check_await_refresh(helper, source, wrapped, expected_edges)
+
+    def test_awaited_row_refresh(self):
+        helper = """async def convert(value, *, rate):
+    return value, rate
+"""
+        source = """from .money import convert as fetch
+
+async def refund(total, order):
+    rate = order.rate
+    rows: list = [(await fetch(total, rate=rate), [
+        await (
+            fetch(total, rate=rate)
+        ),
+        await fetch(order.extra, rate=rate)])]
+    total = order.next
+    rate = order.next_rate
+    for total, [total, *rest] in rows:
+        return total
+"""
+        wrapped = source.replace("await (", "wrap(await (").replace("        ),", "        )),")
+
+        def expected_edges(caller, factory, prefix, param, direct):
+            expected = []
+            for line, arg in ((5, "total"), (7, "total"), (9, "order.extra")):
+                expected.extend([
+                    (caller, "py_calls", factory, line),
+                    (prefix + arg, "py_argument", param + "value", line),
+                    (prefix + "rate@4.4", "py_argument", param + "rate", line),
+                ])
+            expected.extend([
+                (factory, "py_result", prefix + "total@12.8", 5),
+                (factory, "py_result", prefix + "rest", 9),
+            ])
+            if direct:
+                expected.append((factory, "py_result", prefix + "total@12.16", 7))
+            return expected
+
+        self.check_await_refresh(helper, source, wrapped, expected_edges)
+
+    def check_await_refresh(self, helper, source, wrapped, expected_edges):
         self.api.write_text(source)
         self.helper.write_text(helper)
         other = self.root / "other"
@@ -774,18 +831,7 @@ async def refund(total, order):
             factory = TARGET.replace("shop", folder)
             prefix = "value:" + caller + ":"
             param = "value:" + factory + ":"
-            expected = [(caller, "py_calls", factory, line) for line in (6, 10)]
-            expected.extend([
-                (prefix + "total", "py_argument", param + "value", 6),
-                (prefix + "rate@4.4", "py_argument", param + "rate", 6),
-                (prefix + "total", "py_argument", param + "value", 10),
-                (prefix + "total@5.22", "py_argument", param + "value", 10),
-                (prefix + "order.rate", "py_argument", param + "rate", 10),
-                (factory, "py_result", prefix + "item", 10),
-            ])
-            if code == source:
-                expected.extend((factory, "py_result", prefix + name, 6)
-                                for name in ("total@5.14", "total@5.22", "rest"))
+            expected = expected_edges(caller, factory, prefix, param, code == source)
             edges = [edge for node in (factory, param + "value", param + "rate")
                      for edge in py_links.neighbors(self.db, node)]
             self.assertCountEqual(edges, [
@@ -825,7 +871,7 @@ async def refund(total):
         self.assertEqual(self.refresh(), 1)
         self.assertCountEqual(self.db.execute(
             "SELECT node, line FROM bindings WHERE role='py_result'"
-        ), [("value:" + CALLER + ":result", 10)])
+        ), [("value:" + CALLER + ":a", 8), ("value:" + CALLER + ":result", 10)])
         self.assertCountEqual(self.db.execute(
             "SELECT line FROM bindings WHERE role='py_calls'"
         ), [(4,), (6,), (8,), (10,), (11,)])
