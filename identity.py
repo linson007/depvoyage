@@ -35,12 +35,14 @@ def folders_for_token(policy, token):
     if len(candidates) != 1:
         raise PermissionError("Unknown signing key")
     jwk = candidates[0]
+    operations = jwk.get("key_ops", ["verify"])
     if (
         jwk.get("kty") != "RSA"
         or jwk.get("use", "sig") != "sig"
         or jwk.get("alg", "RS256") != "RS256"
         or "d" in jwk
-        or "verify" not in jwk.get("key_ops", ["verify"])
+        or not isinstance(operations, list)
+        or "verify" not in operations
     ):
         raise PermissionError("Unexpected signing key")
     key = jwt.PyJWK.from_dict(jwk, algorithm="RS256").key

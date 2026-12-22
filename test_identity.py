@@ -49,21 +49,29 @@ class Federation(unittest.TestCase):
         }
         self.write_policy(self.key)
 
-    def write_policy(self, key):
+    def public_key(self, key, kid):
         import jwt
 
         public = jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key(), as_dict=True)
-        public["kid"] = "current"
-        self.issuer.write_text(
+        public["kid"] = kid
+        return public
+
+    def write_policy(self, key):
+        self.publish(self.public_key(key, "current"))
+
+    def publish(self, *keys):
+        pending = self.issuer.with_suffix(".tmp")
+        pending.write_text(
             json.dumps(
                 {
                     "issuer": "https://id.example",
                     "audience": "depvoyage",
                     "subjects": {"alice": ["fulfilment", "shipping"], "bob": ["shipping"]},
-                    "jwks": {"keys": [public]},
+                    "jwks": {"keys": keys},
                 }
             )
         )
+        pending.replace(self.issuer)
 
     def sign(self, key=None, typ="at+jwt", kid="current", **claims):
         import jwt
@@ -104,6 +112,53 @@ class Federation(unittest.TestCase):
         ]:
             self.assertIn("error", self.access(token))
         self.assertNotIn("alice", self.audit.read_text())
+
+    def test_issuer_rollover(self):
+        current = self.public_key(self.key, "current")
+        successor = self.public_key(self.rotated, "next")
+        old = self.sign()
+        new = self.sign(self.rotated, kid="next", jti="renewed")
+        outcomes = []
+
+        def check(token, allowed):
+            response = self.access(token)
+            if allowed:
+                result = json.dumps(response["result"])
+                self.assertIn("fulfilment", result)
+                self.assertNotIn("orders/", result)
+                self.assertNotIn("shipping/", result)
+            else:
+                self.assertEqual(response, gateway.failure(self.request, "Access denied"))
+            outcomes.append("ok" if allowed else "denied")
+
+        check(old, True)
+        check(new, False)
+        self.publish(current, successor)
+        check(old, True)
+        check(new, True)
+        check(self.sign(kid="next"), False)
+
+        self.publish(successor)
+        check(old, False)
+        check(new, True)
+
+        # Failed policy updates must never reuse a previously trusted key.
+        self.publish(successor, successor)
+        check(new, False)
+        self.publish(dict(successor, key_ops="verify"))
+        check(new, False)
+        self.issuer.write_text("{")
+        check(new, False)
+        self.issuer.unlink()
+        check(new, False)
+
+        self.publish(dict(successor, key_ops=["verify"]))
+        check(old, False)
+        check(new, True)
+        audit = self.audit.read_text()
+        self.assertEqual([json.loads(line)["outcome"] for line in audit.splitlines()], outcomes)
+        for sensitive in (old, new, "alice", "renewed"):
+            self.assertNotIn(sensitive, audit)
 
     def test_relay_and_rotation(self):
         server = gateway.Gateway(self.address, self.db, self.policy, self.audit, self.issuer)

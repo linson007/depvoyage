@@ -47,10 +47,17 @@ Suppose the Unix account can read orders and fulfilment. Its federated subject c
 
 The supported profile follows [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068.html) with a fixed RS256 algorithm. The [PyJWT verifier](https://pyjwt.readthedocs.io/en/stable/api.html) checks signature, issuer, audience and temporal claims. The gateway requires an access-token type, a unique trusted key ID, an integer issue and expiry time, a subject, client ID, token ID and the space-delimited scope `depvoyage:read`. Use this dedicated scope for all read tools. ID tokens and opaque access tokens are unsupported.
 
-Only configured public keys are consulted. Obtain the JWKS through your trusted administrative process. Publish both current and next public keys before rotation, and remove retired keys when appropriate. Replace the whole policy atomically. Each call reloads it. Removing a subject or key denies subsequent calls. There is no introspection or online revocation check. Keep access tokens short-lived.
+Only configured public keys are consulted. Obtain the JWKS through your trusted administrative process. Each call reloads the policy. There is no introspection or online revocation check. Keep access tokens short-lived.
+
+## Signing key rotation
+
+1. Assign the successor a distinct `kid`. Stage the complete policy in the same protected directory with both public RSA keys (at least 2048 bits each). Preserve ownership, permissions, issuer, audience and grants. If supplied, `key_ops` must be an array containing `"verify"`. Replace the policy by atomic rename.
+2. While both keys are trusted, check a scoped read with each token through the relay. Confirm the same expected folders for the same subject and UID. Switch issuance to the successor once both checks pass.
+3. For routine retirement, allow the last old tokens to expire. Remove the old key by another atomic replacement. Confirm a fresh token works. For a compromised key, remove it immediately and expect even unexpired tokens signed with it to fail.
+4. If reads return `Access denied`, check policy availability, permissions, JSON and the token's matching key ID. Duplicate matches deny that token. A missing or unreadable policy denies all federated requests. Restore a complete policy with only still-trusted keys and retry. No restart is needed. Keep federation enabled throughout recovery.
 
 Audit records identify the Unix account and tool outcome. They omit tokens, subjects, inputs and results. A local user who can read the token file can use the token. Keep separate OS accounts, protect the socket directory and avoid sharing token files.
 
 ## Validation boundary
 
-[Integration tests](../test_identity.py) generate temporary keys and exercise the socket relay, intersection of grants, key replacement, expired and malformed tokens, wrong audience and issuer, missing scopes and unknown subjects. Validate against a staging tenant before rollout. Public Internet transport, provider discovery, automatic JWKS refresh and hosted SSO are outside this local gateway mode.
+[Integration tests](../test_identity.py) generate temporary keys and exercise the socket relay, intersection of grants, key replacement, expired and malformed tokens, wrong audience and issuer, missing scopes and unknown subjects. Run `.venv/bin/python -m unittest -v test_identity.Federation.test_issuer_rollover` for the offline rehearsal. The in-process simulated issuer signs tokens and supplies public keys through temporary policy files. The test calls gateway authorization directly and checks overlap, retirement of an unexpired token, failed updates, recovery and audit outcomes. It bypasses socket transport and does not exercise provider issuance or propagation delays. Validate against a staging tenant before rollout. Public Internet transport, provider discovery, automatic JWKS refresh and hosted SSO are outside this local gateway mode.
