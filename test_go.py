@@ -256,13 +256,24 @@ func Dynamic(f func()) { f() }
         self.assertEqual(self.snapshot(db), self.snapshot(fresh))
 
     def test_promoted_methods_across_embedding_edits(self):
-        self.check_promotion_edits("Pricing", "no_body")
+        self.check_promotion_edits([
+            ("Retail", "Retail"), ("Pricing", None), ("Wholesale", "Wholesale"),
+        ], reason="no_body")
 
     def test_ambiguous_promotion_across_embedding_edits(self):
         # The emoji occupies two UTF-16 units, four UTF-8 bytes and one code point.
-        self.check_promotion_edits("Retail; Wholesale", "no_declaration", prefix="/*😀*/ ", column=19)
+        self.check_promotion_edits([
+            ("Retail", "Retail"), ("Retail; Wholesale", None), ("Wholesale", "Wholesale"),
+        ], reason="no_declaration", prefix="/*😀*/ ", column=19)
 
-    def check_promotion_edits(self, middle, reason, prefix="", column=12):
+    def test_shallower_promotion_across_embedding_edits(self):
+        self.check_promotion_edits([
+            ("Intermediate", "Retail"),
+            ("Intermediate; Wholesale", "Wholesale"),
+            ("Intermediate", "Retail"),
+        ], declarations="type Intermediate struct { Retail }\n")
+
+    def check_promotion_edits(self, states, *, declarations="", reason=None, prefix="", column=12):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "repos"
             shop = root / "shop"
@@ -302,9 +313,10 @@ func Dynamic(w Pricing) int { return w.Price(5, 6) }
             db = sqlite3.connect(database)
             self.addCleanup(db.close)
             baseline = None
-            for embedded in ("Retail", middle, "Wholesale"):
-                with self.subTest(embedded=embedded):
-                    (shop / "rates.go").write_text(rates + f"type Wrapper struct {{ {embedded} }}\n")
+            for step, (embedded, selected) in enumerate(states):
+                with self.subTest(step=step, embedded=embedded):
+                    wrapper = f"type Wrapper struct {{ {embedded} }}\n"
+                    (shop / "rates.go").write_text(rates + declarations + wrapper)
                     with patch.object(
                         go_analysis, "compile_files", wraps=go_analysis.compile_files
                     ) as compile_go:
@@ -338,7 +350,7 @@ func Dynamic(w Pricing) int { return w.Price(5, 6) }
                         ref = dict(path="shop/api.go", line=line, digest=digest)
                         with self.assertRaises(ValueError):
                             graph.run(neighbor, "get_evidence", **ref)
-                        if embedded == middle:
+                        if selected is None:
                             samples.append(dict(ref, column=column, name="Price", reason=reason))
                         excerpt = graph.run(visible, "get_evidence", **ref)["untrusted_excerpt"]
                         self.assertIn("return " + call, excerpt)
@@ -352,13 +364,13 @@ func Dynamic(w Pricing) int { return w.Price(5, 6) }
                                 (f"value:{caller}:extra", "go_flows", f"value:{target}:{second}"),
                                 (f"return:{target}", "go_returns", f"return:{caller}"),
                             ):
-                                if receiver == embedded:
+                                if receiver == selected:
                                     expected.append((src, rel, dst, line))
-                                self.check_paths(visible, ref, src, dst, [rel] if receiver == embedded else [])
+                                self.check_paths(visible, ref, src, dst, [rel] if receiver == selected else [])
                         for arg in ("units", "extra"):
                             chain = ["go_flows", "go_flows", "go_returns"]
                             self.check_paths(visible, ref, f"value:{caller}:{arg}", f"return:{caller}",
-                                             [] if embedded == middle else chain)
+                                             [] if selected is None else chain)
                     self.assertEqual(graph.run(visible, "index_status")["go_unresolved_calls"],
                                      dict(count=len(samples), samples=samples, truncated=False))
                     self.assertCountEqual(visible.execute(
