@@ -26,3 +26,22 @@ The explicit fetch command downloads the tokenizer and a quantized ONNX model fr
 - Query cost grows with the number of visible label vectors. The implementation batches an exact scan of those vectors, with no repository reads. Use keyword search where that cost is too high. No matches or missing optional dependencies should trigger a targeted search, never an assumption of safety.
 
 The [semantic tests](../test_semantic.py) include a paraphrase, unrelated request, deletion and folder restriction. The model tests run only with the optional packages and artifacts installed.
+
+## Fictional request evaluation
+
+Run `.venv/bin/python benchmark_discovery.py` from the checkout with the verified local artifacts and semantic dependencies already present. The command prints JSON with the model revision, counts, requests, expected nodes, one-based ranks and scored candidates. It uses temporary files and in-memory SQLite databases. It never fetches weights.
+
+[The benchmark](../benchmark_discovery.py) indexes ten travel and ten payroll capabilities together. Only the catalog enters the index. Each folder grant gets a fresh copy of that index and the same 16 requests through `discover`. Twelve requests have one manually assigned target each. Each counts once as a positive and once as a negative under the other grant. Four unsupported requests count twice each. A positive succeeds when the exact node appears within the stated rank. A negative succeeds only on an empty list. A hidden node, wrong source path or line, or unverifiable digest fails the run.
+
+Two local runs with the pinned quantized MiniLM model and unchanged 0.25 cutoff gave the same counts.
+
+| Measure | Result |
+| --- | --- |
+| Expected node first | 7/12 |
+| Expected node in first five | 10/12 |
+| Empty when target hidden | 9/12 |
+| Empty for unsupported request | 6/8 |
+
+Both positive misses returned nothing for flying home a day later and finding a suitcase missing from the carousel. The airline job request returned candidates under both grants. All five negative cases with results cited visible capabilities.
+
+These fictional cases are independent of the demo and semantic unit-test examples. The catalog and judgments were written together without external reviewers. The small sample, repeated requests across grants and capability-only labels limit generalization to real repositories with mixed node types. The counts measure retrieval only. They do not establish a production cutoff or downstream impact accuracy.
