@@ -88,7 +88,7 @@ def index(
         if go:
             if not find_spec("tree_sitter") or not find_spec("tree_sitter_go"):
                 raise ValueError("Install requirements-languages.txt for --go")
-            version += ":go1"
+            version += ":go2"
             compilers[".go"] = go_analysis.compile_files
         if java:
             if not find_spec("tree_sitter") or not find_spec("tree_sitter_java"):

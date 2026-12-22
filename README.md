@@ -64,7 +64,7 @@ Use the same `--typescript` flag on subsequent index or sync commands. See [comp
 
 With `--typescript`, the MCP tool `index_status` reports `typescript_unresolved_calls` for accessible files. Pass a sample’s `path`, `line` and `digest` to `get_evidence`. Indexing normalizes CRLF and standalone CR to LF. Sample lines count LF only, so Unicode line separators can make editor line numbers differ. The count includes external calls such as `fetch` when the snapshot lacks a supported local implementation.
 
-With JDK 17+ on PATH, add [`--java`](architecture/COMPILER.md#java-method-resolution) for compiler-resolved local calls and value flow. Add [`--go`](architecture/COMPILER.md#go-package-resolution) for local Go package calls. Compiler modes are optional and can run together.
+With JDK 17+ on PATH, add [`--java`](architecture/COMPILER.md#java-method-resolution) for compiler-resolved local calls and value flow. Add [`--go`](architecture/COMPILER.md#go-package-resolution) for local Go package calls, including direct generic calls such as `price.Convert[int](units)`. All instantiations share the declaration node. Calls through indexed function values remain unresolved. Compiler modes are optional and can run together.
 
 ## Connect a coding agent
 

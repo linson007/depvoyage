@@ -67,14 +67,28 @@ func (w *workspace) fn(obj types.Object) string {
 }
 
 func (w *workspace) call(node *ast.CallExpr) *types.Func {
+	fun := node.Fun
+	explicit := false
+	switch expr := fun.(type) {
+	case *ast.IndexExpr:
+		fun, explicit = expr.X, true
+	case *ast.IndexListExpr:
+		fun, explicit = expr.X, true
+	}
 	var id *ast.Ident
-	switch expr := node.Fun.(type) {
+	switch expr := fun.(type) {
 	case *ast.SelectorExpr:
 		id = expr.Sel
 	case *ast.Ident:
 		id = expr
 	default:
 		return nil
+	}
+	// A single bracket can also index a collection of function values.
+	if explicit {
+		if _, instantiated := w.info.Instances[id]; !instantiated {
+			return nil
+		}
 	}
 	fn, _ := w.info.Uses[id].(*types.Func)
 	return fn
@@ -155,7 +169,11 @@ func main() {
 		panic(err)
 	}
 	w := workspace{token.NewFileSet(), map[string][]*ast.File{}, map[string]*types.Package{},
-		&types.Info{Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}}, [][]any{}}
+		&types.Info{
+			Defs:      map[*ast.Ident]types.Object{},
+			Uses:      map[*ast.Ident]types.Object{},
+			Instances: map[*ast.Ident]types.Instance{},
+		}, [][]any{}}
 	names := []string{}
 	modules := map[string]string{}
 	for name, src := range input {
