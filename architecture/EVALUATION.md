@@ -44,3 +44,22 @@ The [expectations](../benchmark_petclinic.py) cover owners, pets, pet types, spe
 ## Coverage boundaries
 
 The TypeScript compiler follows a limited set of initializers, template substitutions and string concatenations in calls to this.http, http and axios. An unknown path parameter represents one segment. The OpenAPI loader reads openapi.yml, openapi.yaml and openapi.json with explicit version 3 operations, operation IDs and absolute server URLs. It does not follow remote references. Matching environments by their literal addresses can join unrelated local development servers. Verify deployment identity before acting on any match.
+
+## Historical replay — making a visit date required
+
+A [server change](https://github.com/spring-petclinic/spring-petclinic-rest/commit/5180cc9bd0163393c4e628bedc1bc4c27cfaab1b) added date to the required fields of VisitFields. The [replay](../benchmark_history.py) indexes the [parent server commit](https://github.com/spring-petclinic/spring-petclinic-rest/tree/d35009035de3b6981d8aaaaf7ac4c0995e89ff91) and a [contemporaneous client revision](https://github.com/spring-petclinic/spring-petclinic-angular/blob/328115dc1b11422fc9a3543a4755d7e2385ffd3c/src/app/visits/visit.service.ts). It asks which clients could write that field before fetching the changed server revision. It then repeats the query after the update and compares the result with a clean build.
+
+```sh
+.venv/bin/python benchmark_history.py
+```
+
+| Observation | Before | After |
+| --- | --- | --- |
+| Indexed files processed | 221 | 6 |
+| Date listed as required | No | Yes |
+| Server operations accepting the field | 3 | 3 |
+| Angular writers | addVisit, updateVisit | addVisit, updateVisit |
+
+The two candidates match the reviewed write methods. The third server operation has no linked caller in this snapshot. The incremental result matched a clean rebuild. The prediction identifies payloads to inspect. It does not establish that either writer omitted a date or caused a failure. This single retrospective case uses the same application family as the direct-link benchmark.
+
+The `field_impact` tool follows local JSON request references and top-level allOf composition back to client writers. It excludes response-only schema references. A true `listed_required` flag identifies an explicit required list entry in the traversed evidence. Absence can also indicate unsupported composition or incomplete coverage.

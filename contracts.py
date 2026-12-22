@@ -26,6 +26,41 @@ def openapi(path, source):
         raise ValueError("Malformed OpenAPI document") from exc
     if not scalar(root.get("openapi")).startswith("3."):
         return
+    schemas = mapping(mapping(root.get("components")).get("schemas"))
+
+    def reference(owner, kind, schema):
+        ref = mapping(schema).get("$ref")
+        value = scalar(ref)
+        prefix = "#/components/schemas/"
+        if value.startswith(prefix) and value[len(prefix) :] in schemas:
+            yield owner, kind, f"schema:{path}#{value[len(prefix) :]}", ref.start_mark.line + 1
+
+    for title, definition in schemas.items():
+        schema = f"schema:{path}#{title}"
+        parts = [definition]
+        mixins = mapping(definition).get("allOf")
+        if isinstance(mixins, yaml.SequenceNode):
+            parts.extend(mixins.value)
+        for part in parts:
+            yield from reference(schema, "includes_schema", part)
+            fields = mapping(part)
+            properties = fields.get("properties")
+            if not isinstance(properties, yaml.MappingNode):
+                continue
+            required = fields.get("required")
+            names = {scalar(n): n for n in required.value} if isinstance(required, yaml.SequenceNode) else {}
+            for key, prop in properties.value:
+                name = scalar(key)
+                if not name:
+                    continue
+                identifier = f"field:{path}#{title}.{name}"
+                yield schema, "declares_field", identifier, key.start_mark.line + 1
+                if name in names:
+                    yield schema, "requires_field", identifier, names[name].start_mark.line + 1
+                value = mapping(prop).get("type")
+                if scalar(value):
+                    yield identifier, "declares_type", "type:" + scalar(value), value.start_mark.line + 1
+
     for route, path_item in mapping(root.get("paths")).items():
         if not route.startswith("/"):
             continue
@@ -38,6 +73,10 @@ def openapi(path, source):
             key = definition.get("operationId")
             name = scalar(key)
             servers = definition.get("servers", item.get("servers", root.get("servers")))
+            if name:
+                body = mapping(definition.get("requestBody"))
+                media = mapping(mapping(body.get("content")).get("application/json"))
+                yield from reference(operation(path, name), "accepts_body", media.get("schema"))
             if not name or not isinstance(servers, yaml.SequenceNode):
                 continue
             for server in servers.value:

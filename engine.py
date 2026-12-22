@@ -72,7 +72,7 @@ def index(db, root, git_mode=False, *, runtime_update=None, typescript=False, em
     with db:
         db.execute("BEGIN IMMEDIATE")
         parsers = ("yaml", "tree_sitter", "tree_sitter_java", "tree_sitter_go", "tree_sitter_typescript")
-        version = "8:" + "".join(str(int(find_spec(mod) is not None)) for mod in parsers)
+        version = "9:" + "".join(str(int(find_spec(mod) is not None)) for mod in parsers)
         if typescript:
             if not find_spec("tree_sitter") or not find_spec("tree_sitter_typescript"):
                 raise ValueError("Install requirements-languages.txt for --typescript")

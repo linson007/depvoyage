@@ -8,7 +8,7 @@ The goal is a defensible change plan before implementation. A working example de
 | Hierarchical slicing | [Directional slices](SLICES.md) group evidence by enclosing syntax. Tested nested decisions in both directions | Distinguish mutually exclusive branch effects and overwritten definitions |
 | Business capability discovery | [Local MiniLM ranking](DISCOVERY.md) with citations, no-overlap paraphrase and access tests | Measure top-five retrieval on independent business requests and tune the cutoff |
 | Federated identity | [Federated gateway](IDENTITY.md) verifies signed access tokens and intersects grants. Tested with temporary keys | Validate a staging provider and operator key rotation procedure |
-| Multi-repository evaluation | [Public two-repository regression](EVALUATION.md) with 31 expected method pairs plus a synthetic scale benchmark | Evaluate a separate held-out application and historical changes with independent labels |
+| Multi-repository evaluation | [Public two-repository regression](EVALUATION.md) with 31 expected method pairs and one historical field change, plus a synthetic scale benchmark | Evaluate a separate held-out application and historical changes with independent labels |
 
 ## Verification
 

@@ -54,8 +54,8 @@ def expectations():
     return result
 
 
-def prepare(root):
-    for name, sha in REVISIONS.items():
+def prepare(root, revisions=REVISIONS):
+    for name, sha in revisions.items():
         repo = root / name
         repo.mkdir()
         subprocess.run(["git", "init", "-q", str(repo)], check=True)

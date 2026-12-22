@@ -95,3 +95,51 @@ class Handler implements InventoryApi {
             engine.index(db, root, typescript=True)
             graph.restrict(db, ["web"])
             self.assertEqual(lookup(), [])
+
+    def test_impact_uses_request_bodies_only(self):
+        source = """openapi: 3.0.1
+paths:
+  /items:
+    post:
+      operationId: createItem
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Item'}
+    get:
+      operationId: readItems
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Item'}
+components:
+  schemas:
+    Item:
+      allOf:
+        - $ref: '#/components/schemas/Base'
+    Base:
+      properties:
+        count: {type: integer}
+      required: [count]
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "server").mkdir()
+            contract = root / "server/openapi.yaml"
+            contract.write_text(source)
+            db = sqlite3.connect(":memory:")
+            self.addCleanup(db.close)
+            engine.index(db, root)
+            field = "field:server/openapi.yaml#Base.count"
+            result = graph.run(db, "field_impact", node=field)
+            self.assertEqual(result["operations"], ["operation:server/createItem"])
+            self.assertTrue(result["listed_required"])
+            self.assertTrue(
+                graph.run(db, "simulate_change", node=field, new_type="string")["potential_conflicts"]
+            )
+            contract.write_text(source.replace("required: [count]", "required: []"))
+            engine.index(db, root)
+            self.assertFalse(graph.run(db, "field_impact", node=field)["listed_required"])
+            graph.restrict(db, ["clients"])
+            self.assertFalse(graph.run(db, "field_impact", node=field)["operations"])

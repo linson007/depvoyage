@@ -1,6 +1,6 @@
 # DepVoyage
 
-Trace a proposed change across repositories before writing code. DepVoyage indexes local sources into SQLite and exposes seven read-only tools over MCP. It runs locally without an LLM or a hosted database.
+Trace a proposed change across repositories before writing code. DepVoyage indexes local sources into SQLite and exposes eight read-only tools over MCP. It runs locally without an LLM or a hosted database.
 
 **Status** Local developer preview. DepVoyage finds candidate relationships. Review the cited evidence before treating a dependency as real.
 
@@ -91,6 +91,7 @@ Try this request against the demo.
 | `analyze_impact` | intent, optional depth | Ranked starting nodes and nearby evidence |
 | `expand_node` | node, optional direction and depth | Local neighborhood or directional slice |
 | `find_path` | node, end, optional direction and depth | One shortest path within traversal limits |
+| `field_impact` | field node, optional depth | [JSON request operations and candidate writers](architecture/EVALUATION.md#historical-replay--making-a-visit-date-required) |
 | `simulate_change` | node, new_type, optional depth | Downstream declared type mismatches |
 | `code_slice` | node, forward or backward, optional depth | [Code facts grouped by enclosing regions](architecture/SLICES.md) |
 | `get_evidence` | path, line, digest from a fact | Indexed line, rejected if the file digest changed |

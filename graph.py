@@ -12,7 +12,17 @@ from semantic import discover
 REVERSE = {"consumes", "handles", "mentions"}
 PROVENANCE = {
     **{key: "compiler" for key in ("ts_calls", "ts_flows", "ts_controls", "ts_returns", "ts_http")},
-    "defines_operation": "contract",
+    **{
+        key: "contract"
+        for key in (
+            "defines_operation",
+            "includes_schema",
+            "declares_field",
+            "requires_field",
+            "accepts_body",
+            "declares_type",
+        )
+    },
     "implemented_by": "inferred",
     "mentions": "documented",
     "observed_call": "observed",
@@ -91,7 +101,7 @@ def get_evidence(db, path, line, digest):
     return {"untrusted_excerpt": row[0]}
 
 
-def walk(db, seeds, depth, direction="both", end=None, *, code_only=False):
+def walk(db, seeds, depth, direction="both", end=None, *, code_only=False, relations=None):
     revisions = {}
     queue = deque((node, []) for node in seeds[:5])
     seen = set(seeds[:5])
@@ -118,6 +128,8 @@ def walk(db, seeds, depth, direction="both", end=None, *, code_only=False):
                 limited = True
                 break
             src, rel, dst = row[:3]
+            if relations and rel not in relations:
+                continue
             if code_only and PROVENANCE.get(rel, "static") not in ("static", "compiler"):
                 continue
             forward = (src == node) != (rel in REVERSE)
@@ -177,18 +189,46 @@ def code_slice(db, node, direction, depth=6):
     return result
 
 
+def field_impact(db, node, depth=6):
+    if not node.startswith("field:"):
+        raise ValueError("Supply an exact field: node")
+    result = walk(
+        db,
+        [node],
+        depth,
+        "backward",
+        relations={
+            "declares_field",
+            "requires_field",
+            "includes_schema",
+            "accepts_body",
+            "defines_operation",
+            "ts_http",
+        },
+    )
+    facts = result["evidence"]
+    result["operations"] = sorted({f["source"] for f in facts if f["relation"] == "accepts_body"})
+    result["callers"] = sorted({f["source"] for f in facts if f["relation"] == "ts_http"})
+    result["listed_required"] = any(f["relation"] == "requires_field" for f in facts)
+    result["scope"] = (
+        "Candidate JSON body writers. Check each payload. Missing required markers are inconclusive."
+    )
+    return result
+
+
 def simulate_change(db, node, new_type, depth=6):
     result = walk(db, [node], depth, "forward")
     result["proposed_type"] = new_type
     result["potential_conflicts"] = [
         e
         for e in result["evidence"]
-        if e["relation"] == "requires"
+        if e["relation"] in ("requires", "declares_type")
         and e["target"].startswith("type:")
         and e["target"] != "type:" + new_type
     ]
     result["type_requirements_found"] = any(
-        e["relation"] == "requires" and e["target"].startswith("type:") for e in result["evidence"]
+        e["relation"] in ("requires", "declares_type") and e["target"].startswith("type:")
+        for e in result["evidence"]
     )
     return result
 
@@ -229,6 +269,12 @@ TOOLS = [
         ["node", "end"],
     ),
     tool(
+        field_impact,
+        "Find visible OpenAPI JSON operations and client writers for a field.",
+        {"node": STRING, "depth": DEPTH},
+        ["node"],
+    ),
+    tool(
         simulate_change,
         "Compare a proposed field type to reachable declared requirements, read-only.",
         {"node": STRING, "new_type": STRING, "depth": DEPTH},
@@ -255,7 +301,16 @@ TOOLS = [
 ]
 FUNCTIONS = {
     fn.__name__: fn
-    for fn in (analyze_impact, expand_node, find_path, simulate_change, code_slice, discover, get_evidence)
+    for fn in (
+        analyze_impact,
+        expand_node,
+        find_path,
+        field_impact,
+        simulate_change,
+        code_slice,
+        discover,
+        get_evidence,
+    )
 }
 
 
