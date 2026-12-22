@@ -96,6 +96,22 @@ Use the environment with the grammar packages when needed. Repeat the same index
 - **Consistency** requires a stable root. Removing a checkout removes its facts. A missing base commit triggers a rebuild for that checkout. A failed Git read rolls back the refresh. Parse failures clear stale facts for that file and appear under `errors`. Check that field before relying on results.
 - **Storage** includes file digests, node identifiers, evidence lines up to 400 characters and Git commit IDs in Git mode. The first refresh of an older index rebuilds its contents. Queries read a SQLite snapshot without opening source files.
 
+### Keep the index current
+
+Run the poller under the account that owns the database. It reads local Git HEADs and optionally consumes a directory of OTLP JSON exports. Existing MCP sessions see committed updates on their next query.
+
+```sh
+python3 sync.py /path/to/checkouts --db team.sqlite --interval 60
+python3 sync.py /path/to/checkouts --db team.sqlite --once \
+  --traces /path/to/batches --environment production --max-age 86400
+```
+
+Use one writer and one stable configuration per database. Omit `--once` to keep polling. The tool never fetches repositories or contacts a collector. Update local checkouts separately. Keep the database and raw telemetry outside checkouts.
+
+- Publish each completed OTLP JSON object as a separate `.json` file by atomic rename. In polling mode only explicitly matching environment tags qualify. The poller caches reduced observations for unchanged batches, merges duplicates by caller and URL, and drops observations older than `--max-age` seconds or from removed batches. Rotate exports to bound memory. This mode does not accept newline-delimited spans.
+- The generated manifest is indexed at `@runtime/observations.depvoyage.jsonl`. To expose runtime facts through the gateway, explicitly grant `@runtime` to intended users. That grant exposes the entire snapshot. Use separate databases for different telemetry access boundaries. A plain index run or sync without trace options clears the generated snapshot. Manually indexed manifests are independent of expiration.
+- A failed trace read or Git operation leaves the last committed snapshot in place, which can include old observations. Monitor the JSON status lines and stderr. Ordinary source parse failures are recorded in `errors` and remove the corresponding stale facts. The one-shot process exits nonzero on refresh or parse errors. Stop continuous polling with Ctrl-C.
+
 ### Access boundaries
 
 For multiple OS accounts on Linux or macOS, use the [shared MCP gateway](GATEWAY.md) for per-user folder grants, revocation and audit logging.

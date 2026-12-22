@@ -60,7 +60,7 @@ def fact(db, row, revisions):
         row = db.execute("SELECT head FROM revisions WHERE prefix IN (?, '') LIMIT 1", (prefix,)).fetchone()
         revisions[prefix] = row[0] if row else None
     revision = revisions[prefix]
-    if revision:
+    if revision and prefix != "@runtime/":
         result["commit"] = revision
     if rel in ("mentions", "constraint", "observed_call", "requires"):
         result.update(get_evidence(db, path, line, digest))

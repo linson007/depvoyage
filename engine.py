@@ -14,7 +14,20 @@ import git_sources
 import graph
 from extractors import extract, supported
 
-SKIP = {".agents", ".codex", ".git", ".venv", "node_modules", "__pycache__", "venv", "build", "dist"}
+RUNTIME = "@runtime/observations.depvoyage.jsonl"
+SKIP = {
+    "@runtime",
+    ".depvoyage",
+    ".agents",
+    ".codex",
+    ".git",
+    ".venv",
+    "node_modules",
+    "__pycache__",
+    "venv",
+    "build",
+    "dist",
+}
 
 
 def sources(root):
@@ -28,7 +41,7 @@ def sources(root):
                 yield Path(directory) / name
 
 
-def index(db, root, git_mode=False):
+def index(db, root, git_mode=False, *, runtime_update=None):
     db.executescript("""
         CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY, value TEXT);
         CREATE TABLE IF NOT EXISTS revisions(prefix TEXT PRIMARY KEY, head TEXT);
@@ -47,13 +60,17 @@ def index(db, root, git_mode=False):
     with db:
         db.execute("BEGIN IMMEDIATE")
         parsers = ("tree_sitter", "tree_sitter_java", "tree_sitter_go", "tree_sitter_typescript")
-        version = "3:" + "".join(str(int(find_spec(mod) is not None)) for mod in parsers)
+        version = "4:" + "".join(str(int(find_spec(mod) is not None)) for mod in parsers)
         if db.execute("SELECT value FROM metadata WHERE key='extractors'").fetchone() != (version,):
             for table in ("revisions", "edges", "files", "words", "excerpts"):
                 db.execute(f"DELETE FROM {table}")
             db.execute("INSERT OR REPLACE INTO metadata VALUES('extractors',?)", (version,))
         if git_mode:
             changed, removed = refresh_git(db, root)
+            if runtime_update:
+                runtime_update()
+            else:
+                clear(db, RUNTIME)
         else:
             db.execute("DELETE FROM revisions")
             changed, removed = refresh_files(db, root)

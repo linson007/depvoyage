@@ -18,14 +18,14 @@ def strings(attributes):
     }
 
 
-def observations(export, environment):
+def observations(export, environment, *, strict=False):
     """Keep only the latest observation per caller and destination."""
     latest = {}
     for resource in export["resourceSpans"]:
         attrs = strings(resource["resource"].get("attributes", []))
         service = attrs.get("service.name")
         env = attrs.get("deployment.environment.name", attrs.get("deployment.environment"))
-        if not service or (env and env != environment):
+        if not service or ((strict or env) and env != environment):
             continue
         for scope in resource.get("scopeSpans", []):
             for span in scope.get("spans", []):
