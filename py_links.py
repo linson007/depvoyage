@@ -274,6 +274,12 @@ def builtin_read_scopes(tree, module):
     return scopes
 
 
+def supported_clause(clause, scope):
+    return (not clause.is_async or isinstance(scope, ast.AsyncFunctionDef)) and (
+        loop_targets(clause.target) is not None
+    )
+
+
 def comprehension_locals(node):
     """All clauses share a scope except the outermost iterable expression."""
     names = set()
@@ -416,7 +422,8 @@ def local_versions(tree, unreachable=None, literals=None, module=None, nested_lo
                 deferred.update(deferred_reads[stmt])
                 continue
             elif isinstance(stmt, ast.comprehension):
-                if stmt.is_async or loop_targets(stmt.target) is None:
+                # Suspension preserves the enclosing frame's local bindings.
+                if not supported_clause(stmt, fn):
                     break
                 continue
             elif isinstance(stmt, (ast.NamedExpr, ast.GeneratorExp)):
@@ -556,13 +563,15 @@ def bindings(path, tree, versions, unreachable=(), loops=None, *, module,
             if isinstance(node, EAGER_COMPS):
                 clauses = node.generators
                 pending.append((clauses[0].iter, None))
-                if any(c.is_async or loop_targets(c.target) is None for c in clauses):
+                if any(not supported_clause(c, stmt) for c in clauses):
                     continue
                 pending.extend((c.iter, None) for c in clauses[1:])
                 pending.extend((test, None) for c in clauses for test in c.ifs)
                 # Only direct element, key and value calls supply the collection.
                 results = (node.key, node.value) if isinstance(node, ast.DictComp) else (node.elt,)
                 for result in results:
+                    if isinstance(result, ast.Await) and isinstance(stmt, ast.AsyncFunctionDef):
+                        result = result.value
                     pending.append((result, destination if isinstance(result, ast.Call) else None))
                 continue
             if isinstance(node, NESTED_SCOPES):

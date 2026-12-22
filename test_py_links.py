@@ -63,6 +63,23 @@ for x, y in rows: pass
         for node in (first.target, second.iter, second.target, comp.key, comp.value):
             self.assertNotIn(node, versions)
 
+    def test_async_comprehension_in_loop_header(self):
+        tree = ast.parse("""async def run(xs):
+    xs = source
+    await pause()
+    for a in [xs async for xs in xs]:
+        break
+        dead(xs)
+    return xs
+""")
+        dead = set()
+        versions = py_links.local_versions(tree, dead)
+        _, _, loop, result = tree.body[0].body
+        self.assertEqual(dead, {loop.body[1]})
+        self.assertEqual(versions[loop.iter.generators[0].iter], ("xs@2.4",))
+        self.assertNotIn(loop.iter.elt, versions)
+        self.assertEqual(versions[result.value], ("xs@2.4",))
+
     def test_lambda_parameter_is_not_a_local_version(self):
         tree = ast.parse("""def run(a):
     a = other
@@ -174,7 +191,8 @@ for x, y in rows: pass
     def test_unsupported_for_falls_back_for_whole_function(self):
         for header in ("for a, [b, *obj.c] in xs", "for a, [xs[0]] in xs", "for obj.a in xs", "for xs[0] in xs",
                        "async for a in xs", "async for a, b in xs", "for a in (ys := xs)",
-                       "for a in [x async for x in xs]", "for a in [x for x in xs if (y := x)]"):
+                       "for a in [x async for obj.x in xs]", "for a in (x async for x in xs)",
+                       "for a in (lambda: [x for x in xs])()", "for a in [x for x in xs if (y := x)]"):
             with self.subTest(header=header):
                 tree = ast.parse(f"""async def run(xs):
     xs = source
@@ -358,7 +376,7 @@ def refund(total, rows):
     def test_comprehension_import_result_limits(self):
         self.api.write_text("""from .money import convert as scale
 async def refund(rows):
-    skipped = [scale(x) async for x in scale(rows) if scale(x)]
+    values = [scale(x) async for x in scale(rows) if scale(x)]
     return [
         wrap(scale(rows))
         for item in rows
@@ -368,8 +386,70 @@ async def refund(rows):
         self.assertEqual(self.refresh(), 1)
         self.assertCountEqual(self.db.execute(
             "SELECT role,node,line FROM bindings WHERE path='shop/api.py' AND role!='definition'"
-        ), [(role, node, line) for line in (3, 5)
-            for role, node in (("py_calls", CALLER), ("py_argument", "value:" + CALLER + ":rows"))])
+        ), [("py_calls", CALLER, 3)] * 3 + [
+            ("py_argument", "value:" + CALLER + ":rows", 3),
+            ("py_result", "value:" + CALLER + ":values", 3),
+            ("py_calls", CALLER, 5),
+            ("py_argument", "value:" + CALLER + ":rows", 5),
+        ])
+
+    def test_async_unsupported_target_only_visits_first_iterable(self):
+        self.api.write_text("""from .money import convert as scale
+async def refund(rows, obj):
+    rows = adjusted
+    return [
+        await scale(rows)
+        async for obj.item in scale(rows)
+        if await scale(rows)
+    ]
+""")
+        self.assertEqual(self.refresh(), 1)
+        self.assertCountEqual(self.db.execute(
+            "SELECT role,node,line FROM bindings WHERE path='shop/api.py' AND role!='definition'"
+        ), [("py_calls", CALLER, 6), ("py_argument", "value:" + CALLER + ":rows", 6)])
+
+    def test_mixed_async_comprehension_bindings(self):
+        self.api.write_text("""from .money import convert as scale
+import money as m
+async def refund(total, rows):
+    total = initial
+    values = [
+        await m.convert(value=total)
+        for item in scale(total)
+        if await m.convert(item.price)
+        async for scale, [rows, *rest] in m.convert(value=total)
+        if scale(total)
+        if m.convert(rows.price)
+    ]
+    total = await adjust(total)
+    values: set = {
+        await wrap(m.convert(total))
+        async for item in scale(total)
+        for part in await m.convert(value=total)
+        if await scale(part)
+    }
+    return {
+        scale(total):
+        await m.convert(value=total)
+        async for item in rows
+        if await wrap(scale(total))
+    }
+""")
+        self.assertEqual(self.refresh(), 1)
+        symbol = "shop/money.convert"
+        prefix = "value:" + CALLER + ":"
+        expected = [(symbol, "py_calls", CALLER, line)
+                    for line in (6, 7, 8, 9, 11, 15, 16, 17, 18, 21, 22, 24)]
+        for line in (6, 7, 9, 15, 16, 17, 21, 22, 24):
+            slot = "#value" if line in (6, 9, 17, 22) else "#0"
+            arg = "total@4.4" if line < 13 else "total@13.4"
+            expected.append((symbol + slot, "py_argument", prefix + arg, line))
+        expected.extend([(symbol, "py_result", prefix + "values@5.4", 6),
+                         (symbol, "py_result", CALLER, 21),
+                         (symbol, "py_result", CALLER, 22)])
+        self.assertCountEqual(self.db.execute(
+            "SELECT symbol,role,node,line FROM bindings WHERE path='shop/api.py' AND role!='definition'"
+        ), expected)
 
     def test_nested_comprehension_import_shadowing(self):
         self.api.write_text("""from .money import convert as scale
@@ -437,6 +517,23 @@ def refund(total, rows):
     ]
     return amounts
 """
+        self.check_comprehension_refresh(source)
+
+    def test_async_comprehension_import_refresh(self):
+        self.check_comprehension_refresh("""from .money import convert as scale
+import money as m
+async def refund(total, rows):
+    total = await adjust(total)
+    amounts = [
+        await m.convert(value=total)
+        async for row in rows
+        if await scale(total)
+        for item, [key, *rest] in row
+    ]
+    return amounts
+""")
+
+    def check_comprehension_refresh(self, source):
         shadow = source.replace("item, [key, *rest]", "scale, [key, *m]")
         self.api.write_text(source)
         other = self.root / "other"
