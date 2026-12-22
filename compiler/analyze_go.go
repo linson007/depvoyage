@@ -234,6 +234,15 @@ func (w *workspace) visit(root ast.Node, scope string) {
 					w.flow(arg, scope, "value:"+target+":"+params.At(i).Name())
 				}
 			}
+		case *ast.RangeStmt:
+			// A single range variable receives the key, never the map value.
+			if id, ok := v.Value.(*ast.Ident); ok && scope != "" && id.Name != "_" {
+				if t := w.info.TypeOf(v.X); t != nil {
+					if _, ok := t.Underlying().(*types.Map); ok {
+						w.flow(v.X, scope, "value:"+scope+":"+id.Name)
+					}
+				}
+			}
 		case *ast.AssignStmt:
 			if scope != "" && len(v.Lhs) == 1 && len(v.Rhs) == 1 {
 				if id, ok := v.Lhs[0].(*ast.Ident); ok && id.Name != "_" {
