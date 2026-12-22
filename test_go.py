@@ -444,7 +444,14 @@ func Dynamic(w Pricing) int { return w.Price(5, 6) }
     def test_receiver_change_over_imported_ambiguous_pointer_promotions(self):
         self.check_pointer_edits(imported=True, direct_receivers=("Wrapper", "*Wrapper", "Wrapper"))
 
-    def check_pointer_edits(self, *, imported, intermediate=None, competing=False, direct_receivers=None):
+    def test_bound_receiver_across_caller_edits(self):
+        self.check_pointer_edits(imported=False, edit_bound=True)
+
+    def test_imported_bound_receiver_across_caller_edits(self):
+        self.check_pointer_edits(imported=True, edit_bound=True)
+
+    def check_pointer_edits(self, *, imported, intermediate=None, competing=False,
+                            direct_receivers=None, edit_bound=False):
         if direct_receivers:
             intermediate = "*Intermediate"
             competing = True
@@ -500,7 +507,9 @@ func TemporaryPtr(units, extra int) int {
             if competing:
                 header += f"type Alternate struct {{ {package}Wholesale }}\n"
                 both = intermediate + "; *Alternate"
-            if direct_receivers:
+            if edit_bound:
+                states = [(retail, None, None, "Retail")] * 3
+            elif direct_receivers:
                 states = [(retail, both, receiver, "Wrapper" if receiver else None)
                           for receiver in direct_receivers]
             elif competing:
@@ -519,7 +528,15 @@ func TemporaryPtr(units, extra int) int {
                     if receiver:
                         declaration = (f"func ({receiver}) Price(amount, surcharge int) int "
                                        "{ return amount + surcharge }\n")
-                    (root / "shop/rates.go").write_text(header + wrapper(embedded, outer) + declaration)
+                    bound_factory = edit_bound and step == 1
+                    if edit_bound and step:
+                        source = root / "shop/api.go"
+                        source.write_text(api.replace("return w.Price", "return makeWrapper().Price")
+                                          if bound_factory else api)
+                        digests["shop"] = hashlib.sha256(source.read_bytes()).hexdigest()
+                    else:
+                        rates = header + wrapper(embedded, outer) + declaration
+                        (root / "shop/rates.go").write_text(rates)
                     with patch.object(
                         go_analysis, "compile_files", wraps=go_analysis.compile_files
                     ) as compile_go:
@@ -540,7 +557,7 @@ func TemporaryPtr(units, extra int) int {
                         value_method = intermediate == "*Intermediate" or embedded.startswith("*")
                     self.check_pointer_sites(shop, "shop", digests["shop"],
                                              value_method, method_file, competing=competing,
-                                             winner=winner)
+                                             winner=winner, bound_factory=bound_factory)
                     self.check_pointer_sites(sibling, "sibling", digests["sibling"], False,
                                              "sibling/rates.go")
                     self.assertIsNone(shop.execute(
@@ -556,7 +573,7 @@ func TemporaryPtr(units, extra int) int {
                     self.check_rebuild(db, root)
 
     def check_pointer_sites(self, view, repo, digest, value_method, method_file,
-                            *, competing=False, winner="Retail"):
+                            *, competing=False, winner="Retail", bound_factory=False):
         implementations = [("Retail", "count", "fee")]
         if competing:
             implementations.append(("Wholesale", "quantity", "tax"))
@@ -564,7 +581,8 @@ func TemporaryPtr(units, extra int) int {
         expected = []
         samples = []
         for name, line, call, factory_name in (
-            ("Bound", 3, "w.Price(units, extra)", None),
+            ("Bound", 3, "makeWrapper().Price(units, extra)" if bound_factory else "w.Price(units, extra)",
+             "makeWrapper" if bound_factory else None),
             ("Pointer", 6, "((*Wrapper).Price)(wPtr, units, extra)", None),
             ("Value", 9, "(Wrapper.Price)(w, units, extra)", None),
             ("Temporary", 13, "makeWrapper().Price(units, extra)", "makeWrapper"),
@@ -580,7 +598,7 @@ func TemporaryPtr(units, extra int) int {
                 expected.append((caller, "go_calls", factory, line))
                 self.check_paths(view, ref, caller, factory, ["go_calls"])
             resolved = winner is not None and (
-                value_method or name in ("Bound", "Pointer", "TemporaryPtr")
+                value_method or name in ("Pointer", "TemporaryPtr") or (name == "Bound" and not bound_factory)
             )
             if not resolved:
                 column = 19 if prefix else 12
