@@ -426,7 +426,14 @@ func Dynamic(w Pricing) int { return w.Price(5, 6) }
     def test_imported_ambiguous_pointer_intermediate(self):
         self.check_pointer_edits(imported=True, intermediate="*Intermediate", competing=True)
 
-    def check_pointer_edits(self, *, imported, intermediate=None, competing=False):
+    def test_direct_method_over_ambiguous_pointer_promotions(self):
+        self.check_pointer_edits(imported=False, intermediate="*Intermediate", direct_edit=True)
+
+    def test_direct_method_over_imported_ambiguous_pointer_promotions(self):
+        self.check_pointer_edits(imported=True, intermediate="*Intermediate", direct_edit=True)
+
+    def check_pointer_edits(self, *, imported, intermediate=None, competing=False, direct_edit=False):
+        competing = competing or direct_edit
         methods = """
 type Retail struct{}
 func (*Retail) Price(count, fee int) int { return count + fee }
@@ -477,19 +484,25 @@ func TemporaryPtr(units, extra int) int {
             package = "pricing." if imported else ""
             retail = package + "Retail"
             if competing:
-                # Both methods stay declared. Only the second pointer field changes.
                 header += f"type Alternate struct {{ {package}Wholesale }}\n"
-                states = [(retail, intermediate), (retail, intermediate + "; *Alternate"),
-                          (retail, intermediate)]
+                both = intermediate + "; *Alternate"
+            if direct_edit:
+                direct = "func (Wrapper) Price(amount, surcharge int) int { return amount + surcharge }\n"
+                states = [(retail, both, "", None), (retail, both, direct, "Wrapper"),
+                          (retail, both, "", None)]
+            elif competing:
+                states = [(retail, intermediate, "", "Retail"), (retail, both, "", None),
+                          (retail, intermediate, "", "Retail")]
             else:
-                states = [(field, intermediate) for field in ("*" + retail, retail, "*" + retail)]
+                states = [(field, intermediate, "", "Retail")
+                          for field in ("*" + retail, retail, "*" + retail)]
             database = Path(tmp) / "index.db"
             db = sqlite3.connect(database)
             self.addCleanup(db.close)
 
-            for step, (embedded, outer) in enumerate(states):
+            for step, (embedded, outer, declaration, winner) in enumerate(states):
                 with self.subTest(step=step, embedded=embedded, outer=outer):
-                    (root / "shop/rates.go").write_text(header + wrapper(embedded, outer))
+                    (root / "shop/rates.go").write_text(header + wrapper(embedded, outer) + declaration)
                     with patch.object(
                         go_analysis, "compile_files", wraps=go_analysis.compile_files
                     ) as compile_go:
@@ -507,7 +520,7 @@ func TemporaryPtr(units, extra int) int {
                     pointer_embedded = intermediate == "*Intermediate" or embedded.startswith("*")
                     self.check_pointer_sites(shop, "shop", digests["shop"],
                                              pointer_embedded, method_file, competing=competing,
-                                             ambiguous=competing and step == 1)
+                                             winner=winner)
                     self.check_pointer_sites(sibling, "sibling", digests["sibling"], False,
                                              "sibling/rates.go")
                     self.assertIsNone(shop.execute(
@@ -523,10 +536,11 @@ func TemporaryPtr(units, extra int) int {
                     self.check_rebuild(db, root)
 
     def check_pointer_sites(self, view, repo, digest, pointer_embedded, method_file,
-                            *, competing=False, ambiguous=False):
+                            *, competing=False, winner="Retail"):
         implementations = [("Retail", "count", "fee")]
         if competing:
             implementations.append(("Wholesale", "quantity", "tax"))
+            implementations.append(("Wrapper", "amount", "surcharge"))
         expected = []
         samples = []
         for name, line, call, factory_name in (
@@ -545,13 +559,16 @@ func TemporaryPtr(units, extra int) int {
                 factory = f"go:{repo}/api.go.{factory_name}"
                 expected.append((caller, "go_calls", factory, line))
                 self.check_paths(view, ref, caller, factory, ["go_calls"])
-            resolved = not ambiguous and (pointer_embedded or name in ("Bound", "Pointer", "TemporaryPtr"))
+            resolved = winner is not None and (
+                pointer_embedded or name in ("Bound", "Pointer", "TemporaryPtr")
+            )
             if not resolved:
                 column = 19 if prefix else 12
                 samples.append(dict(ref, column=column, name="Price", reason="no_declaration"))
             for receiver, first, second in implementations:
-                target = f"go:{method_file}.{receiver}.Price"
-                selected = resolved and receiver == "Retail"
+                path = f"{repo}/rates.go" if receiver == "Wrapper" else method_file
+                target = f"go:{path}.{receiver}.Price"
+                selected = resolved and receiver == winner
                 for src, rel, dst in (
                     (caller, "go_calls", target),
                     (f"value:{caller}:units", "go_flows", f"value:{target}:{first}"),
