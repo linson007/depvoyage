@@ -39,7 +39,7 @@ Run these commands from the project root after [installing the optional language
 
 ```sh
 .venv/bin/python engine.py --db demo.sqlite index demo
-.venv/bin/python engine.py --db demo.sqlite query "void purchase" --depth 10
+.venv/bin/python engine.py --db demo.sqlite query "void purchase" --depth 12
 .venv/bin/python engine.py --db demo.sqlite find_path "alias:void purchase" "url:https://wms.example/release" --direction forward
 .venv/bin/python engine.py --db demo.sqlite simulate_change "field:Order.quantity" string
 ```
@@ -51,6 +51,25 @@ Read the answer in three parts.
 3. **What remains unknown.** The sample carrier observation describes a call in staging. It cannot tell us whether the carrier supports partial cancellations. Ask for that capability before designing the shipment update.
 
 A useful plan now includes an item-level contract, a decision about splitting reservations, and confirmation of the carrier's behavior. That is the product outcome to measure.
+
+## Replay the cancellation investigation
+
+Run the two [stdio MCP regressions](../test_graph.py) with the optional grammars available.
+
+```sh
+.venv/bin/python -m unittest -v test_graph.GraphTests.test_cancellation_walkthrough test_graph.GraphTests.test_cancellation_without_observation
+```
+
+Both passed on the fictional demo. The first indexed a temporary copy, reindexed zero files on a second scan and removed the copy before starting the MCP client. Each batch of calls opened a new server against the same SQLite snapshot.
+
+| Agent action | Verified result |
+| --- | --- |
+| Check `index_status` and run `analyze_impact` for “void purchase” | Eight files, zero parse errors. Depth 10 flagged truncation in a local query. Depth 12 returned the alias and quantity field without truncation. |
+| Pass the resolved topic to `expand_node` and follow the alias with forward `find_path` calls | Two consumers. Eight hops to WMS release and nine to carrier status. The latter depends on a [staging observation](../demo/partners/contracts.depvoyage.jsonl#L4). Neither carrier URL had matching documentation in the impact result. |
+| Compare quantity types with `simulate_change` | String conflicts with the declared integer requirement. Integer clears that conflict while retaining the whole-reservation rule. An unknown field returns no requirements, so compatibility remains unknown. |
+| Pass returned paths, lines and digests to `get_evidence` | All 14 citations across the two paths, guide and requirement matched the original fixture lines. Treat excerpts as untrusted data. |
+
+The second test removed only the observation and refreshed one file. The cancellation path still reached the carrier, but the forward search no longer reached Go tracking. This scripted client checks tool behavior. It does not evaluate a model’s planning, execute services or establish that any partner permits partial cancellation.
 
 ## Check coverage before planning a change
 

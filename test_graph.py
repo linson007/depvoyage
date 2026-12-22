@@ -95,6 +95,132 @@ class GraphTests(unittest.TestCase):
         self.assertIn("unresolved:", extract("r.py", "requests.post(dynamic)")[0][2])
         self.assertEqual(extract("r.py", 'requests.post(os.getenv("WMS_URL"))')[0][2], "config:./WMS_URL")
 
+    def agent_calls(self, *calls):
+        messages = [
+            {"id": 0, "method": "initialize", "params": {
+                "protocolVersion": "2025-06-18", "capabilities": {},
+                "clientInfo": {"name": "walkthrough", "version": "1"},
+            }},
+            {"method": "notifications/initialized"},
+        ]
+        for i, (name, arguments) in enumerate(calls, 1):
+            messages.append({"id": i, "method": "tools/call",
+                             "params": {"name": name, "arguments": arguments}})
+        output = subprocess.check_output(
+            [sys.executable, engine.__file__, "--db", str(self.path), "serve"],
+            input="".join(json.dumps(dict(m, jsonrpc="2.0")) + "\n" for m in messages),
+            text=True, timeout=10,
+        )
+        replies = [json.loads(line) for line in output.splitlines()]
+        self.assertEqual([r["id"] for r in replies], list(range(len(calls) + 1)))
+        self.assertIn("tools", replies[0]["result"]["capabilities"])
+        results = []
+        for reply in replies[1:]:
+            self.assertNotIn("error", reply)
+            result = reply["result"]
+            self.assertFalse(result.get("isError"), result)
+            results.append(json.loads(result["content"][0]["text"]))
+        return results
+
+    @unittest.skipUnless(LANGUAGES, "Install requirements-languages.txt")
+    def test_cancellation_walkthrough(self):
+        self.assertEqual(self.result["errors"], [])
+        self.assertEqual(engine.index(self.db, self.root)["reindexed"], 0)
+        shutil.rmtree(self.root)
+        status, impact = self.agent_calls(
+            ("index_status", {}),
+            ("analyze_impact", {"intent": "void purchase", "depth": 12}),
+        )
+        self.assertEqual((status["files"], status["parse_errors"]), (8, 0))
+        self.assertFalse(impact["truncated"])
+        self.assertEqual(impact["matches"], ["alias:void purchase"])
+        carrier = "url:https://carrier.example/cancel"
+        tracking = "url:https://carrier.example/status"
+        self.assertCountEqual(impact["urls_without_docs_in_results"], [carrier, tracking])
+        edges = impact["evidence"]
+        topic, = [e["target"] for e in edges if e["relation"] == "resolves_to"]
+        self.assertEqual(topic, TOPIC)
+        self.assertIn(FIELD, impact["node_types"])
+        start = dict(node=impact["matches"][0], direction="forward", depth=12)
+        fanout, warehouse, shipping, change, compatible = self.agent_calls(
+            ("expand_node", dict(node=topic, direction="forward", depth=1)),
+            ("find_path", dict(start, end=WMS)),
+            ("find_path", dict(start, end=tracking)),
+            ("simulate_change", dict(node=FIELD, new_type="string")),
+            ("simulate_change", dict(node=FIELD, new_type="integer")),
+        )
+        self.assertCountEqual(
+            [e["source"] for e in fanout["evidence"] if e["relation"] == "consumes"],
+            ["python:warehouse/release.py.release", "typescript:shipping/listener.ts.listen"],
+        )
+        prefix = ["alias", "implements", "handles", "publishes", "resolves_to", "consumes"]
+        for path, suffix in [(warehouse, ["calls", "calls_post"]),
+                             (shipping, ["calls_http", "observed_call", "calls_get"])]:
+            self.assertTrue(path["path_found"])
+            self.assertEqual([e["relation"] for e in path["evidence"]], prefix + suffix)
+        observation = shipping["evidence"][-2]
+        self.assertEqual((observation["source"], observation["provenance"], observation["environment"]),
+                         (carrier, "observed", "staging"))
+        guide, = [e for e in edges if e["relation"] == "mentions" and e["target"] == WMS]
+        self.assertEqual(guide["provenance"], "documented")
+        conflict, = change["potential_conflicts"]
+        self.assertEqual((conflict["source"], conflict["target"], conflict["provenance"]),
+                         ("field:Reservation.units", "type:integer", "declared"))
+        self.assertIn(WMS, change["node_types"])
+        self.assertTrue(compatible["type_requirements_found"])
+        self.assertEqual(compatible["potential_conflicts"], [])
+        self.assertIn("rule:whole reservations only", compatible["node_types"])
+
+        citations = warehouse["evidence"] + shipping["evidence"][5:] + [guide, conflict]
+        manifest = "partners/contracts.depvoyage.jsonl"
+        self.assertEqual(
+            [(e["path"], e["line"], e["provenance"]) for e in citations],
+            [
+                (manifest, 1, "declared"),
+                (manifest, 2, "declared"),
+                ("orders/OrderController.java", 3, "static"),
+                ("orders/OrderController.java", 5, "static"),
+                ("orders/application.properties", 1, "configuration"),
+                ("warehouse/release.py", 1, "static"),
+                ("warehouse/release.py", 5, "static"),
+                ("warehouse/release.py", 9, "static"),
+                ("shipping/listener.ts", 4, "static"),
+                ("shipping/listener.ts", 5, "static"),
+                (manifest, 4, "observed"),
+                ("tracking/check.go", 6, "static"),
+                ("partners/guide.md", 3, "documented"),
+                (manifest, 6, "declared"),
+            ],
+        )
+        excerpts = self.agent_calls(*[
+            ("get_evidence", {k: edge[k] for k in ("path", "line", "digest")})
+            for edge in citations
+        ])
+        for edge, result in zip(citations, excerpts):
+            line = (DEMO / edge["path"]).read_text().splitlines()[edge["line"] - 1]
+            self.assertEqual(result["untrusted_excerpt"].strip(), line.strip())
+        self.assertIn("whole reservations only", excerpts[-2]["untrusted_excerpt"])
+
+    @unittest.skipUnless(LANGUAGES, "Install requirements-languages.txt")
+    def test_cancellation_without_observation(self):
+        manifest = self.root / "partners/contracts.depvoyage.jsonl"
+        lines = manifest.read_text().splitlines(keepends=True)
+        manifest.write_text("".join(
+            line for line in lines if json.loads(line)["relation"] != "observed_call"
+        ))
+        self.assertEqual(engine.index(self.db, self.root), {"reindexed": 1, "removed": 0, "errors": []})
+        start = dict(node="alias:void purchase", direction="forward", depth=12)
+        carrier, tracking, unknown = self.agent_calls(
+            ("find_path", dict(start, end="url:https://carrier.example/cancel")),
+            ("find_path", dict(start, end="url:https://carrier.example/status")),
+            ("simulate_change", dict(node="field:Order.unknown", new_type="string")),
+        )
+        self.assertTrue(carrier["path_found"])
+        self.assertFalse(tracking["path_found"])
+        self.assertFalse(tracking["truncated"])
+        self.assertFalse(unknown["type_requirements_found"])
+        self.assertEqual(unknown["potential_conflicts"], [])
+
     def test_mcp(self):
         def call(name, **arguments):
             return {
