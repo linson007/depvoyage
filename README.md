@@ -98,6 +98,8 @@ Use the environment with the grammar packages when needed. Repeat the same index
 
 ### Access boundaries
 
+For multiple OS accounts on Linux or macOS, use the [shared MCP gateway](GATEWAY.md) for per-user folder grants, revocation and audit logging.
+
 Use trusted local checkouts and a separate database per access boundary. Anyone with database access can read its contents. Evidence lines, endpoints and identifiers can include private information. Keep exported traces and generated manifests private.
 
 ```sh

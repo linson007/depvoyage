@@ -1,0 +1,47 @@
+# Shared access on Linux and macOS
+
+For a single trusted developer, use the standalone server in [the README](README.md). For multiple OS accounts on one host, the optional gateway owns the database. Agents run a stdio relay that only needs access to a Unix socket.
+
+The gateway reads the connecting process's effective UID using [Linux SO_PEERCRED](https://man7.org/linux/man-pages/man7/unix.7.html) or [macOS getpeereid](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man3/getpeereid.3.html). Each request opens a new connection, reloads the policy and uses a fresh read-only database connection. A policy change applies to the next request. In-flight calls can complete.
+
+## Try it under your own account
+
+From the repository root, use a new private directory for this exercise.
+
+```sh
+mkdir -m 700 .depvoyage
+python3 engine.py --db .depvoyage/example.sqlite index example
+printf '{"users":{"%s":["fulfilment"]}}\n' "$(id -u)" > .depvoyage/policy.json
+python3 gateway.py serve --socket .depvoyage/mcp.sock \
+  --db .depvoyage/example.sqlite --policy .depvoyage/policy.json \
+  --audit .depvoyage/requests.audit.jsonl
+```
+
+In another terminal, start the relay or configure your MCP client with absolute paths.
+
+```json
+{
+  "mcpServers": {
+    "depvoyage": {
+      "command": "python3",
+      "args": ["/path/to/gateway.py", "relay", "--socket", "/path/to/.depvoyage/mcp.sock"]
+    }
+  }
+}
+```
+
+Ask for the impact of order cancellation. Only evidence originating under `fulfilment/` is visible. Add `partners` to the folder list and repeat to include the guide. Replace the list with `[]` to revoke access. Stop the gateway with Ctrl-C.
+
+## Deploy for separate accounts
+
+- Run the gateway and indexer as a dedicated service account. Keep code, Python environment, policy, database, audit file and parent directories protected from client writes. Keep the database and log private to the service account (0600). Exclude all service state from the indexed inputs. Avoid sharing an OS account across users.
+- Put the socket in a separate service-owned directory with group traversal permission and no group or public writes. Use the intended client group for the socket (0660). Check group ownership after startup. Grant clients read access to a trusted copy of the relay code. Do not grant database or checkout access through that group.
+- Map numeric UIDs to **exact top-level folders**. With a parent of Git checkouts, each folder represents one checkout. A single Git root uses directories inside that checkout. Root-level files are invisible. Example policy for two accounts follows.
+
+```json
+{"users":{"1001":["orders","warehouse"],"1002":["shipping"]}}
+```
+
+- Update the service-owned JSON policy by atomic replacement. Empty or invalid grants, unknown UIDs and unreadable policies deny access. Review grants when a directory or UID changes ownership. Allowed source lines can still mention other services. Shared identifiers such as topic names can connect permitted sources.
+- The audit file records UID, timestamp, method, recognized tool and outcome for tool calls and denied requests. Arguments and returned data are excluded. If the log cannot be written, the gateway withholds tool results. Rotate it in a protected directory. Local logs can be modified by the service account.
+- The relay accepts newline-delimited MCP messages up to 64 KiB. The service caps concurrent handlers at 16. Keep the socket local. This is host-level access control, without federated login or transport for remote clients.

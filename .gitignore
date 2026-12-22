@@ -8,3 +8,8 @@ __pycache__/
 # Local Codex development workflows
 /.codex/agents/
 /.agents/skills/
+
+# Local gateway state
+.depvoyage/
+*.sock
+*.audit.jsonl
