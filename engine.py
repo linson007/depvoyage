@@ -45,6 +45,10 @@ def sources(root):
 
 def index(db, root, git_mode=False, *, runtime_update=None, typescript=False, embeddings=False):
     db.executescript("""
+        CREATE TABLE IF NOT EXISTS bindings(path TEXT, symbol TEXT, role TEXT, node TEXT, line INTEGER);
+        CREATE INDEX IF NOT EXISTS binding_file ON bindings(path);
+        CREATE INDEX IF NOT EXISTS binding_symbol ON bindings(symbol,role);
+        CREATE INDEX IF NOT EXISTS binding_node ON bindings(node,role);
         CREATE TABLE IF NOT EXISTS concepts(path TEXT,node TEXT,label TEXT,line INTEGER,vector BLOB,
                                            PRIMARY KEY(path,node));
         CREATE INDEX IF NOT EXISTS pending ON concepts(label) WHERE vector IS NULL;
@@ -68,13 +72,22 @@ def index(db, root, git_mode=False, *, runtime_update=None, typescript=False, em
     with db:
         db.execute("BEGIN IMMEDIATE")
         parsers = ("yaml", "tree_sitter", "tree_sitter_java", "tree_sitter_go", "tree_sitter_typescript")
-        version = "7:" + "".join(str(int(find_spec(mod) is not None)) for mod in parsers)
+        version = "8:" + "".join(str(int(find_spec(mod) is not None)) for mod in parsers)
         if typescript:
             if not find_spec("tree_sitter") or not find_spec("tree_sitter_typescript"):
                 raise ValueError("Install requirements-languages.txt for --typescript")
             version += ":ts1"
         if db.execute("SELECT value FROM metadata WHERE key='extractors'").fetchone() != (version,):
-            for table in ("revisions", "edges", "files", "words", "excerpts", "regions", "concepts"):
+            for table in (
+                "revisions",
+                "edges",
+                "files",
+                "words",
+                "excerpts",
+                "regions",
+                "concepts",
+                "bindings",
+            ):
                 db.execute(f"DELETE FROM {table}")
             db.execute("INSERT OR REPLACE INTO metadata VALUES('extractors',?)", (version,))
         if git_mode:
@@ -202,14 +215,22 @@ def store_file(db, path, data, digest, extra=()):
     try:
         source = data.decode().replace("\r\n", "\n").replace("\r", "\n")
         regions = []
-        edges = extract(path, source, regions)
+        ports = []
+        edges = extract(path, source, regions, ports)
         edges.extend(extra)
-        if edges:
+        if edges or ports:
             db.executemany("INSERT INTO regions VALUES(?,?,?,?,?)", ((path, *r) for r in regions))
     except (ValueError, SyntaxError, RecursionError, ImportError) as exc:
-        edges, error = [], type(exc).__name__
+        edges, ports, error = [], [], type(exc).__name__
     db.execute("INSERT INTO files VALUES(?,?,?)", (path, digest, error))
-    lines = source.split("\n") if edges else []
+    lines = source.split("\n") if edges or ports else []
+    for symbol, role, node, line in ports:
+        db.execute("INSERT INTO bindings VALUES(?,?,?,?,?)", (path, symbol, role, node, line))
+        db.execute("INSERT OR IGNORE INTO excerpts VALUES(?,?,?)", (path, line, lines[line - 1][:400]))
+        if role == "py_calls":
+            db.executemany(
+                "INSERT OR IGNORE INTO words VALUES(?,?,?)", ((path, t, node) for t in graph.terms(node))
+            )
     for src, rel, dst, line in edges:
         db.execute("INSERT OR IGNORE INTO excerpts VALUES(?,?,?)", (path, line, lines[line - 1][:400]))
         db.execute("INSERT INTO edges VALUES(?,?,?,?,?)", (path, src, rel, dst, line))
@@ -221,7 +242,7 @@ def store_file(db, path, data, digest, extra=()):
 
 
 def clear(db, path):
-    for table in ("words", "edges", "files", "excerpts", "regions", "concepts"):
+    for table in ("words", "edges", "files", "excerpts", "regions", "concepts", "bindings"):
         db.execute(f"DELETE FROM {table} WHERE path=?", (path,))
 
 
@@ -314,7 +335,7 @@ def main():
         if not args.db.is_file():
             parser.error("Database missing. Run index first.")
         db = sqlite3.connect(args.db.resolve().as_uri() + "?mode=ro", uri=True)
-        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='concepts'").fetchone():
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='bindings'").fetchone():
             parser.error("Index format is outdated. Run index again.")
         graph.restrict(db, args.allow)
         if args.action == "serve":

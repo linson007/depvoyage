@@ -37,6 +37,9 @@ Imagine 500 checkouts and 100 agent questions. A full search for each question r
 | edges | A directed fact and its source location | handler consumes topic |
 | words | Terms used to discover starting nodes | cancellation → cancel |
 | excerpts | Up to 400 characters from an evidence line | HTTP call at line 9 |
+| bindings | Join Python references to declarations and argument slots | imported function → named parameter |
+| regions | Group evidence by enclosing syntax | function → if block |
+| concepts | Authorized label candidates and optional embeddings | order cancellation |
 | metadata | Extraction format and parser availability | change triggers rebuild |
 
 The graph joins independent facts through shared identifiers. For example, changing a topic in a properties file changes the path from publisher to subscriber without rewriting either source file. An exact name match can also join unrelated clusters. Keep different environments separate.

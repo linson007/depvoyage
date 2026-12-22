@@ -3,7 +3,9 @@
 import json
 import re
 from collections import deque
+from itertools import chain
 
+import py_links
 import regions
 from semantic import discover
 
@@ -50,7 +52,7 @@ def search(db, intent):
 
 
 def fact(db, row, revisions):
-    src, rel, dst, path, line, digest = row
+    src, rel, dst, path, line, digest, *definition = row
     result = {
         "source": src,
         "relation": rel,
@@ -61,6 +63,8 @@ def fact(db, row, revisions):
         "provenance": PROVENANCE.get(rel, "static"),
         "digest": digest,
     }
+    if definition:
+        result["definition"] = dict(zip(("path", "line", "digest"), definition))
     prefix = path.partition("/")[0] + "/"
     if prefix not in revisions:
         row = db.execute("SELECT head FROM revisions WHERE prefix IN (?, '') LIMIT 1", (prefix,)).fetchone()
@@ -109,7 +113,7 @@ def walk(db, seeds, depth, direction="both", end=None, *, code_only=False):
                              WHERE src=? OR dst=? ORDER BY path,line,src,rel,dst LIMIT 101""",
             (node, node),
         )
-        for i, row in enumerate(rows):
+        for i, row in enumerate(chain(py_links.neighbors(db, node), rows)):
             if i == 100:
                 limited = True
                 break
@@ -264,7 +268,7 @@ def restrict(db, prefixes):
     with db:
         db.execute("CREATE TEMP TABLE permitted(prefix TEXT PRIMARY KEY)")
         db.executemany("INSERT OR IGNORE INTO permitted VALUES(?)", ((p + "/",) for p in prefixes))
-        for table in ("files", "edges", "words", "excerpts", "regions", "concepts"):
+        for table in ("files", "edges", "words", "excerpts", "regions", "concepts", "bindings"):
             db.execute(f"""CREATE TEMP VIEW {table} AS SELECT * FROM main.{table}
                            WHERE substr(path,1,instr(path,'/')) IN (SELECT prefix FROM permitted)""")
 

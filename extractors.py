@@ -8,6 +8,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from contracts import openapi
+from py_links import bindings
 from regions import python_regions
 
 VERBS = {"post", "put", "delete", "get", "patch"}
@@ -195,8 +196,10 @@ class PythonGraph(Extract):
             self.edges.append((guard, "controls", target, node.lineno))
 
 
-def python(path, source, regions=None):
+def python(path, source, regions=None, ports=None):
     tree = ast.parse(source)
+    if ports is not None:
+        ports.extend(bindings(path, source, tree))
     if regions is not None:
         regions.extend(python_regions(tree))
     visitor = PythonGraph(path, tree)
@@ -288,8 +291,10 @@ def supported(path):
     return handler(path) is not None
 
 
-def extract(path, source, regions=None):
+def extract(path, source, regions=None, ports=None):
     fn = handler(path)
-    if fn in (python, compiled):
+    if fn is python:
+        return python(path, source, regions, ports)
+    if fn is compiled:
         return list(fn(path, source, regions))
     return list(fn(path, source))

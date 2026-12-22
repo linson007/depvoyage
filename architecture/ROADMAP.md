@@ -4,7 +4,7 @@ The goal is a defensible change plan before implementation. A working example de
 
 | Milestone | Current implementation | Next acceptance test |
 | --- | --- | --- |
-| Compiler-backed call graph and cross-file flow | [TypeScript compiler](COMPILER.md) resolves renamed imports, argument and return dependencies. Deletions tested against a clean build | Extend equivalent cross-file evidence to Python and validate shadowed imports |
+| Compiler-backed call graph and cross-file flow | [TypeScript compiler](COMPILER.md) resolves renamed imports, argument and return dependencies. Python resolves direct imports and simple arguments with symbol tables. Deletions and shadowed parameters are tested | Add compiler-backed evidence for Java and Go, preserve access boundaries and compare incremental results to clean builds |
 | Hierarchical slicing | [Directional slices](SLICES.md) group evidence by enclosing syntax. Tested nested decisions in both directions | Distinguish mutually exclusive branch effects and overwritten definitions |
 | Business capability discovery | [Local MiniLM ranking](DISCOVERY.md) with citations, no-overlap paraphrase and access tests | Measure top-five retrieval on independent business requests and tune the cutoff |
 | Federated identity | [Federated gateway](IDENTITY.md) verifies signed access tokens and intersects grants. Tested with temporary keys | Validate a staging provider and operator key rotation procedure |

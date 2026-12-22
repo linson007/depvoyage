@@ -22,3 +22,19 @@ Run the [compiler example](../README.md#resolve-typescript-calls-across-files) a
 The backend is opt-in and supports local .ts files. It omits project-specific path aliases, external library declarations, dynamic dispatch, precise object aliasing and complete control-flow analysis. Scope size affects both peak memory and refresh time. The backend does not claim that the project type-checks or that any path was executed.
 
 Run `.venv/bin/python -m unittest test_compiler -v` to exercise renamed imports, re-exports, unchanged checkouts, rollback, deletion and isolation between folders.
+
+## Python imports and argument flow
+
+Python uses the standard library's AST and compiler symbol tables. For a module-level import such as `from .money import convert as normalize`, the caller and definition each contribute a row to the indexed bindings table. A lookup joins them on a scoped module name and function name. Positional arguments use numeric slots and keyword arguments use named slots. The lookup excludes an imported name shadowed by a local parameter.
+
+```mermaid
+flowchart LR
+    A["refund(total)"] -->|py_calls| B["money.convert(value)"]
+    C["total"] -->|py_argument| D["value"]
+    B -->|py_result| E["amount"]
+    E --> F["Billing API"]
+```
+
+The join happens only when the relevant node is visited. Removing the definition removes the call from the next query even when the caller's Git blob is unchanged. The evidence includes a `definition` object for checking the other side with `get_evidence`. Folder filters apply to both rows.
+
+Use `python3 -m unittest test_py_links -v` to check aliases, parameter shadowing, changes to the definition, deleted functions and backward slices. The current resolver covers direct calls from a module or a top-level function, simple actual arguments and results used in plain assignments or returns. Dynamic imports, installed packages, arbitrary source roots, nested scopes and polymorphic dispatch remain unresolved. Analyze a parent of checkouts to group a Python package within one top-level folder.
