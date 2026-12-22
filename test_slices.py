@@ -276,6 +276,43 @@ class SliceTests(unittest.TestCase):
         self.assertEqual({e["source"] for e in edges if e["target"] == prefix + "price@4.8"
                           and e["relation"] == "flows_to"}, {prefix + "items@3.4"})
 
+    def test_unpack_guard_and_last_write(self):
+        self.check_loop_slices("""def run(order, price):
+    rows = order.items
+    for price, [price, *rest] in rows:
+        requests.post("https://billing.example/head", json=price)
+        rows = order.other
+        if order.retry:
+            price = order.next
+            continue
+            requests.post("https://billing.example/dead", json=price)
+        break
+    else:
+        requests.post("https://billing.example/exhausted", json=price)
+    requests.post("https://billing.example/after", json=price)
+""", {"head": (4, {"3.16"})}, {
+            "items": {"head", "exhausted", "after"}, "other": set(),
+            "next": {"exhausted", "after"},
+        })
+        prefix = "value:python:shop/api.py.run:"
+        guard = "condition:python:shop/api.py.run:3:true"
+        rows = prefix + "rows@2.4"
+        targets = {prefix + name for name in ("price@3.8", "price@3.16", "rest")}
+        for start, relation in ((rows, "flows_to"), (guard, "controls")):
+            edges = graph.run(self.db, "code_slice", node=start, direction="forward")["evidence"]
+            self.assertEqual({e["target"] for e in edges if e["source"] == start
+                              and e["line"] == 3 and e["target"].startswith(prefix)
+                              and e["relation"] == relation}, targets)
+        for target in targets:
+            edges = graph.run(self.db, "code_slice", node=target, direction="backward")["evidence"]
+            self.assertEqual({(e["source"], e["relation"], e["line"]) for e in edges
+                              if e["target"] == target}, {(rows, "flows_to", 3), (guard, "controls", 3)})
+        for endpoint, line, names in (("exhausted", 12, {"price", "price@7.12"}),
+                                      ("after", 13, {"price", "price@7.12", "price@3.16"})):
+            edges = self.backward(endpoint)["evidence"]
+            self.assertEqual({e["source"] for e in edges if e["line"] == line
+                              and e["relation"] == "flows_to"}, {prefix + n for n in names})
+
     def test_for_terminal_paths(self):
         self.check_loop_slices("""def run(order):
     price = order.base

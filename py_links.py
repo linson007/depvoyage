@@ -52,6 +52,26 @@ def imported_name(expr, aliases, globals_, local):
     return ".".join(aliases[expr.id] + attrs[::-1])
 
 
+def loop_targets(target):
+    """Return names in assignment order, or None for an unsupported pattern."""
+    if isinstance(target, ast.Name):
+        return [target]
+    if not isinstance(target, (ast.Tuple, ast.List)):
+        return None
+    names = []
+    for part in target.elts:
+        if isinstance(part, ast.Starred):
+            if not isinstance(part.value, ast.Name):
+                return None
+            names.append(part.value)
+        else:
+            nested = loop_targets(part)
+            if nested is None:
+                return None
+            names.extend(nested)
+    return names
+
+
 def successors(statements, following, edges, loop_test=None, loop_exit=None):
     """Wire a supported block backwards, returning its entry statement."""
     for stmt in reversed(statements):
@@ -70,8 +90,9 @@ def successors(statements, following, edges, loop_test=None, loop_exit=None):
             exhausted = successors(stmt.orelse, following, edges, loop_test, loop_exit)
             if isinstance(stmt, ast.For):
                 edges[stmt] = (check,)
-                edges[stmt.target] = (body,)
-                body = stmt.target
+                for target in reversed(loop_targets(stmt.target)):
+                    edges[target] = (body,)
+                    body = target
             edges[check] = (body, exhausted)
         elif isinstance(stmt, ast.Continue):
             edges[stmt] = (loop_test,)
@@ -153,11 +174,11 @@ def local_versions(tree, unreachable=None):
             if stmt is fn:
                 continue
             if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
-                target = stmt.targets[0]
+                targets = stmt.targets
             elif isinstance(stmt, ast.For):
-                target = stmt.target
+                targets = loop_targets(stmt.target)
             elif isinstance(stmt, ast.AnnAssign) and stmt.value is not None:
-                target = stmt.target
+                targets = [stmt.target]
             elif isinstance(stmt, (ast.NamedExpr, ast.Lambda, ast.comprehension)):
                 break
             elif isinstance(stmt, ast.stmt) and not isinstance(
@@ -167,12 +188,13 @@ def local_versions(tree, unreachable=None):
                 break
             else:
                 continue
-            if not isinstance(target, ast.Name):
+            if targets is None or not all(isinstance(t, ast.Name) for t in targets):
                 break
-            writes[target if isinstance(stmt, ast.For) else stmt] = target
-            if target.id in seen:
-                repeated.add(target.id)
-            seen.add(target.id)
+            for target in targets:
+                writes[target if isinstance(stmt, ast.For) else stmt] = target
+                if target.id in seen:
+                    repeated.add(target.id)
+                seen.add(target.id)
         else:
             sites = {
                 stmt: (t.id, f"{t.id}@{t.lineno}.{t.col_offset}")
@@ -269,16 +291,18 @@ def bindings(path, source, tree, versions, unreachable=()):
                 if isinstance(value, (ast.Name, ast.Attribute)):
                     for value_name in versions.get(value, (ast.unparse(value),)):
                         yield f"{symbol}#{slot}", "py_argument", f"value:{caller}:{value_name}", node.lineno
-            target = None
+            targets = ()
             if isinstance(parent, ast.Assign) and len(parent.targets) == 1:
-                target = parent.targets[0]
+                targets = parent.targets
             elif isinstance(parent, ast.AnnAssign) and parent.value is node:
-                target = parent.target
+                targets = [parent.target]
             elif isinstance(parent, ast.For) and parent.iter is node:
-                target = parent.target
+                targets = loop_targets(parent.target) or ()
             elif isinstance(parent, ast.Return):
                 yield symbol, "py_result", caller, node.lineno
-            if isinstance(target, ast.Name):
+            for target in targets:
+                if not isinstance(target, ast.Name):
+                    continue
                 result = versions.get(target, (target.id,))[0]
                 yield symbol, "py_result", f"value:{caller}:{result}", node.lineno
 

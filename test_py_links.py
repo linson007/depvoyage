@@ -25,7 +25,7 @@ TARGET = "python:shop/money.py.convert"
 
 class LocalVersions(unittest.TestCase):
     def test_wide_loop(self):
-        for header in ("while active:", "for item in active:"):
+        for header in ("while active:", "for item in active:", "for a, [b, *rest] in active:"):
             with self.subTest(header=header):
                 self.check_wide_loop(header)
 
@@ -78,9 +78,43 @@ class LocalVersions(unittest.TestCase):
         self.assertCountEqual(versions[x], ["x", "x@6.12", "x@8.8"])
         self.assertCountEqual(versions[items], ["items", "items@4.8"])
 
+    def test_unpack_reaching_writes(self):
+        tree = ast.parse("""def run(x, tail, rows):
+    for x, [y, (x, *tail)] in rows:
+        use(x, tail)
+        rows = other
+        if retry:
+            x = again
+            continue
+            dead(x)
+        tail = done
+        break
+    else:
+        use(x, tail)
+    return x, tail, rows
+""")
+        dead = set()
+        versions = py_links.local_versions(tree, dead)
+        loop, result = tree.body[0].body
+        self.assertEqual(dead, {loop.body[2].body[2]})
+        self.assertNotIn(loop.iter, versions)
+        first, nested = loop.target.elts
+        last, star = nested.elts[1].elts
+        self.assertEqual([versions[t] for t in (first, last, star.value)],
+                         [("x@2.8",), ("x@2.16",), ("tail@2.20",)])
+        self.assertEqual([versions[t] for t in loop.body[0].value.args],
+                         [("x@2.16",), ("tail@2.20",)])
+        exhausted, tail = loop.orelse[0].value.args
+        self.assertEqual(versions[exhausted], ("x", "x@6.12"))
+        self.assertEqual(versions[tail], ("tail", "tail@2.20"))
+        self.assertEqual([versions[t] for t in result.value.elts], [
+            ("x", "x@2.16", "x@6.12"), ("tail", "tail@2.20", "tail@9.8"),
+            ("rows", "rows@4.8"),
+        ])
+
     def test_unsupported_for_falls_back_for_whole_function(self):
-        for header in ("for a, b in xs", "for obj.a in xs", "for xs[0] in xs",
-                       "async for a in xs", "for a in (ys := xs)"):
+        for header in ("for a, [b, *obj.c] in xs", "for a, [xs[0]] in xs", "for obj.a in xs", "for xs[0] in xs",
+                       "async for a in xs", "async for a, b in xs", "for a in (ys := xs)"):
             with self.subTest(header=header):
                 tree = ast.parse(f"""async def run(xs):
     xs = source
@@ -325,6 +359,49 @@ def refund(total):
         ), [("py_calls", CALLER, 4), ("py_argument", prefix + "total", 4),
             ("py_result", prefix + "total@4.8", 4)])
         self.assertTrue(self.link(TARGET, prefix + "total@4.8")["path_found"])
+
+    def test_unpack_import_refresh(self):
+        source = """from .money import convert
+
+def refund(total):
+    for total, [total, *rest] in convert(total):
+        break
+        convert(rest)
+    return total, rest
+"""
+        self.api.write_text(source)
+        other = self.root / "other"
+        other.mkdir()
+        (other / "api.py").write_text(source)
+        (other / "money.py").write_text(HELPER)
+        self.assertEqual(self.refresh(), 3)
+
+        def check(folder, code, names):
+            caller = CALLER.replace("shop", folder)
+            target = TARGET.replace("shop", folder)
+            prefix = "value:" + caller + ":"
+            path = folder + "/api.py"
+            results = {prefix + name for name in names}
+            self.assertCountEqual(self.db.execute(
+                "SELECT role, node, line FROM bindings WHERE path=? AND role LIKE 'py_%'", (path,)
+            ), [("py_calls", caller, 4), ("py_argument", prefix + "total", 4)]
+               + [("py_result", node, 4) for node in results])
+            edges = graph.run(self.db, "code_slice", node=target, direction="forward")["evidence"]
+            links = [e for e in edges if e["relation"] == "py_result"]
+            self.assertEqual({e["target"] for e in links}, results)
+            self.assertEqual({(e["path"], e["line"], e["digest"]) for e in links},
+                             {(path, 4, hashlib.sha256(code.encode()).hexdigest())})
+            return edges
+
+        original = {"total@4.8", "total@4.16", "rest"}
+        check("shop", source, original)
+        sibling = check("other", source, original)
+        edited = source.replace("total, [total, *rest]", "[key, *parts]").replace("rest", "parts")
+        self.api.write_text(edited)
+        self.assertEqual(self.refresh(), 1)
+        check("shop", edited, {"key", "parts"})
+        self.assertEqual(check("other", source, original), sibling)
+        self.assert_clean_rebuild()
 
     def test_for_exit_refresh_removes_dead_import(self):
         self.check_exit_refresh("for item in order.items:")

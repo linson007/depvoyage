@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from contracts import openapi
-from py_links import bindings, local_versions
+from py_links import bindings, local_versions, loop_targets
 from regions import python_regions
 
 VERBS = {"post", "put", "delete", "get", "patch"}
@@ -185,11 +185,12 @@ class PythonGraph(Extract):
     visit_While = visit_If
 
     def visit_For(self, node):
-        if not isinstance(node.target, ast.Name):
+        targets = loop_targets(node.target)
+        if targets is None:
             return self.generic_visit(node)
-        self.visit_branches(node, node.iter)
+        self.visit_branches(node, node.iter, targets)
 
-    def visit_branches(self, node, expr):
+    def visit_branches(self, node, expr, targets=()):
         self.visit(expr)
         for outcome, body in (("true", node.body), ("false", node.orelse)):
             if not body:
@@ -197,9 +198,10 @@ class PythonGraph(Extract):
             guard = f"condition:{self.scope}:{node.lineno}:{outcome}"
             self.flow(expr, guard, node.lineno)
             self.guards.append(guard)
-            if outcome == "true" and isinstance(node, ast.For):
-                name = self.versions.get(node.target, (node.target.id,))[0]
-                self.flow(expr, self.variable(name), node.lineno)
+            if outcome == "true":
+                for target in targets:
+                    name = self.versions.get(target, (target.id,))[0]
+                    self.flow(expr, self.variable(name), node.lineno)
             for stmt in body:
                 self.visit(stmt)
             self.guards.pop()
