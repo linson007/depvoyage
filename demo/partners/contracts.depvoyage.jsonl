@@ -1,0 +1,7 @@
+{"source":"alias:void purchase","relation":"alias","target":"capability:order cancellation"}
+{"source":"capability:order cancellation","relation":"implements","target":"route:POST /v1/orders/cancel"}
+{"source":"url:https://wms.example/release","relation":"constraint","target":"rule:whole reservations only"}
+{"source":"url:https://carrier.example/cancel","relation":"observed_call","target":"go:tracking/check.go.Check","observed_at":"2026-01-04T12:00:00Z","environment":"staging"}
+{"source":"field:Order.quantity","relation":"maps_to","target":"field:Reservation.units"}
+{"source":"field:Reservation.units","relation":"requires","target":"type:integer"}
+{"source":"field:Reservation.units","relation":"maps_to","target":"value:python:warehouse/release.py.release:event.quantity"}

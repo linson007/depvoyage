@@ -1,9 +1,9 @@
-from pathlib import Path
 import shutil
 import sqlite3
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import engine
@@ -26,9 +26,20 @@ class GitIndex(unittest.TestCase):
         self.commit()
 
     def git(self, *args):
-        return subprocess.check_output(["git", "-C", str(self.repo), "-c", "user.name=Test",
-                                        "-c", "user.email=test@example.org", "-c", "commit.gpgsign=false",
-                                        *args])
+        return subprocess.check_output(
+            [
+                "git",
+                "-C",
+                str(self.repo),
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.org",
+                "-c",
+                "commit.gpgsign=false",
+                *args,
+            ]
+        )
 
     def commit(self):
         self.git("add", "-A")
@@ -83,8 +94,9 @@ class GitIndex(unittest.TestCase):
         self.assertEqual(self.refresh()["removed"], 2)
         self.assert_clean_build()
         engine.index(self.db, self.repo, git_mode=True)
-        self.assertEqual(self.db.execute("SELECT src FROM edges WHERE rel='publishes'").fetchone()[0],
-                         "python:publish.py")
+        self.assertEqual(
+            self.db.execute("SELECT src FROM edges WHERE rel='publishes'").fetchone()[0], "python:publish.py"
+        )
         self.file.unlink()
         engine.index(self.db, self.repo)
         self.assertFalse(engine.query(self.db, "cancel")["matches"])
@@ -95,9 +107,8 @@ class GitIndex(unittest.TestCase):
         self.refresh()
         self.file.write_text("pass")
         self.commit()
-        with patch.object(engine, "store_file", side_effect=OSError):
-            with self.assertRaises(OSError):
-                self.refresh()
+        with patch.object(engine, "store_file", side_effect=OSError), self.assertRaises(OSError):
+            self.refresh()
         self.assertTrue(engine.query(self.db, "cancel")["matches"])
         self.assertEqual(self.refresh()["reindexed"], 1)
         self.db.execute("UPDATE revisions SET head=?", ("a" * 40,))

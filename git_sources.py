@@ -1,6 +1,9 @@
-"""Read committed Python and Markdown blobs without walking worktrees."""
-from pathlib import Path
+"""Read committed source blobs without walking worktrees."""
+
 import subprocess
+from pathlib import Path
+
+from extractors import supported
 
 
 def git(repo, *args):
@@ -10,8 +13,11 @@ def git(repo, *args):
 def repositories(root, skip):
     if (root / ".git").exists():
         return {"": root}
-    repos = {p.name + "/": p for p in sorted(root.iterdir())
-             if p.name not in skip and not p.is_symlink() and (p / ".git").exists()}
+    repos = {
+        p.name + "/": p
+        for p in sorted(root.iterdir())
+        if p.name not in skip and not p.is_symlink() and (p / ".git").exists()
+    }
     if not repos:
         raise ValueError("Expected a Git checkout or a directory of Git checkouts")
     return repos
@@ -19,8 +25,9 @@ def repositories(root, skip):
 
 def changes(repo, previous, head, skip):
     if previous:
-        raw = git(repo, "diff", "--raw", "--no-abbrev", "--no-renames",
-                  "--no-ext-diff", "-z", previous, head, "--")
+        raw = git(
+            repo, "diff", "--raw", "--no-abbrev", "--no-renames", "--no-ext-diff", "-z", previous, head, "--"
+        )
         items = iter(raw.split(b"\0")[:-1])
         for header, name in zip(items, items):
             _, mode, _, oid, _ = header.split()
@@ -33,7 +40,8 @@ def changes(repo, previous, head, skip):
 
 
 def entry(name, mode, oid, skip):
-    if name.endswith((b".py", b".md")):
+    path = name.decode(errors="replace")
+    if supported(path):
         path = name.decode()
         if not skip.intersection(Path(path).parts[:-1]):
             yield path, oid if mode.startswith(b"100") else None
@@ -41,8 +49,9 @@ def entry(name, mode, oid, skip):
 
 def blobs(repo, entries):
     """One persistent Git process, at most one outstanding request."""
-    with subprocess.Popen(["git", "-C", str(repo), "cat-file", "--batch"],
-                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+    with subprocess.Popen(
+        ["git", "-C", str(repo), "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE
+    ) as proc:
         for path, oid in entries:
             if oid is None:
                 yield path, None

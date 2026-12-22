@@ -1,0 +1,284 @@
+"""Offline extractors emit (source, relation, target, line) facts."""
+
+import ast
+import json
+import re
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import urlsplit
+
+VERBS = {"post", "put", "delete", "get", "patch"}
+
+
+def endpoint(value):
+    try:
+        url = urlsplit(value)
+        if url.scheme in ("http", "https") and url.hostname and url.username is None and url.password is None:
+            return "url:" + url._replace(query="", fragment="").geturl()
+    except ValueError:
+        pass
+
+
+def literal(call, key):
+    arg = next((k.value for k in call.keywords if k.arg == key), None)
+    if arg is None and call.args:
+        arg = call.args[0]
+    if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+        return arg.value
+
+
+class Extract(ast.NodeVisitor):
+    def __init__(self, path):
+        self.scope = "python:" + path
+        self.edges = []
+
+    def visit_FunctionDef(self, node):
+        previous = self.scope
+        self.scope += "." + node.name
+        self.generic_visit(node)
+        self.scope = previous
+
+    visit_AsyncFunctionDef = visit_ClassDef = visit_FunctionDef
+
+    def integration(self, node):
+        if not isinstance(node.func, ast.Attribute):
+            return
+        method = node.func.attr
+        owner = ast.unparse(node.func.value)
+        target = relation = None
+        if method in {"publish", "subscriber", "subscribe"}:
+            value = literal(node, "topic")
+            # publish(message, topic=...) or publish(topic, message)
+            if (
+                method == "publish"
+                and len(node.args) < 2
+                and not any(k.arg == "topic" for k in node.keywords)
+            ):
+                value = None
+            target = destination(self.path, "topic", value)
+            relation = "publishes" if method == "publish" else "consumes"
+        elif method in VERBS and owner in {"requests", "httpx", "client"}:
+            target = destination(self.path, "url", literal(node, "url"))
+            relation = "calls_" + method
+        elif method in VERBS and owner in {"app", "router"}:
+            route = literal(node, "path")
+            target = "route:" + method.upper() + " " + route if route else None
+            relation = "handles"
+        if relation in ("publishes", "consumes") or (relation and relation.startswith("calls_")):
+            arg = next(
+                (k.value for k in node.keywords if k.arg in ("topic", "url")),
+                node.args[0] if node.args else None,
+            )
+            if isinstance(arg, ast.Call) and ast.unparse(arg.func) == "os.getenv":
+                key = literal(arg, "key")
+                if key:
+                    target = config(self.path, key)
+        if relation:
+            return relation, target or f"unresolved:{self.scope}:{node.lineno}"
+
+
+def config(path, name):
+    parent = str(Path(path).parent)
+    if "/src/main/java/" in "/" + path:
+        parent = ("/" + path).split("/src/main/java/")[0].lstrip("/") or "."
+    elif parent.endswith("src/main/resources"):
+        parent = parent[: -len("src/main/resources")].rstrip("/") or "."
+    return f"config:{parent}/{name}"
+
+
+def destination(path, kind, value):
+    if not value:
+        return None
+    placeholder = re.fullmatch(r"\$\{([\w.-]+)\}", value)
+    if placeholder:
+        return config(path, placeholder[1])
+    if kind == "topic":
+        return "topic:" + value if re.fullmatch(r"[\w.-]+", value) else None
+    return endpoint(value)
+
+
+class PythonGraph(Extract):
+    """Syntactic dependencies. Local names merge all definitions within a scope."""
+
+    def __init__(self, path, tree):
+        super().__init__(path)
+        self.path = path
+        self.module = self.scope
+        self.functions = {n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+        self.assigned = set()
+        self.guards = []
+        self.in_function = False
+
+    def visit_FunctionDef(self, node):
+        previous = self.in_function, self.guards, self.assigned
+        self.assigned = {
+            n.id for n in ast.walk(node) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
+        }
+        self.in_function, self.guards = True, []
+        super().visit_FunctionDef(node)
+        self.in_function, self.guards, self.assigned = previous
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+
+    def variable(self, name):
+        return f"value:{self.scope}:{name}"
+
+    def flow(self, expr, target, line):
+        if not self.in_function:
+            return
+        for guard in self.guards:
+            self.edges.append((guard, "controls", target, line))
+        if expr is None:
+            return
+        names = set()
+        for node in ast.walk(expr):
+            if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+                names.add(ast.unparse(node))
+            elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+                names.add(node.id)
+            elif (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id in self.functions
+            ):
+                self.edges.append((self.module + "." + node.func.id, "returns_to", target, line))
+        for name in sorted(names - self.functions):
+            self.edges.append((self.variable(name), "flows_to", target, line))
+
+    def visit_Assign(self, node):
+        for target in node.targets:
+            if isinstance(target, (ast.Name, ast.Attribute)):
+                self.flow(node.value, self.variable(ast.unparse(target)), node.lineno)
+        self.generic_visit(node)
+
+    def visit_AnnAssign(self, node):
+        if node.value:
+            self.flow(node.value, self.variable(ast.unparse(node.target)), node.lineno)
+        self.generic_visit(node)
+
+    def visit_Return(self, node):
+        self.flow(node.value, self.scope, node.lineno)
+        self.generic_visit(node)
+
+    def visit_If(self, node):
+        guard = f"condition:{self.scope}:{node.lineno}"
+        self.flow(node.test, guard, node.lineno)
+        self.visit(node.test)
+        self.guards.append(guard)
+        for stmt in node.body + node.orelse:
+            self.visit(stmt)
+        self.guards.pop()
+
+    def visit_Call(self, node):
+        self.generic_visit(node)
+        if isinstance(node.func, ast.Name) and node.func.id in self.functions:
+            result = "calls", self.module + "." + node.func.id
+        else:
+            result = self.integration(node)
+        if not result:
+            return
+        rel, target = result
+        self.edges.append((self.scope, rel, target, node.lineno))
+        if rel in ("consumes", "handles"):
+            return
+        for arg in [*node.args, *(k.value for k in node.keywords)]:
+            if (
+                rel == "calls"
+                or isinstance(arg, ast.Attribute)
+                or (isinstance(arg, ast.Name) and arg.id in self.assigned)
+            ):
+                self.flow(arg, target, node.lineno)
+        for guard in self.guards:
+            self.edges.append((guard, "controls", target, node.lineno))
+
+
+def python(path, source):
+    tree = ast.parse(source)
+    visitor = PythonGraph(path, tree)
+    visitor.visit(tree)
+    return list(dict.fromkeys(visitor.edges))
+
+
+def markdown(path, source):
+    return [
+        ("doc:" + path, "mentions", url, n)
+        for n, line in enumerate(source.split("\n"), 1)
+        for match in re.findall(r"https?://[^\s)<>]+", line)
+        if (url := endpoint(match.rstrip(".,;")))
+    ]
+
+
+def properties(path, source):
+    for n, line in enumerate(source.split("\n"), 1):
+        match = re.fullmatch(r"\s*([\w.-]+[._](topic|url))\s*=\s*(\S+)\s*", line, re.IGNORECASE)
+        if match:
+            target = destination(path, match[2].lower(), match[3])
+            if target:
+                yield config(path, match[1]), "resolves_to", target, n
+
+
+def manifest(path, source):
+    """Explicit, one-record-per-line facts. Never accept arbitrary SQL or code."""
+    for n, line in enumerate(source.split("\n"), 1):
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        if not isinstance(row, dict):
+            raise json.JSONDecodeError("Expected an object", line, 0)
+        src, rel, dst = (row.get(k) for k in ("source", "relation", "target"))
+        if rel not in ("implements", "alias", "observed_call", "requires", "constraint", "maps_to"):
+            raise ValueError("Unknown manifest relation")
+        if rel == "observed_call":
+            if len(line) > 400:
+                raise ValueError("Observation exceeds excerpt limit")
+            stamp = row.get("observed_at")
+            if (
+                not isinstance(stamp, str)
+                or not isinstance(row.get("environment"), str)
+                or not row["environment"]
+            ):
+                raise ValueError("Observation needs timestamp and environment")
+            if not datetime.fromisoformat(stamp.replace("Z", "+00:00")).tzinfo:
+                raise ValueError("Observation needs a timezone")
+        for node in (src, dst):
+            if not isinstance(node, str) or not re.fullmatch(r"[a-z]+:.{1,480}", node):
+                raise ValueError("Expected a typed identifier")
+            if node.startswith("url:") and endpoint(node[4:]) != node:
+                raise ValueError("Use canonical URLs")
+        yield src, rel, dst, n
+
+
+def compiled(path, source):
+    from languages import parse
+
+    return parse(path, source)
+
+
+REGISTRY = {
+    ".py": python,
+    ".md": markdown,
+    ".java": compiled,
+    ".ts": compiled,
+    ".go": compiled,
+    ".depvoyage.jsonl": manifest,
+    "application.properties": properties,
+}
+
+
+def handler(path):
+    return next(
+        (
+            fn
+            for suffix, fn in REGISTRY.items()
+            if (path.endswith(suffix) if suffix.startswith(".") else Path(path).name == suffix)
+        ),
+        None,
+    )
+
+
+def supported(path):
+    return handler(path) is not None
+
+
+def extract(path, source):
+    return list(handler(path)(path, source))

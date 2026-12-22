@@ -1,11 +1,11 @@
 import json
-from pathlib import Path
 import shutil
 import sqlite3
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import engine
 
@@ -24,7 +24,9 @@ class Discovery(unittest.TestCase):
     def test_traversal(self):
         result = engine.query(self.db, "partial order cancellation")
         self.assertEqual(len(result["evidence"]), 7)
-        self.assertEqual(result["urls_without_docs_in_results"], ["url:https://carrier.example/shipments/cancel"])
+        self.assertEqual(
+            result["urls_without_docs_in_results"], ["url:https://carrier.example/shipments/cancel"]
+        )
         self.assertIn("whole reservations", str(result))
         self.assertFalse(engine.query(self.db, "unrelated")["matches"])
         self.assertTrue(engine.query(self.db, "inventory", 1)["truncated"])
@@ -35,7 +37,7 @@ class Discovery(unittest.TestCase):
         file = self.root / "fulfilment/warehouse.py"
         file.write_text("requests.post(config.url)")
         result = engine.index(self.db, self.root)
-        self.assertEqual(result, dict(reindexed=1, removed=1, errors=[]))
+        self.assertEqual(result, {"reindexed": 1, "removed": 1, "errors": []})
         self.assertNotIn("consumes", str(engine.query(self.db, "cancel")))
         self.assertIn("unresolved:", str(engine.query(self.db, "warehouse")))
         file.write_text("def (")
@@ -45,14 +47,35 @@ class Discovery(unittest.TestCase):
     def test_stdio_without_checkouts(self):
         shutil.rmtree(self.root)
         messages = [
-            dict(id=1, method="initialize", params={"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}),
-            dict(method="notifications/initialized"),
-            dict(id=2, method="tools/list"),
-            dict(id=3, method="tools/call", params=dict(name="analyze_impact", arguments=dict(intent="inventory", depth=99))),
-            dict(id=4, method="tools/call", params=dict(name="analyze_impact", arguments=dict(intent="inventory")))]
+            {
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-06-18",
+                    "capabilities": {},
+                    "clientInfo": {"name": "test", "version": "1"},
+                },
+            },
+            {"method": "notifications/initialized"},
+            {"id": 2, "method": "tools/list"},
+            {
+                "id": 3,
+                "method": "tools/call",
+                "params": {"name": "analyze_impact", "arguments": {"intent": "inventory", "depth": 99}},
+            },
+            {
+                "id": 4,
+                "method": "tools/call",
+                "params": {"name": "analyze_impact", "arguments": {"intent": "inventory"}},
+            },
+        ]
         data = "".join(json.dumps(dict(m, jsonrpc="2.0")) + "\n" for m in messages)
-        output = subprocess.check_output([sys.executable, engine.__file__, "--db", str(self.path), "serve"],
-                                         text=True, input=data, timeout=5)
+        output = subprocess.check_output(
+            [sys.executable, engine.__file__, "--db", str(self.path), "serve"],
+            text=True,
+            input=data,
+            timeout=5,
+        )
         init, listing, error, response = map(json.loads, output.splitlines())
         self.assertIn("tools", init["result"]["capabilities"])
         self.assertEqual(listing["result"]["tools"][0]["name"], "analyze_impact")
