@@ -214,27 +214,30 @@ def statement_expr(stmt):
     return stmt
 
 
-def builtin_len_scopes(tree, module):
-    """Identify implicit global references with no possible lexical override."""
+def builtin_read_scopes(tree, module):
+    """Collect unshadowed implicit globals in one walk of the scope tree."""
     if module is None or any(isinstance(n, ast.alias) and n.name == "*" for n in ast.walk(tree)):
-        return set()
-    if "len" in module.get_identifiers():
-        symbol = module.lookup("len")
+        return {}
+    candidates = {"bool", "len"}
+    for name in candidates.intersection(module.get_identifiers()):
+        symbol = module.lookup(name)
         if symbol.is_local() or symbol.is_declared_global():
-            return set()
-    scopes = set()
+            candidates.remove(name)
+    scopes = {}
     pending = [module]
     while pending:
         table = pending.pop()
         pending.extend(table.get_children())
-        if table.get_type() == "function" and "len" in table.get_identifiers():
-            symbol = table.lookup("len")
+        if table.get_type() != "function":
+            continue
+        for name in candidates.intersection(table.get_identifiers()):
+            symbol = table.lookup(name)
             if symbol.is_global() and not symbol.is_declared_global():
-                scopes.add((table.get_name(), table.get_lineno()))
+                scopes.setdefault((table.get_name(), table.get_lineno()), set()).add(name)
     return scopes
 
 
-def reaching_literal(loop, start, offset, blocks, parents, writes, builtin_len):
+def reaching_literal(loop, start, offset, blocks, parents, writes, read_builtins):
     """Require the same fresh literal on every path, even for single-write locals."""
     name = loop.iter.id
 
@@ -247,7 +250,7 @@ def reaching_literal(loop, start, offset, blocks, parents, writes, builtin_len):
         while pending:
             node = pending.pop()
             if isinstance(node, NESTED_SCOPES):
-                # The enclosing function's len lookup cannot certify nested calls.
+                # The enclosing function's builtin lookup cannot certify nested calls.
                 if any(isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Load)
                        for n in ast.walk(node)):
                     return True
@@ -259,8 +262,8 @@ def reaching_literal(loop, start, offset, blocks, parents, writes, builtin_len):
                 tests.add(node.operand)
             elif isinstance(node, ast.BoolOp) and node in tests:
                 tests.update(node.values)
-            elif (builtin_len and isinstance(node, ast.Call)
-                  and isinstance(node.func, ast.Name) and node.func.id == "len"
+            elif (isinstance(node, ast.Call)
+                  and isinstance(node.func, ast.Name) and node.func.id in read_builtins
                   and len(node.args) == 1 and not node.keywords
                   and isinstance(node.args[0], ast.Name)):
                 tests.add(node.args[0])
@@ -311,12 +314,12 @@ def reaching_literal(loop, start, offset, blocks, parents, writes, builtin_len):
 
 def local_versions(tree, unreachable=None, literals=None, module=None):
     """Map simple writes and reads to reaching names and flag dead statements."""
-    len_scopes = builtin_len_scopes(tree, module) if literals is not None else set()
+    read_scopes = builtin_read_scopes(tree, module) if literals is not None else {}
     versions = {}
     for fn in ast.walk(tree):
         if not isinstance(fn, FUNCTION):
             continue
-        builtin_len = (fn.name, fn.lineno) in len_scopes
+        read_builtins = read_scopes.get((fn.name, fn.lineno), ())
         seen = {arg.arg for arg in ast.walk(fn.args) if isinstance(arg, ast.arg)}
         repeated = set()
         writes = {}
@@ -365,7 +368,7 @@ def local_versions(tree, unreachable=None, literals=None, module=None):
                             and isinstance(stmt.target, (ast.Tuple, ast.List))
                             and isinstance(expr, ast.Name)):
                         literals[stmt] = reaching_literal(
-                            stmt, start, offset, blocks, parents, writes, builtin_len
+                            stmt, start, offset, blocks, parents, writes, read_builtins
                         )
                     for node in ast.walk(expr):
                         if not isinstance(node, ast.Name) or not isinstance(node.ctx, ast.Load):

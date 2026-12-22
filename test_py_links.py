@@ -5,6 +5,7 @@ import tempfile
 import tracemalloc
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import engine
 import graph
@@ -24,12 +25,15 @@ TARGET = "python:shop/money.py.convert"
 
 
 class LocalVersions(unittest.TestCase):
-    def test_reaching_literal_nested_len(self):
+    def test_reaching_literal_nested_builtins(self):
         # Exercise the read check independently of local_versions' syntax filter.
         for read, safe in (
             ("(lambda len: len(other))(mutate)", True),
             ("(lambda len: len(rows))(mutate)", False),
             ("[len(rows) for len in callbacks]", False),
+            ("(lambda bool: bool(other))(mutate)", True),
+            ("(lambda bool: bool(rows))(mutate)", False),
+            ("[bool(rows) for bool in callbacks]", False),
         ):
             with self.subTest(read=read):
                 assignment, check, nested, loop = ast.parse(f"""rows = [(a, b)]
@@ -39,7 +43,7 @@ for x, y in rows: pass
 """).body
                 block = [assignment, check, nested, loop]
                 literal = py_links.reaching_literal(
-                    loop, 0, 3, {0: block}, {}, {assignment: assignment.targets[0]}, True
+                    loop, 0, 3, {0: block}, {}, {assignment: assignment.targets[0]}, {"len", "bool"}
                 )
                 self.assertIs(literal, assignment.value if safe else None)
 
@@ -442,10 +446,10 @@ def refund(total, fee):
         (fee, [convert(total), fee]),
     ]
     total = fee
-    if fee and rows is not None and len(rows):
+    if fee and rows is not None and len(rows) and bool(rows):
         pass
     for total, [total, *rest] in rows:
-        if rows and len(rows): return total
+        if rows and bool(rows) and len(rows): return total
 """
         other = self.root / "other"
         other.mkdir()
@@ -470,7 +474,13 @@ def refund(total, fee):
             digest = hashlib.sha256(code.encode()).hexdigest()
             call = self.link(caller, target)["evidence"][0]
             self.assertEqual((call["path"], call["line"], call["digest"]), (path, 5, digest))
-            evidence = [call]
+            argument = prefix + "total"
+            edges = graph.run(self.db, "code_slice", node=argument, direction="forward")["evidence"]
+            arguments = [e for e in edges if e["relation"] == "py_argument"]
+            self.assertEqual([(e["source"], e["target"], e["line"], e["path"], e["digest"])
+                              for e in arguments],
+                             [(argument, "value:" + target + ":value", 5, path, digest)])
+            evidence = [call, arguments]
             for node in (target, prefix + "total@10.8", prefix + "total@10.16", prefix + "rest"):
                 direction = "forward" if node == target else "backward"
                 edges = graph.run(self.db, "code_slice", node=node, direction=direction)["evidence"]
@@ -487,10 +497,14 @@ def refund(total, fee):
         ambiguous = swapped.replace("pass", "rows = [(fee, [total])]")
         escaped = source.replace("rows is not None", "rows is not None and expose(rows)")
         shadowed = source + "\nlen = custom\n"
-        for code, column in ((shadowed, None), (source, 16), (escaped, None),
+        bool_shadowed = source + "\nbool = custom\n"
+        for code, column in ((shadowed, None), (source, 16), (bool_shadowed, None),
+                             (source, 16), (escaped, None),
                              (source, 16), (swapped, 8), (ambiguous, None)):
             self.api.write_text(code)
-            self.assertEqual(self.refresh(), 1)
+            with patch.object(engine, "store_file", wraps=engine.store_file) as store:
+                self.assertEqual(self.refresh(), 1)
+                self.assertEqual([call.args[1] for call in store.call_args_list], ["shop/api.py"])
             check("shop", code, column)
             self.assertEqual(check("other", source, 16), sibling)
             self.assert_clean_rebuild()

@@ -375,6 +375,19 @@ def run(a, b, flag):
             ("alias = rows is not None and rows", False),
             ("if a: expose(rows); present = not rows", False),
             ("if None is not rows == b: pass", False),
+            ("if bool(rows): pass", True),
+            ("present = bool(rows)", True),
+            ("if bool(rows) and len(rows): pass", True),
+            ("if bool(rows) and expose(rows): pass", False),
+            ("if rows.pop() or bool(rows): pass", False),
+            ("alias = bool(rows) and rows", False),
+            ("if builtins.bool(rows): pass", False),
+            ("truth = bool; truth(rows)", False),
+            ("if bool(*rows): pass", False),
+            ("if bool(x=rows): pass", False),
+            ("if bool(rows, a): pass", False),
+            ("if bool(rows, extra=a): pass", False),
+            ("if bool(rows[0]): pass", False),
             ("if len(rows): pass", True),
             ("assert len(rows) > 0", True),
             ("if len(rows) and expose(rows): pass", False),
@@ -398,27 +411,34 @@ def run(a, b, flag):
 """)
                     self.check_named_read(positional, 4)
 
-    def test_named_literal_len_scope(self):
+    def test_named_literal_builtin_scope(self):
+        for builtin, other in (("len", "bool"), ("bool", "len")):
+            with self.subTest(builtin=builtin):
+                self.check_builtin_scope(builtin, other)
+
+    def check_builtin_scope(self, builtin, other):
         for setup, positional in (
-            ("def unrelated(len): pass", True),
+            (f"def unrelated({builtin}): pass", True),
             ("def invalid(): nonlocal missing", False),
             ("import helpers\ndef invalid(): nonlocal missing", False),
             ("import helpers", True),
-            ("def len(value): return value", False),
-            ("len = custom", False),
-            ("from helpers import size as len", False),
-            ("import helpers as len", False),
+            (f"{other} = custom", True),
+            (f"def outer({other}):", True),
+            (f"def {builtin}(value): return value", False),
+            (f"{builtin} = custom", False),
+            (f"from helpers import size as {builtin}", False),
+            (f"import helpers as {builtin}", False),
             ("from helpers import *", False),
-            ("def outer(len):", False),
+            (f"def outer({builtin}):", False),
             ("def outer(other):", True),
         ):
             with self.subTest(setup=setup):
                 nested = setup.endswith(":")
-                body = """def run(a, b):
+                body = f"""def run(a, b):
     rows = [(a, b)]
-    if len(rows): pass
+    if {builtin}(rows): pass
     for x, y in rows:
-        assert len(rows)
+        assert {builtin}(rows)
 """
                 if nested:
                     body = textwrap.indent(body, "    ")
@@ -426,30 +446,38 @@ def run(a, b, flag):
                 self.check_named_read(positional, 5 + setup.count("\n"),
                                       "outer.run" if nested else "run")
 
+        self.file.write_text(f"""def run(a, b, {other}):
+    rows = [(a, b)]
+    if {builtin}(rows): pass
+    for x, y in rows:
+        assert {builtin}(rows)
+""")
+        self.check_named_read(True, 4)
+
         for params, before, after in (
-            ("a, b, len", "pass", "pass"),
-            ("a, b", "len = custom", "pass"),
-            ("a, b", "pass", "len = custom"),
-            ("a, b", "for len in items: pass", "pass"),
-            ("a, b", "from helpers import len", "pass"),
+            (f"a, b, {builtin}", "pass", "pass"),
+            ("a, b", f"{builtin} = custom", "pass"),
+            ("a, b", "pass", f"{builtin} = custom"),
+            ("a, b", f"for {builtin} in items: pass", "pass"),
+            ("a, b", f"from helpers import {builtin}", "pass"),
         ):
             with self.subTest(params=params, before=before, after=after):
                 self.file.write_text(f"""def run({params}):
     rows = [(a, b)]
     {before}
-    if len(rows): pass
+    if {builtin}(rows): pass
     for x, y in rows:
-        assert len(rows)
+        assert {builtin}(rows)
     {after}
 """)
                 self.check_named_read(False, 5)
 
-        self.file.write_text("""def run(a, b):
+        self.file.write_text(f"""def run(a, b):
     rows = [(a, b)]
-    for x, len in rows:
-        if len(rows): pass
+    for x, {builtin} in rows:
+        if {builtin}(rows): pass
 """)
-        self.check_named_read(False, 3, targets=("x", "len"))
+        self.check_named_read(False, 3, targets=("x", builtin))
 
     def check_named_read(self, positional, line, scope="run", targets=("x", "y")):
         prefix = f"value:python:shop/api.py.{scope}:"
@@ -507,9 +535,11 @@ def run(a, b, flag):
     if rows: pass
     if not rows: pass
     if len(rows): pass
+    if bool(rows): pass
     for {targets} in rows:
         if rows is not None: pass
         assert len(rows) == 2
+        assert bool(rows)
 """
         self.assertCountEqual([(src, dst) for src, rel, dst, _ in extractors.python("api.py", source)
                                if rel == "flows_to" and dst.startswith(prefix + "t")],
