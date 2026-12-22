@@ -56,6 +56,45 @@ class Pricing {
             )
             with patch.object(java_analysis, "compile_files", side_effect=AssertionError):
                 engine.index(db, root, java=True)
-            helper.unlink()
+            def gaps():
+                return graph.run(db, "index_status")["java_unresolved_calls"]
+
+            self.assertEqual(gaps()["count"], 0)
+            helper.write_text("package example; class Pricing { static native int convert(int n); }")
             engine.index(db, root, java=True)
             self.assertEqual(links(), [])
+            self.assertEqual(gaps()["samples"][0]["reason"], "no_body")
+            helper.unlink()
+            engine.index(db, root, java=True)
+            self.assertEqual(gaps()["samples"][0]["reason"], "no_declaration")
+            self.assertEqual(links(), [])
+
+    def test_gap_sites_and_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            caller = root / "Client.java"
+            caller.write_bytes(b"""class Client {
+    Client() { super(); }
+    int run() {\r\tMissing.send(); Missing.send();\r
+        return Missing.wrap(Missing.read());
+    }
+}""")
+            db = sqlite3.connect(":memory:")
+            self.addCleanup(db.close)
+            self.assertFalse(engine.index(db, root, java=True)["errors"])
+            status = graph.run(db, "index_status")
+            report = status["java_unresolved_calls"]
+            self.assertEqual(report["count"], 4)
+            self.assertEqual(status["unresolved_targets"], 0)
+            self.assertEqual(status["parse_errors"], 0)
+            self.assertEqual(
+                [(s["name"], s["line"], s["column"]) for s in report["samples"]],
+                [("send", 4, 2), ("send", 4, 18), ("wrap", 5, 16), ("read", 5, 29)],
+            )
+            ref = {key: report["samples"][0][key] for key in ("path", "line", "digest")}
+            self.assertIn("Missing.send()", graph.run(db, "get_evidence", **ref)["untrusted_excerpt"])
+            caller.write_text("class Client { void run() {} }")
+            engine.index(db, root, java=True)
+            self.assertEqual(graph.run(db, "index_status")["java_unresolved_calls"]["count"], 0)
+            with self.assertRaises(ValueError):
+                graph.run(db, "get_evidence", **ref)

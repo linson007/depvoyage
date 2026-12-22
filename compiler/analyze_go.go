@@ -12,14 +12,24 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"unicode/utf16"
 )
 
+type gaps struct {
+	Count   int              `json:"count"`
+	Samples []map[string]any `json:"samples"`
+}
+
 type workspace struct {
-	fset     *token.FileSet
-	files    map[string][]*ast.File
-	packages map[string]*types.Package
-	info     *types.Info
-	output   [][]any
+	bodies     map[token.Pos]bool
+	sources    map[string]string
+	bareCR     map[string][]int
+	unresolved map[string]*gaps
+	fset       *token.FileSet
+	files      map[string][]*ast.File
+	packages   map[string]*types.Package
+	info       *types.Info
+	output     [][]any
 }
 
 func (w *workspace) Import(name string) (*types.Package, error) {
@@ -45,7 +55,7 @@ func (w *workspace) Import(name string) (*types.Package, error) {
 
 func (w *workspace) fn(obj types.Object) string {
 	fn, ok := obj.(*types.Func)
-	if !ok || !fn.Pos().IsValid() {
+	if !ok || !w.bodies[fn.Pos()] {
 		return ""
 	}
 	pos := w.fset.PositionFor(fn.Pos(), false)
@@ -66,22 +76,37 @@ func (w *workspace) fn(obj types.Object) string {
 	return "go:" + pos.Filename + "." + name
 }
 
-func (w *workspace) call(node *ast.CallExpr) *types.Func {
-	fun := node.Fun
-	explicit := false
+func unparen(expr ast.Expr) ast.Expr {
+	for {
+		paren, ok := expr.(*ast.ParenExpr)
+		if !ok {
+			return expr
+		}
+		expr = paren.X
+	}
+}
+
+func callIdent(node *ast.CallExpr) (*ast.Ident, bool) {
+	fun := unparen(node.Fun)
+	indexed := false
 	switch expr := fun.(type) {
 	case *ast.IndexExpr:
-		fun, explicit = expr.X, true
+		fun, indexed = unparen(expr.X), true
 	case *ast.IndexListExpr:
-		fun, explicit = expr.X, true
+		fun, indexed = unparen(expr.X), true
 	}
-	var id *ast.Ident
 	switch expr := fun.(type) {
 	case *ast.SelectorExpr:
-		id = expr.Sel
+		return expr.Sel, indexed
 	case *ast.Ident:
-		id = expr
-	default:
+		return expr, indexed
+	}
+	return nil, indexed
+}
+
+func (w *workspace) call(node *ast.CallExpr) *types.Func {
+	id, explicit := callIdent(node)
+	if id == nil {
 		return nil
 	}
 	// A single bracket can also index a collection of function values.
@@ -94,11 +119,23 @@ func (w *workspace) call(node *ast.CallExpr) *types.Func {
 	return fn
 }
 
+// Go counts LF only. Excerpts also split at bare CR, including inside comments.
+func (w *workspace) evidencePosition(site token.Pos) token.Position {
+	pos := w.fset.PositionFor(site, false)
+	breaks := w.bareCR[pos.Filename]
+	n := sort.SearchInts(breaks, pos.Offset)
+	pos.Line += n
+	if n > 0 && breaks[n-1] >= pos.Offset-pos.Column+1 {
+		pos.Column = pos.Offset - breaks[n-1]
+	}
+	return pos
+}
+
 func (w *workspace) emit(site ast.Node, src, kind, dst string) {
 	if src == "" || dst == "" || src == dst {
 		return
 	}
-	pos := w.fset.PositionFor(site.Pos(), false)
+	pos := w.evidencePosition(site.Pos())
 	w.output = append(w.output, []any{pos.Filename, src, kind, dst, pos.Line})
 }
 
@@ -123,39 +160,88 @@ func (w *workspace) flow(expr ast.Expr, scope, dest string) {
 	})
 }
 
-func (w *workspace) visit(fn *ast.FuncDecl) {
-	scope := w.fn(w.info.Defs[fn.Name])
-	if scope == "" || fn.Body == nil {
+func (w *workspace) gap(call *ast.CallExpr, callee *types.Func) {
+	tv := w.info.Types[call.Fun]
+	if tv.IsBuiltin() || tv.IsType() {
 		return
 	}
-	ast.Inspect(fn.Body, func(n ast.Node) bool {
+	pos := w.evidencePosition(call.Pos())
+	report := w.unresolved[pos.Filename]
+	if report == nil {
+		report = &gaps{}
+		w.unresolved[pos.Filename] = report
+	}
+	report.Count++
+	if report.Count > 25 {
+		return
+	}
+	var name any
+	id, _ := callIdent(call)
+	reason := "unsupported_declaration"
+	if callee != nil {
+		reason = "no_body"
+	} else if id != nil && w.info.Uses[id] == nil {
+		reason = "no_declaration"
+	}
+	if id != nil && len(utf16.Encode([]rune(id.Name))) <= 80 {
+		name = id.Name
+	}
+	// Physical byte columns include tabs and ignore //line directives.
+	prefix := w.sources[pos.Filename][pos.Offset-pos.Column+1 : pos.Offset]
+	report.Samples = append(report.Samples, map[string]any{
+		"line": pos.Line, "column": 1 + len(utf16.Encode([]rune(prefix))), "reason": reason, "name": name,
+	})
+}
+
+func (w *workspace) visit(root ast.Node, scope string) {
+	ast.Inspect(root, func(n ast.Node) bool {
 		switch v := n.(type) {
+		case *ast.FuncDecl:
+			w.visit(v.Type, "")
+			if v.Body != nil {
+				w.visit(v.Body, w.fn(w.info.Defs[v.Name]))
+			}
+			return false
 		case *ast.FuncLit:
+			w.visit(v.Type, "")
+			w.visit(v.Body, "")
 			return false
 		case *ast.CallExpr:
 			callee := w.call(v)
 			if callee == nil {
+				w.gap(v, nil)
 				return true
 			}
 			target := w.fn(callee)
 			if target == "" {
+				w.gap(v, callee)
+				return true
+			}
+			if scope == "" {
 				return true
 			}
 			w.emit(v, scope, "go_calls", target)
 			params := callee.Type().(*types.Signature).Params()
-			for i, arg := range v.Args {
+			args := v.Args
+			// Method expressions take an explicit receiver outside Signature.Params.
+			if sel, ok := unparen(v.Fun).(*ast.SelectorExpr); ok && len(args) > 0 {
+				if selection := w.info.Selections[sel]; selection != nil && selection.Kind() == types.MethodExpr {
+					args = args[1:]
+				}
+			}
+			for i, arg := range args {
 				if i < params.Len() && params.At(i).Name() != "" {
 					w.flow(arg, scope, "value:"+target+":"+params.At(i).Name())
 				}
 			}
 		case *ast.AssignStmt:
-			if len(v.Lhs) == 1 && len(v.Rhs) == 1 {
+			if scope != "" && len(v.Lhs) == 1 && len(v.Rhs) == 1 {
 				if id, ok := v.Lhs[0].(*ast.Ident); ok && id.Name != "_" {
 					w.flow(v.Rhs[0], scope, "value:"+scope+":"+id.Name)
 				}
 			}
 		case *ast.ReturnStmt:
-			if len(v.Results) == 1 {
+			if scope != "" && len(v.Results) == 1 {
 				w.flow(v.Results[0], scope, "return:"+scope)
 			}
 		}
@@ -168,12 +254,23 @@ func main() {
 	if err := json.NewDecoder(os.Stdin).Decode(&input); err != nil {
 		panic(err)
 	}
-	w := workspace{token.NewFileSet(), map[string][]*ast.File{}, map[string]*types.Package{},
-		&types.Info{
-			Defs:      map[*ast.Ident]types.Object{},
-			Uses:      map[*ast.Ident]types.Object{},
-			Instances: map[*ast.Ident]types.Instance{},
-		}, [][]any{}}
+	w := workspace{
+		fset:       token.NewFileSet(),
+		files:      map[string][]*ast.File{},
+		packages:   map[string]*types.Package{},
+		sources:    input,
+		bareCR:     map[string][]int{},
+		bodies:     map[token.Pos]bool{},
+		unresolved: map[string]*gaps{},
+		output:     [][]any{},
+		info: &types.Info{
+			Types:      map[ast.Expr]types.TypeAndValue{},
+			Defs:       map[*ast.Ident]types.Object{},
+			Uses:       map[*ast.Ident]types.Object{},
+			Instances:  map[*ast.Ident]types.Instance{},
+			Selections: map[*ast.SelectorExpr]*types.Selection{},
+		},
+	}
 	names := []string{}
 	modules := map[string]string{}
 	for name, src := range input {
@@ -193,9 +290,15 @@ func main() {
 		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
 			continue
 		}
-		file, err := parser.ParseFile(w.fset, name, input[name], parser.SkipObjectResolution)
+		src := input[name]
+		file, err := parser.ParseFile(w.fset, name, src, parser.SkipObjectResolution)
 		if err != nil {
 			continue
+		}
+		for i := 0; i < len(src); i++ {
+			if src[i] == '\r' && (i+1 == len(src) || src[i+1] != '\n') {
+				w.bareCR[name] = append(w.bareCR[name], i)
+			}
 		}
 		dir := path.Dir(name)
 		pkg := "local/" + dir
@@ -207,6 +310,11 @@ func main() {
 			}
 			if base == "." {
 				break
+			}
+		}
+		for _, decl := range file.Decls {
+			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != nil {
+				w.bodies[fn.Name.Pos()] = true
 			}
 		}
 		w.files[pkg] = append(w.files[pkg], file)
@@ -221,14 +329,10 @@ func main() {
 	}
 	for _, pkg := range keys {
 		for _, file := range w.files[pkg] {
-			for _, decl := range file.Decls {
-				if fn, ok := decl.(*ast.FuncDecl); ok {
-					w.visit(fn)
-				}
-			}
+			w.visit(file, "")
 		}
 	}
-	if err := json.NewEncoder(os.Stdout).Encode(w.output); err != nil {
+	if err := json.NewEncoder(os.Stdout).Encode(map[string]any{"edges": w.output, "unresolved": w.unresolved}); err != nil {
 		panic(err)
 	}
 }

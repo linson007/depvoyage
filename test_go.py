@@ -92,6 +92,11 @@ func Convert[T any](count T) T { return count }
                 return graph.run(db, "find_path", node=caller, end=target, direction="forward")
 
             self.assertEqual(engine.index(db, root, go=True)["errors"], [])
+            def gap_lines():
+                report = graph.run(db, "index_status")["go_unresolved_calls"]
+                return [site["line"] for site in report["samples"]]
+
+            self.assertEqual(gap_lines(), [8])
             original = facts(db)
             result = link()
             self.assertTrue(result["path_found"])
@@ -115,6 +120,7 @@ var Convert = []func(int) int{identity}
 """)
             self.assertEqual(engine.index(db, root, go=True)["errors"], [])
             self.assertFalse(link()["path_found"])
+            self.assertEqual(gap_lines(), [4, 8])
             refreshed = facts(db)
             self.assertFalse(any(caller in src or caller in dst for _, src, _, dst, _ in refreshed))
             fresh = sqlite3.connect(":memory:")
@@ -124,3 +130,92 @@ var Convert = []func(int) int{identity}
             lib.write_text(generic)
             self.assertEqual(engine.index(db, root, go=True)["errors"], [])
             self.assertEqual(facts(db), original)
+            self.assertEqual(gap_lines(), [8])
+
+    def test_carriage_return_does_not_end_go_comment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "client.go"
+            active = (
+                b"package client\r\nfunc send() {}\nfunc run() {\n"
+                b"// disabled\nsend(); hidden()\r\n"
+                b"send();\r\tvisible()\n}\n"
+            )
+            db = sqlite3.connect(":memory:")
+            self.addCleanup(db.close)
+
+            def calls(data):
+                source.write_bytes(data)
+                self.assertEqual(engine.index(db, root, go=True)["errors"], [])
+                return db.execute(
+                    "SELECT line FROM edges WHERE rel='go_calls' ORDER BY line"
+                ).fetchall()
+
+            self.assertEqual(calls(active), [(5,), (6,)])
+            self.assertEqual(calls(active.replace(b"disabled\n", b"disabled\r")), [(6,)])
+            report = graph.run(db, "index_status")["go_unresolved_calls"]
+            self.assertEqual(report["count"], 1)
+            site = report["samples"][0]
+            self.assertEqual((site["name"], site["line"], site["column"]), ("visible", 7, 2))
+            ref = {key: site[key] for key in ("path", "line", "digest")}
+            self.assertIn("visible()", graph.run(db, "get_evidence", **ref)["untrusted_excerpt"])
+
+    def test_gap_sites_and_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            caller = root / "client.go"
+            caller.write_bytes(b"""package client
+import p "absent.local/api"
+type Size int
+func run() int {\r\tp.Send(); p.Send()\r
+    _ = Size(len(make([]byte, 3)))
+    return p.Wrap(p.Read())
+}
+""")
+            db = sqlite3.connect(":memory:")
+            self.addCleanup(db.close)
+            self.assertFalse(engine.index(db, root, go=True)["errors"])
+            status = graph.run(db, "index_status")
+            report = status["go_unresolved_calls"]
+            self.assertEqual(report["count"], 4)
+            self.assertEqual(status["unresolved_targets"], 0)
+            self.assertEqual(status["parse_errors"], 0)
+            self.assertEqual(
+                [(s["name"], s["line"], s["column"]) for s in report["samples"]],
+                [("Send", 5, 2), ("Send", 5, 12), ("Wrap", 7, 12), ("Read", 7, 19)],
+            )
+            ref = {key: report["samples"][0][key] for key in ("path", "line", "digest")}
+            self.assertIn("p.Send()", graph.run(db, "get_evidence", **ref)["untrusted_excerpt"])
+            caller.write_text("package client\nfunc run() {}")
+            engine.index(db, root, go=True)
+            self.assertEqual(graph.run(db, "index_status")["go_unresolved_calls"]["count"], 0)
+            with self.assertRaises(ValueError):
+                graph.run(db, "get_evidence", **ref)
+
+    def test_method_expression_skips_explicit_receiver(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "client.go"
+            code = """package client
+type Sender struct{}
+func (s Sender) Send(payload int) {}
+func run(s Sender, first, second int) {
+    (Sender.Send)(s, first)
+    (s.Send)(second)
+}
+"""
+            db = sqlite3.connect(":memory:")
+            self.addCleanup(db.close)
+
+            def flows(text):
+                source.write_text(text)
+                self.assertEqual(engine.index(db, root, go=True)["errors"], [])
+                return db.execute(
+                    "SELECT src, line FROM edges WHERE rel='go_flows' AND dst=? ORDER BY line",
+                    ("value:go:client.go.Sender.Send:payload",),
+                ).fetchall()
+
+            bound = ("value:go:client.go.run:second", 6)
+            self.assertEqual(flows(code), [("value:go:client.go.run:first", 5), bound])
+            dynamic = code.replace("(Sender.Send)(s, first)", "send := Sender.Send; send(s, first)")
+            self.assertEqual(flows(dynamic), [bound])

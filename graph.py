@@ -172,11 +172,18 @@ def walk(db, seeds, depth, direction="both", end=None, *, code_only=False, relat
     return result
 
 
-def unresolved_calls(db):
-    total = db.execute("SELECT coalesce(sum(total),0) FROM call_gaps JOIN files USING(path)").fetchone()[0]
+def unresolved_calls(db, suffix=".ts"):
+    pattern = ("*" + suffix,)
+    total = db.execute(
+        "SELECT coalesce(sum(total),0) FROM call_gaps JOIN files USING(path) WHERE path GLOB ?",
+        pattern,
+    ).fetchone()[0]
     samples = []
-    rows = db.execute("""
-        SELECT path,digest,samples FROM call_gaps JOIN files USING(path) ORDER BY path LIMIT 25""")
+    rows = db.execute(
+        """SELECT path,digest,samples FROM call_gaps JOIN files USING(path)
+           WHERE path GLOB ? ORDER BY path LIMIT 25""",
+        pattern,
+    )
     for path, digest, encoded in rows:
         for site in json.loads(encoded)[: 25 - len(samples)]:
             samples.append({"path": path, "digest": digest, **site})
@@ -188,7 +195,12 @@ def unresolved_calls(db):
 def index_status(db):
     """Aggregate only scoped tables. Revisions require a visible source path."""
     metadata = dict(db.execute("SELECT key,value FROM metadata"))
-    calls = unresolved_calls(db) if metadata.get("typescript_diagnostics") == "enabled" else None
+    calls = {
+        language + "_unresolved_calls": (
+            unresolved_calls(db, suffix) if metadata.get(language + "_diagnostics") == "enabled" else None
+        )
+        for language, suffix in (("typescript", ".ts"), ("java", ".java"), ("go", ".go"))
+    }
     total, failed = db.execute("SELECT count(*),count(error) FROM files").fetchone()
     revisions = db.execute("""
         SELECT prefix,head FROM revisions WHERE prefix IN (
@@ -210,8 +222,10 @@ def index_status(db):
         "unresolved_targets": db.execute(
             "SELECT count(*) FROM edges WHERE dst LIKE 'unresolved:%'"
         ).fetchone()[0],
-        "typescript_unresolved_calls": calls,
-        "truncated": len(revisions) > 25 or failed > 25 or bool(calls and calls["truncated"]),
+        **calls,
+        "truncated": len(revisions) > 25 or failed > 25 or any(
+            report["truncated"] for report in calls.values() if report
+        ),
         "scope": "Counts cover accessible files only. Refresh time and compiler settings describe the index. Missing edges can go undetected.",
     }
 
@@ -307,7 +321,7 @@ TOOLS = [
     ),
     tool(
         index_status,
-        "Check refresh time, visible revisions, parse errors and unresolved TypeScript calls.",
+        "Check refresh time, visible revisions, parse errors and unresolved TypeScript, Java and Go calls.",
         {},
         [],
     ),

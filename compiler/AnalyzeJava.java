@@ -12,6 +12,7 @@ class AnalyzeJava extends TreePathScanner<Void, Void> {
     private final Trees trees;
     private final Map<URI, String> names;
     private ExecutableElement current;
+    private int gaps;
 
     AnalyzeJava(Trees trees, Map<URI, String> names) {
         this.trees = trees;
@@ -38,7 +39,8 @@ class AnalyzeJava extends TreePathScanner<Void, Void> {
     String method(ExecutableElement fn) {
         if (fn == null || fn.getKind() != ElementKind.METHOD) return null;
         TreePath path = trees.getPath(fn);
-        if (path == null) return null;
+        if (path == null || !(path.getLeaf() instanceof MethodTree decl) || decl.getBody() == null)
+            return null;
         String file = names.get(path.getCompilationUnit().getSourceFile().toUri());
         if (file == null) return null;
         Element owner = fn.getEnclosingElement();
@@ -101,12 +103,34 @@ class AnalyzeJava extends TreePathScanner<Void, Void> {
         return null;
     }
 
+    void gap(MethodInvocationTree node, Element target) {
+        CompilationUnitTree unit = getCurrentPath().getCompilationUnit();
+        var positions = trees.getSourcePositions();
+        long start = positions.getStartPosition(unit, node);
+        // javac inserts implicit super() calls with a start but no source end.
+        if (start < 0 || positions.getEndPosition(unit, node) <= start) return;
+        var select = node.getMethodSelect();
+        String name = select instanceof IdentifierTree id ? id.getName().toString() :
+            select instanceof MemberSelectTree member ? member.getIdentifier().toString() : "";
+        if (name.equals("super") || name.equals("this")) return;
+        gaps++;
+        if (gaps > 25) return;
+        String reason = target instanceof ExecutableElement fn && trees.getPath(fn) != null
+            ? "no_body" : "no_declaration";
+        long line = unit.getLineMap().getLineNumber(start);
+        long column = start - unit.getLineMap().getStartPosition(line) + 1;
+        System.out.println("site\t"+line+"\t"+column+"\t"+reason+"\t"+encode(name.length() <= 80 ? name : ""));
+    }
+
     public Void visitMethodInvocation(MethodInvocationTree node, Void ignored) {
-        if (trees.getElement(getCurrentPath()) instanceof ExecutableElement target && method(target) != null) {
+        Element symbol = trees.getElement(getCurrentPath());
+        if (symbol instanceof ExecutableElement target && method(target) != null) {
             emit(node, method(current), "java_calls", method(target));
             int count = Math.min(node.getArguments().size(), target.getParameters().size());
             for (int i=0; i<count; i++)
                 flow(node.getArguments().get(i), value(target.getParameters().get(i)));
+        } else {
+            gap(node, symbol);
         }
         return super.visitMethodInvocation(node, ignored);
     }
@@ -143,7 +167,12 @@ class AnalyzeJava extends TreePathScanner<Void, Void> {
             var units = task.parse();
             task.analyze();
             var scanner = new AnalyzeJava(Trees.instance(task), names);
-            for (var unit : units) scanner.scan(unit, null);
+            for (var unit : units) {
+                scanner.gaps = 0;
+                scanner.scan(unit, null);
+                if (scanner.gaps > 0)
+                    System.out.println("gaps\t"+encode(names.get(unit.getSourceFile().toUri()))+"\t"+scanner.gaps);
+            }
         }
     }
 }

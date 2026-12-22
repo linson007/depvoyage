@@ -88,12 +88,12 @@ def index(
         if go:
             if not find_spec("tree_sitter") or not find_spec("tree_sitter_go"):
                 raise ValueError("Install requirements-languages.txt for --go")
-            version += ":go2"
+            version += ":go4"
             compilers[".go"] = go_analysis.compile_files
         if java:
             if not find_spec("tree_sitter") or not find_spec("tree_sitter_java"):
                 raise ValueError("Install requirements-languages.txt for --java")
-            version += ":java1"
+            version += ":java2"
             compilers[".java"] = java_analysis.compile_files
         if db.execute("SELECT value FROM metadata WHERE key='extractors'").fetchone() != (version,):
             for table in (
@@ -128,6 +128,8 @@ def index(
             "refreshed_at": datetime.now(timezone.utc).isoformat(),
             "mode": "git" if git_mode else "filesystem",
             "compilers": json.dumps(sorted(compilers)),
+            "java_diagnostics": "enabled" if java else "disabled",
+            "go_diagnostics": "enabled" if go else "disabled",
             "typescript_diagnostics": "enabled" if typescript else "disabled",
         }
         db.executemany("INSERT OR REPLACE INTO metadata VALUES(?,?)", metadata.items())
@@ -244,11 +246,11 @@ def refresh_git(db, root, compilers):
 
 
 def store_compiled(db, files, analyze):
+    # Filtering caller paths at query time cannot undo cross-scope resolution.
+    if len({compilation_unit(path) for path in files}) > 1:
+        raise ValueError("Compiler input spans multiple compilation units")
     diagnostics = {}
-    if analyze is ts_analysis.compile_files:
-        facts = analyze(files, diagnostics=diagnostics)
-    else:
-        facts = analyze(files)
+    facts = analyze(files, diagnostics=diagnostics)
     for path, data in files.items():
         extra = list(dict.fromkeys(facts.get(path, [])))
         store_file(db, path, data, hashlib.sha256(data).hexdigest(), extra, gaps=diagnostics.get(path))
