@@ -645,6 +645,55 @@ async def run(a, b):
                 }, asynchronous=True, positional=shadow is None)
                 self.check_named_read(True, 3, targets=("key", "part"))
 
+    def test_nested_outer_first_iterable_later_async_target(self):
+        (self.file.parent / "money.py").write_text("async def convert(value): return value\n")
+        factory = "python:shop/money.py.convert"
+        prefix = "value:python:shop/api.py.run:"
+        for name in ("len", "bool"):
+            inner = f"[{name} async for {name} in scan({name}(part))]"
+            for iterable, reads, positional in (
+                (inner, ("scan", name, "stream"), True),
+                (f"items if {inner}", ("items", "scan", "stream"), False),
+            ):
+                with self.subTest(name=name, iterable=iterable):
+                    guard = f"[j for i in {iterable} async for j, {name} in stream]"
+                    self.check_nested_guards(guard, guard, {4: reads, 5: reads},
+                                             asynchronous=True, positional=positional)
+                    self.check_named_read(True, 3, targets=("key", "part"))
+
+                    builtin = prefix + name
+                    edges = graph.run(self.db, "code_slice", node=builtin, direction="forward")["evidence"]
+                    self.assertCountEqual(
+                        [(e["target"], e["line"]) for e in edges
+                         if e["source"] == builtin and e["relation"] == "flows_to"],
+                        [(f"condition:python:shop/api.py.run:{line}:true", line)
+                         for line in (4, 5)] if positional else [],
+                    )
+
+                    self.file.write_text(f"""from .money import convert as fetch
+
+async def run(a, b):
+    rows = [(await fetch(a),
+             [await fetch(b)])]
+    for key, part in rows:
+        if {guard}: pass
+    for x, [y] in rows: pass
+""")
+                    self.assertEqual(engine.index(self.db, self.root)["errors"], [])
+                    results = [(prefix + "key", 4)]
+                    if positional:
+                        results.extend([(prefix + "x", 4), (prefix + "y", 5)])
+                    edges = graph.run(self.db, "code_slice", node=factory, direction="forward")["evidence"]
+                    self.assertCountEqual([(e["target"], e["line"]) for e in edges
+                                           if e["source"] == factory and e["relation"] == "py_result"],
+                                          results)
+                    for target in ("key", "part", "x", "y"):
+                        node = prefix + target
+                        edges = graph.run(self.db, "code_slice", node=node, direction="backward")["evidence"]
+                        self.assertCountEqual([(e["source"], e["line"]) for e in edges
+                                               if e["target"] == node and e["relation"] == "py_result"],
+                                              [(factory, line) for dst, line in results if dst == node])
+
     def test_mixed_async_generator_capture_fallback(self):
         self.file.write_text("""async def run(a, b):
     rows = [(a, [b])]
@@ -1170,7 +1219,15 @@ def run(a, secret, cb=lambda: send(a)):
      async for j, tag in stream]
     for {unpack} in rows: pass
 """
-        for code, second_line in ((captured, 11), (mixed, 6), (nested_async, 5), (nested_filter, 6)):
+        nested_first = f"""async def run():
+    rows = [{nested}]
+    for {targets} in rows: pass
+    [j for i in [(len, bool) async for len, bool in scan(({reads}))]
+     async for j, len, bool in stream]
+    for {unpack} in rows: pass
+"""
+        for code, second_line in ((captured, 11), (mixed, 6), (nested_async, 5),
+                                  (nested_filter, 6), (nested_first, 6)):
             with self.subTest(second_line=second_line):
                 self.assertCountEqual(
                     [(src, dst, line) for src, rel, dst, line in extractors.python("api.py", code)

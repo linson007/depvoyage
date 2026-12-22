@@ -925,6 +925,14 @@ async def refund(total, order):
                 "async for k, tag in order.stream]")
         self.check_nested_capture_refresh(safe, safe.replace("k, tag", "k, bool"))
 
+    def test_nested_outer_first_iterable_to_filter_refresh(self):
+        inner = "[bool async for bool in order.scan(bool(part))]"
+        later = "async for j, bool in order.stream"
+        self.check_nested_capture_refresh(
+            f"[j for i in {inner} {later}]",
+            f"[j for i in order.items if {inner} {later}]",
+        )
+
     def check_nested_capture_refresh(self, safe, unsafe):
         helper = """async def convert(value, *, rate):
     return value, rate
