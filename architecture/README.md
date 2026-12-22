@@ -1,0 +1,60 @@
+# How DepVoyage works
+
+**What could break if we change this?** DepVoyage helps developers and coding agents answer that question before a pull request exists. Start with an operation, follow a path through different codebases, then check the evidence behind every hop.
+
+| If you want to… | Start here |
+| --- | --- |
+| Understand the product in five minutes | [Follow a customer request](#follow-a-customer-request) |
+| Understand what gets indexed and when | [System design](SYSTEM.md) |
+| See progress and remaining work | [Engineering roadmap](ROADMAP.md) |
+| Run the examples and connect an agent | [Setup guide](../README.md) |
+| Share an index across accounts | [Gateway guide](../GATEWAY.md) |
+
+## Follow a customer request
+
+A customer buys three units and wants to cancel just one. A developer proposes sending an item quantity with the cancellation event. Where does that decision matter?
+
+```mermaid
+flowchart LR
+    A["Void purchase"] -->|business alias| B["Cancel order"]
+    B --> C["Spring endpoint"]
+    C --> D["orders.topic"]
+    D -->|configuration| E["order.cancelled"]
+    E --> F["Python warehouse handler"]
+    E --> G["TypeScript shipping listener"]
+    F --> H["WMS release API"]
+    H -->|partner guide| I["Whole reservations only"]
+    G --> J["Carrier API"]
+    J -.->|sample observation| K["Go tracking service"]
+```
+
+This example uses [fictional integrations](../demo). A line in the diagram means a relationship can be investigated. It does not guarantee every request takes that path.
+
+Run these commands from the project root after [installing the optional language parsers](../README.md#follow-a-change-across-four-languages).
+
+```sh
+.venv/bin/python engine.py --db demo.sqlite index demo
+.venv/bin/python engine.py --db demo.sqlite query "void purchase" --depth 10
+.venv/bin/python engine.py --db demo.sqlite find_path "alias:void purchase" "url:https://wms.example/release" --direction forward
+.venv/bin/python engine.py --db demo.sqlite simulate_change "field:Order.quantity" string
+```
+
+Read the answer in three parts.
+
+1. **Where to look.** The [Spring endpoint](../demo/orders/OrderController.java) publishes through a [configuration key](../demo/orders/application.properties). Both [warehouse](../demo/warehouse/release.py) and [shipping](../demo/shipping/listener.ts) consume the resulting topic.
+2. **What the change must respect.** The [warehouse guide](../demo/partners/guide.md) restricts release to whole reservations. The [field mapping](../demo/partners/contracts.depvoyage.jsonl) says the warehouse expects an integer. Changing the quantity to a string would conflict with that declaration. Keeping it an integer still leaves the whole-reservation restriction.
+3. **What remains unknown.** The sample carrier observation describes a call in staging. It cannot tell us whether the carrier supports partial cancellations. Ask for that capability before designing the shipment update.
+
+A useful plan now includes an item-level contract, a decision about splitting reservations, and confirmation of the carrier's behavior. That is the product outcome to measure.
+
+## How to read an answer
+
+| Label | Source | Check before acting |
+| --- | --- | --- |
+| Static | A recognized source expression | Is this the implementation used by this deployment? |
+| Configuration | A key and its indexed value | Could another environment override it? |
+| Declared | A supplied mapping or requirement | Who maintains it and when was it verified? |
+| Documented | A matching URL in Markdown | Does the text actually say what the partner supports? |
+| Observed | A recorded call with an environment and time | Does it cover the relevant operation and release? |
+
+An empty result can reflect a missing checkout, unsupported syntax, permission boundaries or limited traversal. Check `parse_errors`, `truncated`, the indexed revision and the environment before ruling out an impact.

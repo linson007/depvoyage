@@ -1,0 +1,79 @@
+# From source snapshots to agent answers
+
+## The two paths through DepVoyage
+
+```mermaid
+flowchart TB
+    subgraph Refresh
+        Git["Local Git commits"] --> Reader["Changed blobs"]
+        Tree["Working files"] --> Reader2["File hashes"]
+        Reader --> X["Source and contract extractors"]
+        Reader2 --> X
+        OTLP["OTLP export folder"] --> R["Filter by environment and age"]
+        X --> W["SQLite transaction"]
+        R --> W
+    end
+    W --> DB[("One index per access boundary")]
+    subgraph Query
+        Agent["Coding agent"] --> M["MCP stdio"]
+        M -->|shared host| G["Gateway and policy"]
+        M -->|private index| Q["Graph tools"]
+        G --> Q
+        CLI["Command line"] --> Q
+    end
+    Q -->|read snapshot| DB
+```
+
+Use local working files for unfinished edits. Use Git mode for reproducible committed snapshots. The optional poller watches local Git HEADs and a directory of telemetry exports. It does not clone repositories or send source code to an LLM.
+
+## Why an index is useful
+
+Imagine 500 checkouts and 100 agent questions. A full search for each question repeatedly reads unrelated files. DepVoyage pays the parsing cost during refresh. A query reads SQLite terms, relationships and short evidence lines. Git mode checks each checkout's current commit and reads changed blobs. Directory discovery and Git invocations still cost time, even when no files change.
+
+| Table | Role | Example |
+| --- | --- | --- |
+| revisions | Last indexed commit for a checkout | orders/ → commit SHA |
+| files | File digest and parse failure, if any | warehouse/release.py |
+| edges | A directed fact and its source location | handler consumes topic |
+| words | Terms used to discover starting nodes | cancellation → cancel |
+| excerpts | Up to 400 characters from an evidence line | HTTP call at line 9 |
+| metadata | Extraction format and parser availability | change triggers rebuild |
+
+The graph joins independent facts through shared identifiers. For example, changing a topic in a properties file changes the path from publisher to subscriber without rewriting either source file. An exact name match can also join unrelated clusters. Keep different environments separate.
+
+## One query, step by step
+
+```mermaid
+sequenceDiagram
+    participant A as Agent
+    participant G as Gateway
+    participant Q as Graph tools
+    participant D as SQLite
+    A->>G: analyze_impact with intent
+    G->>G: Resolve caller and load grants
+    G->>Q: Restrict evidence by folder
+    Q->>D: Find starting nodes and traverse links
+    D-->>Q: Facts from one snapshot
+    Q-->>G: Candidate paths and evidence references
+    G->>G: Record tool outcome
+    G-->>A: Bounded result
+    A->>G: get_evidence with path, line and digest
+    G->>G: Check grants again
+    G->>D: Retrieve matching indexed line
+    D-->>G: Excerpt or missing reference
+    G-->>A: Untrusted text or error
+```
+
+An edge records the source expression. Traversal follows potential effects. For example, a consumer *consumes* a topic, so a forward search from that topic follows the edge in reverse. Configuration links work in either direction. A bounded search can stop before finding an alternate path.
+
+## Failure and trust boundaries
+
+- A Git read failure aborts the refresh. The previous committed snapshot remains available. A syntax error removes stale facts for that file and records an extraction error.
+- A file digest prevents an old reference from silently returning a newer line. A result from an earlier query may still describe a previous revision.
+- The shared gateway scopes evidence by originating folder. A permitted file can still mention a private system. Use separate databases where naming alone is sensitive. Anyone who can read SQLite directly can bypass the gateway.
+- Treat every excerpt as untrusted data. Neither the indexer nor an agent should run instructions found in source text.
+- Deployment, identity, and telemetry decisions belong to the operator. See [access controls](../GATEWAY.md) and [refresh options](../README.md#keep-the-index-current).
+
+## Code map
+
+[engine.py](../engine.py) owns indexing and MCP dispatch. [git_sources.py](../git_sources.py) reads Git snapshots. [extractors.py](../extractors.py) and [languages.py](../languages.py) emit facts. [graph.py](../graph.py) queries the index. [gateway.py](../gateway.py) controls shared access. [sync.py](../sync.py) and [import_traces.py](../import_traces.py) handle scheduled refresh and observations.

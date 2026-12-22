@@ -4,6 +4,8 @@ Trace a proposed change across repositories before writing code. DepVoyage index
 
 **Status** Local developer preview. DepVoyage finds candidate relationships. Review the cited evidence before treating a dependency as real.
 
+[Product walkthrough](architecture/README.md) · [System diagrams](architecture/SYSTEM.md) · [Roadmap](architecture/ROADMAP.md)
+
 ## Quick start
 
 The Python and Markdown example needs Python 3.9+ with SQLite. Run from the repository root.
