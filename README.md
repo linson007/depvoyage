@@ -1,6 +1,6 @@
 # DepVoyage
 
-Trace a proposed change across repositories before writing code. DepVoyage indexes local sources into SQLite and exposes five read-only tools over MCP. It runs locally without an LLM or a hosted database.
+Trace a proposed change across repositories before writing code. DepVoyage indexes local sources into SQLite and exposes six read-only tools over MCP. It runs locally without an LLM or a hosted database.
 
 **Status** Local developer preview. DepVoyage finds candidate relationships. Review the cited evidence before treating a dependency as real.
 
@@ -91,6 +91,7 @@ Try this request against the demo.
 | `expand_node` | node, optional direction and depth | Local neighborhood or directional slice |
 | `find_path` | node, end, optional direction and depth | One shortest path within traversal limits |
 | `simulate_change` | node, new_type, optional depth | Downstream declared type mismatches |
+| `code_slice` | node, forward or backward, optional depth | [Code facts grouped by enclosing regions](architecture/SLICES.md) |
 | `get_evidence` | path, line, digest from a fact | Indexed line, rejected if the file digest changed |
 
 The equivalent CLI subcommands use the same names except `analyze_impact`, which is `query`. Use `--help` for argument order. Directions are `both`, `forward` or `backward`. Follow exact node identifiers from the response. The server implements [MCP stdio](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports).

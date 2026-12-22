@@ -44,6 +44,8 @@ def sources(root):
 
 def index(db, root, git_mode=False, *, runtime_update=None, typescript=False):
     db.executescript("""
+        CREATE TABLE IF NOT EXISTS regions(path TEXT,start INTEGER,end INTEGER,kind TEXT,name TEXT);
+        CREATE INDEX IF NOT EXISTS region_lookup ON regions(path,start,end);
         CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY, value TEXT);
         CREATE TABLE IF NOT EXISTS revisions(prefix TEXT PRIMARY KEY, head TEXT);
         CREATE TABLE IF NOT EXISTS excerpts(path TEXT, line INTEGER, body TEXT, PRIMARY KEY(path,line));
@@ -61,13 +63,13 @@ def index(db, root, git_mode=False, *, runtime_update=None, typescript=False):
     with db:
         db.execute("BEGIN IMMEDIATE")
         parsers = ("tree_sitter", "tree_sitter_java", "tree_sitter_go", "tree_sitter_typescript")
-        version = "4:" + "".join(str(int(find_spec(mod) is not None)) for mod in parsers)
+        version = "5:" + "".join(str(int(find_spec(mod) is not None)) for mod in parsers)
         if typescript:
             if not find_spec("tree_sitter") or not find_spec("tree_sitter_typescript"):
                 raise ValueError("Install requirements-languages.txt for --typescript")
             version += ":ts1"
         if db.execute("SELECT value FROM metadata WHERE key='extractors'").fetchone() != (version,):
-            for table in ("revisions", "edges", "files", "words", "excerpts"):
+            for table in ("revisions", "edges", "files", "words", "excerpts", "regions"):
                 db.execute(f"DELETE FROM {table}")
             db.execute("INSERT OR REPLACE INTO metadata VALUES('extractors',?)", (version,))
         if git_mode:
@@ -188,8 +190,11 @@ def store_file(db, path, data, digest, extra=()):
     error = None
     try:
         source = data.decode().replace("\r\n", "\n").replace("\r", "\n")
-        edges = extract(path, source)
+        regions = []
+        edges = extract(path, source, regions)
         edges.extend(extra)
+        if edges:
+            db.executemany("INSERT INTO regions VALUES(?,?,?,?,?)", ((path, *r) for r in regions))
     except (ValueError, SyntaxError, RecursionError, ImportError) as exc:
         edges, error = [], type(exc).__name__
     db.execute("INSERT INTO files VALUES(?,?,?)", (path, digest, error))
@@ -204,7 +209,7 @@ def store_file(db, path, data, digest, extra=()):
 
 
 def clear(db, path):
-    for table in ("words", "edges", "files", "excerpts"):
+    for table in ("words", "edges", "files", "excerpts", "regions"):
         db.execute(f"DELETE FROM {table} WHERE path=?", (path,))
 
 
@@ -294,7 +299,7 @@ def main():
         if not args.db.is_file():
             parser.error("Database missing. Run index first.")
         db = sqlite3.connect(args.db.resolve().as_uri() + "?mode=ro", uri=True)
-        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='metadata'").fetchone():
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='regions'").fetchone():
             parser.error("Index format is outdated. Run index again.")
         graph.restrict(db, args.allow)
         if args.action == "serve":

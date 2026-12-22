@@ -7,6 +7,8 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from regions import python_regions
+
 VERBS = {"post", "put", "delete", "get", "patch"}
 
 
@@ -192,8 +194,10 @@ class PythonGraph(Extract):
             self.edges.append((guard, "controls", target, node.lineno))
 
 
-def python(path, source):
+def python(path, source, regions=None):
     tree = ast.parse(source)
+    if regions is not None:
+        regions.extend(python_regions(tree))
     visitor = PythonGraph(path, tree)
     visitor.visit(tree)
     return list(dict.fromkeys(visitor.edges))
@@ -248,10 +252,10 @@ def manifest(path, source):
         yield src, rel, dst, n
 
 
-def compiled(path, source):
+def compiled(path, source, regions=None):
     from languages import parse
 
-    return parse(path, source)
+    return parse(path, source, regions)
 
 
 REGISTRY = {
@@ -280,5 +284,8 @@ def supported(path):
     return handler(path) is not None
 
 
-def extract(path, source):
-    return list(handler(path)(path, source))
+def extract(path, source, regions=None):
+    fn = handler(path)
+    if fn in (python, compiled):
+        return list(fn(path, source, regions))
+    return list(fn(path, source))

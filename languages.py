@@ -5,6 +5,19 @@ from pathlib import Path
 
 from extractors import VERBS, destination
 
+REGION_TYPES = {
+    "class_declaration": "class",
+    "method_declaration": "method",
+    "method_definition": "method",
+    "function_declaration": "function",
+    "arrow_function": "function",
+    "if_statement": "if",
+    "else_clause": "else",
+    "for_statement": "loop",
+    "while_statement": "loop",
+    "try_statement": "try",
+}
+
 
 @lru_cache(maxsize=3)
 def parser(language):
@@ -87,7 +100,7 @@ def call(node):
             return "calls_" + name.split(".")[1].lower().replace("form", ""), "url", value
 
 
-def parse(path, source):
+def parse(path, source, regions=None):
     language = {".java": "java", ".go": "go", ".ts": "typescript"}[Path(path).suffix]
     tree = parser(language).parse(source.encode())
     if tree.root_node.has_error:
@@ -95,6 +108,11 @@ def parse(path, source):
 
     def visit(node, scope, base=""):
         line = node.start_point.row + 1
+        if regions is not None:
+            kind = REGION_TYPES.get(node.type)
+            if kind:
+                name = text(field(node, "name"))
+                regions.append((line, node.end_point.row + 1, kind, name))
         if node.type in (
             "class_declaration",
             "method_declaration",
