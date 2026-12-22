@@ -554,9 +554,19 @@ async def run(a, b):
             (size, "[len(*part) for i in b]", False),
             (size, "{bool(part, flag=a) for i in b}", False),
             (size, "[lambda: len(part) for i in b]", False),
-            (size, "[j for i in a for j in [len(part) for k in b]]", False),
-            (size, "[j for i in a for j in [k for k in b if bool(part)]]", False),
-            (size, "[j for i in a for j in range(len(part))]", False),
+            (size, "[j for i in a for j in [len(part) for k in b]]", True),
+            (size, "[j for i in a for j in [k for k in b if bool(part)]]", True),
+            (size, "[j for i in a for j in range(len(part))]", True),
+            ("{j for i in a for j in (bool(part),)}", flag, True),
+            (size, "{i: j for i in a for j in range(len(part))}", True),
+            (size, "[j for i in a for j in [len for len in range(len(part))]]", True),
+            (size, "[j for len in a for j in [k for k in range(len(part))]]", False),
+            (size, "{j for i in a for j in (bool(part),) for bool in b}", False),
+            (size, "{i: j for i in a for j in range(len(part)) for k, len in b}", False),
+            (size, "[j for i in a for j in (len(part), expose(part))]", False),
+            (size, "{j for i in a for j in (bool(part), part.clear())}", False),
+            (size, "[j for i in a for j in (len(part), bool(*part))]", False),
+            (size, "[j for i in a for j in (len(part), lambda: bool(part))]", False),
             (size, "[lambda: bool(part) for i in b if bool(part)]", False),
             (size, "bool = a; " + flag, False),
         ):
@@ -567,6 +577,8 @@ async def run(a, b):
                                   ("def outer(other):", True)):
             with self.subTest(setup=setup):
                 check(size, flag, positional, setup)
+                check("[j for i in a for j in range(len(part))]",
+                      "{j for i in b for j in (bool(part),)}", positional, setup)
                 check("[len(part) for i in a]", "{j: bool(part) for j in b}", positional, setup)
 
     def test_nested_capture_guard_evidence(self):
@@ -1057,13 +1069,14 @@ def run(a, secret, cb=lambda: send(a)):
     if {" and ".join(f"bool(t{i})" for i in range(width))}: pass
     [item for item in items if {" and ".join(f"bool(t{i})" for i in range(width))}]
     [({", ".join(f"len(t{i}), bool(t{i})" for i in range(width))}) for item in items]
+    [j for item in items for j in ({", ".join(f"len(t{i}), bool(t{i})" for i in range(width))})]
     for {unpack} in rows: pass
 """
         self.assertCountEqual(
             [(src, dst, line) for src, rel, dst, line in extractors.python("api.py", captured)
              if rel == "flows_to" and dst.startswith((prefix + "t", prefix + "u"))],
             [(prefix + f"{r}{i}", prefix + f"{t}{i}", line)
-             for t, line in (("t", 3), ("u", 10)) for i in range(width) for r in "ab"],
+             for t, line in (("t", 3), ("u", 11)) for i in range(width) for r in "ab"],
         )
 
     def test_unpack_guard_and_last_write(self):

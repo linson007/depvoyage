@@ -533,19 +533,10 @@ def local_versions(tree, unreachable=None, literals=None, module=None, nested_lo
                     pending = [(expr, read_builtins)]
                     while pending:
                         node, scope_builtins = pending.pop()
-                        if isinstance(node, EAGER_COMPS):
-                            # Results and filters inherit eligible builtins. nested_locals
-                            # excludes shadowed occurrences except in the first iterable.
-                            # Keep later iterables disabled even across nested comprehensions.
-                            for child in ast.iter_child_nodes(node):
-                                if not isinstance(child, ast.comprehension):
-                                    pending.append((child, scope_builtins))
-                            for i, clause in enumerate(node.generators):
-                                pending.append((clause.target, ()))
-                                pending.append((clause.iter, scope_builtins if i == 0 else ()))
-                                pending.extend((test, scope_builtins) for test in clause.ifs)
-                            continue
-                        if isinstance(node, NESTED_SCOPES):
+                        # Eager comprehensions inherit eligible builtins. nested_locals
+                        # tracks target shadowing, leaving each first iterable in its
+                        # enclosing scope.
+                        if isinstance(node, NESTED_SCOPES) and not isinstance(node, EAGER_COMPS):
                             scope_builtins = ()
                         pending.extend((child, scope_builtins) for child in ast.iter_child_nodes(node))
                         if literals is not None:
