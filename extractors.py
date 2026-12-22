@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from contracts import openapi
-from py_links import bindings, local_versions, loop_sources
+from py_links import bindings, local_versions, resolved_loops
 from regions import python_regions
 
 VERBS = {"post", "put", "delete", "get", "patch"}
@@ -104,7 +104,8 @@ def destination(path, kind, value):
 class PythonGraph(Extract):
     """Syntactic dependencies. Use reaching definitions for supported local reassignments."""
 
-    def __init__(self, path, tree, versions, unreachable):
+    def __init__(self, path, tree, versions, unreachable, loops):
+        self.loops = loops
         self.unreachable = unreachable
         self.versions = versions
         super().__init__(path)
@@ -185,7 +186,7 @@ class PythonGraph(Extract):
     visit_While = visit_If
 
     def visit_For(self, node):
-        targets = loop_sources(node)
+        targets = self.loops[node]
         if targets is None:
             return self.generic_visit(node)
         self.visit_branches(node, node.iter, targets.items())
@@ -234,12 +235,14 @@ class PythonGraph(Extract):
 def python(path, source, regions=None, ports=None):
     tree = ast.parse(source)
     unreachable = set()
-    versions = local_versions(tree, unreachable)
+    literals = {}
+    versions = local_versions(tree, unreachable, literals)
+    loops = resolved_loops(tree, literals)
     if ports is not None:
-        ports.extend(bindings(path, source, tree, versions, unreachable))
+        ports.extend(bindings(path, source, tree, versions, unreachable, loops))
     if regions is not None:
         regions.extend(python_regions(tree))
-    visitor = PythonGraph(path, tree, versions, unreachable)
+    visitor = PythonGraph(path, tree, versions, unreachable, loops)
     visitor.visit(tree)
     return list(dict.fromkeys(visitor.edges))
 

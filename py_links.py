@@ -101,14 +101,15 @@ def match_row(pattern, value, sources):
     return True
 
 
-def loop_sources(loop):
+def loop_sources(loop, literal=None):
     """Map each target occurrence to its inputs, preserving header AST identities."""
     targets = loop_targets(loop.target)
     if targets is None:
         return None
-    if isinstance(loop.target, (ast.Tuple, ast.List)) and isinstance(loop.iter, (ast.Tuple, ast.List)):
+    iterable = literal or loop.iter
+    if isinstance(loop.target, (ast.Tuple, ast.List)) and isinstance(iterable, (ast.Tuple, ast.List)):
         sources = {target: [] for target in targets}
-        if all(match_row(loop.target, row, sources) for row in loop.iter.elts):
+        if all(match_row(loop.target, row, sources) for row in iterable.elts):
             return sources
     return {target: [loop.iter] for target in targets}
 
@@ -202,7 +203,56 @@ def incoming_versions(start, name, parents, last):
     return tuple(sorted(values))
 
 
-def local_versions(tree, unreachable=None):
+def statement_expr(stmt):
+    if isinstance(stmt, (ast.If, ast.While)):
+        return stmt.test
+    if isinstance(stmt, ast.For):
+        return stmt.iter
+    return stmt
+
+
+def reaching_literal(loop, start, offset, blocks, parents, writes):
+    """Require the same fresh literal on every path, even for single-write locals."""
+    name = loop.iter.id
+
+    def reads_name(expr):
+        return any(isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.id == name
+                   for n in ast.walk(expr))
+
+    # An active iterator can observe modifications made between iterations.
+    if any(reads_name(stmt) for stmt in loop.body):
+        return None
+    pending = [(start, offset)]
+    seen = set()
+    literal = None
+    while pending:
+        block, end = pending.pop()
+        if (block, end) in seen:
+            continue
+        seen.add((block, end))
+        for index in reversed(range(end)):
+            stmt = blocks[block][index]
+            if stmt in writes and writes[stmt].id == name:
+                if not isinstance(stmt, (ast.Assign, ast.AnnAssign)):
+                    return None
+                if not isinstance(stmt.value, (ast.Tuple, ast.List)):
+                    return None
+                if literal is not None and literal is not stmt.value:
+                    return None
+                literal = stmt.value
+                break
+            # Even a simple alias could expose a mutable row.
+            if reads_name(statement_expr(stmt)):
+                return None
+        else:
+            for parent in parents[block]:
+                if parent is None:
+                    return None
+                pending.append((parent, len(blocks[parent])))
+    return literal
+
+
+def local_versions(tree, unreachable=None, literals=None):
     """Map simple writes and reads to reaching names and flag dead statements."""
     versions = {}
     for fn in ast.walk(tree):
@@ -250,10 +300,12 @@ def local_versions(tree, unreachable=None):
             }
             for start, block in blocks.items():
                 current = {}
-                for stmt in block:
-                    expr = stmt.test if isinstance(stmt, (ast.If, ast.While)) else stmt
-                    if isinstance(stmt, ast.For):
-                        expr = stmt.iter
+                for offset, stmt in enumerate(block):
+                    expr = statement_expr(stmt)
+                    if (literals is not None and isinstance(stmt, ast.For)
+                            and isinstance(stmt.target, (ast.Tuple, ast.List))
+                            and isinstance(expr, ast.Name)):
+                        literals[stmt] = reaching_literal(stmt, start, offset, blocks, parents, writes)
                     for node in ast.walk(expr):
                         if not isinstance(node, ast.Name) or not isinstance(node.ctx, ast.Load):
                             continue
@@ -269,7 +321,12 @@ def local_versions(tree, unreachable=None):
     return versions
 
 
-def bindings(path, source, tree, versions, unreachable=()):
+def resolved_loops(tree, literals):
+    return {node: loop_sources(node, literals.get(node))
+            for node in ast.walk(tree) if isinstance(node, ast.For)}
+
+
+def bindings(path, source, tree, versions, unreachable=(), loops=None):
     """A key contains the permission scope, dotted symbol and argument slot."""
     parts = list(PurePosixPath(path).with_suffix("").parts)
     unit = parts.pop(0) if len(parts) > 1 else ""
@@ -291,7 +348,19 @@ def bindings(path, source, tree, versions, unreachable=()):
         return
     module = symtable.symtable(source, path, "exec")
     tables = {(t.get_name(), t.get_lineno()): t for t in module.get_children()}
+    # Register results before visiting calls, regardless of statement order.
+    if loops is None:
+        literals = {}
+        local_versions(tree, literals=literals)
+        loops = resolved_loops(tree, literals)
     loop_results = {}
+    for loop, sources in loops.items():
+        if loop in unreachable:
+            continue
+        for target, inputs in (sources or {}).items():
+            for expr in inputs:
+                if isinstance(expr, ast.Call):
+                    loop_results.setdefault(expr, []).append(target)
     for stmt in tree.body:
         local = None
         caller = "python:" + path
@@ -321,11 +390,6 @@ def bindings(path, source, tree, versions, unreachable=()):
             ):
                 continue
             pending.extend((n, node) for n in ast.iter_child_nodes(node))
-            if isinstance(node, ast.For):
-                for target, inputs in (loop_sources(node) or {}).items():
-                    for expr in inputs:
-                        if isinstance(expr, ast.Call):
-                            loop_results.setdefault(expr, []).append(target)
             if not isinstance(node, ast.Call):
                 continue
             name = imported_name(node.func, aliases, module, local)

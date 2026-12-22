@@ -45,11 +45,24 @@ Nested tuples and lists can bind names, including starred names. In `for x, [x, 
 
 When the iterable and every unpacked row are tuple or list literals, each write takes data from its matching expressions across all rows. Nested patterns match recursively. In `for key, [price, *extras, tax] in [(k, [quote(x), a, b, t]), (j, [p, u])]`, only `price` receives the direct result of `quote(x)`, whether local or imported. Only `extras` receives `a` and `b`, and the second row contributes nothing to that capture. The guard still reads the whole iterable and controls every target, including empty captures. A slice can therefore include a sibling input through control edges. The wide regression checks exactly 512 direct input-to-target edges for two rows of 256 distinct inputs each.
 
-An unknown row, a starred expansion at a matched sequence level or any incompatible arity restores whole-iterable local flow for all targets. Imported result bindings cover direct calls supplying a matched expression or the entire iterable. They do not infer results inside arbitrary expressions or partially matched rows. The analysis neither resolves literals through variables nor models partial writes on unpacking failure. It merges rows and keeps the zero-iteration path even for nonempty literals.
+A synchronous unpacking loop can also read a local name. Every live path to the header must reach the same plain or annotated assignment of a tuple or list literal. For example,
+
+```python
+rows: list = [(key, convert(amount))]
+amount = replacement
+for k, price in rows:
+    use(price)
+```
+
+Here the argument of `convert` reads the earlier `amount`. An imported result reaches `price` with evidence at the original call line. Local data and same-file result edges cite the loop header. The guard reads `rows` as a whole. A later assignment to `rows` in the body does not change the iterable evaluated at entry.
+
+The analysis stops at the nearest write on each path. Multiple reaching writes, a path from function entry without a write, or a nonliteral source keep whole-name flow. Any intervening read of the name or a read in the loop body also disables matching because it could expose or mutate the collection. This includes harmless reads and earlier loops over the same value. The check does not follow aliases or model reflective access. The wide test checks the same 512 positional edges for a named literal, separately from the edges into the collection and guard.
+
+An unknown row, a starred expansion at a matched sequence level or any incompatible arity restores whole-iterable local flow for all targets. Imported result bindings cover direct calls supplying a matched expression or the entire iterable. They do not infer results inside arbitrary expressions or partially matched rows. The analysis does not model partial writes on unpacking failure. It merges rows and keeps the zero-iteration path even for nonempty literals.
 
 Fallthrough and `continue` send the current writes back to the innermost loop test or next-item check. A false test, including on the first check, enters the `else` suite under the false guard. A `break` skips that suite and goes directly to the statement after the loop. If the suite always replaces `price`, a later read sees that replacement and any writes reaching a break. The initial price cannot reach that read via zero iterations. Within an inner loop’s `else`, a break or continue targets the enclosing loop. Statements cut off by these jumps emit no local edges or imported-call bindings.
 
-The `while` and `for` refresh regressions use matching `api.py` and `money.py` modules in two folders. Adding a continue before an imported conversion refreshes only the edited caller and removes its argument and result links. A separate edit replaces a nested pattern and removes all obsolete result bindings. Swapping a call and a value between literal positions refreshes one caller and moves the result binding to the new write site. The sibling slice retains its original evidence and digests. Files, edges, bindings, regions, excerpts and words match a clean rebuild.
+The `while` and `for` refresh regressions use matching `api.py` and `money.py` modules in two folders. Adding a continue before an imported conversion refreshes only the edited caller and removes its argument and result links. A separate edit replaces a nested pattern and removes all obsolete result bindings. Swapping a call and a value between literal positions refreshes one caller and moves the result binding to the new write site. For a named literal, a second edit introduces a competing assignment and removes the positional result. Each edit reindexes one caller. The sibling slice retains its original evidence and digests. Files, edges, bindings, regions, excerpts and words match a clean rebuild.
 
 Nested `if` arms contribute only when they fall through. A `return` or `raise` ends that path, including at a loop back edge. If both arms exit, subsequent statements in that block emit no edges or imported-call bindings. Return inputs remain visible at the function node and exception inputs at `raise:<function node>:<line>`. Directional code slices separate returned values from calls made by the same function. Simple imported arguments and assigned results use the same reaching definitions as local edges.
 

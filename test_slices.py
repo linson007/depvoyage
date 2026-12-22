@@ -328,6 +328,62 @@ def run(x, a, b, c, d, e, f):
         edges = extractors.python("api.py", "def run():\n    for x, *y, z in [(a,b)]: pass")
         self.assertEqual([rel for _, rel, dst, _ in edges if dst.endswith(":y")], ["controls"])
 
+    def test_named_literal_versions(self):
+        self.file.write_text("""def rate():
+    return 1
+
+def run(a, b, flag):
+    a = b
+    rows: tuple = ((b, [a, rate(), b]),)
+    if flag:
+        a = rate()
+    for x, [x, *mid, last] in rows:
+        requests.post("https://billing.example/head", json=x)
+""")
+        self.assertEqual(engine.index(self.db, self.root)["errors"], [])
+        prefix = "value:python:shop/api.py.run:"
+        guard = "condition:python:shop/api.py.run:9:true"
+        rate = "python:shop/api.py.rate"
+        for name, source in (("x@9.8", prefix + "b"), ("x@9.12", prefix + "a@5.4"),
+                             ("mid", rate), ("last", prefix + "b"), ("guard", prefix + "rows")):
+            target = guard if name == "guard" else prefix + name
+            relation = "returns_to" if source == rate else "flows_to"
+            edges = graph.run(self.db, "code_slice", node=target, direction="backward")["evidence"]
+            expected = {(source, relation)}
+            if target != guard:
+                expected.add((guard, "controls"))
+            self.assertEqual({(e["source"], e["relation"]) for e in edges
+                              if e["target"] == target}, expected)
+            edges = graph.run(self.db, "code_slice", node=source, direction="forward")["evidence"]
+            self.assertIn((target, relation, 9), {(e["target"], e["relation"], e["line"])
+                                                  for e in edges if e["source"] == source})
+        self.assertEqual({e["source"] for e in self.backward("head")["evidence"]
+                          if e["line"] == 10 and e["relation"] == "flows_to"}, {prefix + "x@9.12"})
+
+    def test_named_literal_fallback(self):
+        for setup in ("if flag: rows = [(a,b)]", "rows = [(a,b)]\n    if flag: rows = [(b,a)]",
+                      "rows = [(a,b), (c,)]", "rows = [(a,b), unknown]", "rows = dynamic()",
+                      "rows = [(a,b)]\n    rows.reverse()", "rows = [(a,b)]\n    alias = rows",
+                      "rows = [(a,b)]\n    if flag: expose(rows)"):
+            edges = extractors.python("api.py", f"def run():\n    {setup}\n    for x, y in rows: pass")
+            for name in ("x", "y"):
+                inputs = {src.split(":")[-1].split("@")[0] for src, rel, dst, _ in edges
+                          if dst.endswith(":" + name) and rel == "flows_to"}
+                self.assertEqual(inputs, {"rows"}, setup)
+
+    def test_named_literal_body_mutation_and_overwrite(self):
+        source = """def run(rows, flag):
+    if flag:
+        expose(rows)
+    rows = [(a, b)]
+    for x, y in rows:
+        {}
+"""
+        for body, expected in (("rows.append((b, a))", {"rows"}), ("rows = other", {"a"})):
+            edges = extractors.python("api.py", source.format(body))
+            self.assertEqual({src.split(":")[-1].split("@")[0] for src, rel, dst, _ in edges
+                              if dst.endswith(":x") and rel == "flows_to"}, expected)
+
     def test_wide_literal_unpack(self):
         width = 256
         targets = ", ".join(f"t{i}" for i in range(width))
@@ -336,6 +392,11 @@ def run(x, a, b, c, d, e, f):
         prefix = "value:python:api.py.run:"
         self.assertCountEqual([(src, dst) for src, rel, dst, _ in edges
                                if rel == "flows_to" and dst.startswith(prefix)],
+                              [(prefix + f"{r}{i}", prefix + f"t{i}") for i in range(width) for r in "ab"])
+
+        source = f"def run():\n    rows = [{rows}]\n    for {targets} in rows: pass"
+        self.assertCountEqual([(src, dst) for src, rel, dst, _ in extractors.python("api.py", source)
+                               if rel == "flows_to" and dst.startswith(prefix + "t")],
                               [(prefix + f"{r}{i}", prefix + f"t{i}") for i in range(width) for r in "ab"])
 
     def test_unpack_guard_and_last_write(self):
