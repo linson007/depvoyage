@@ -12,6 +12,7 @@ from pathlib import Path
 
 import git_sources
 import graph
+import ts_analysis
 from extractors import extract, supported
 
 RUNTIME = "@runtime/observations.depvoyage.jsonl"
@@ -41,7 +42,7 @@ def sources(root):
                 yield Path(directory) / name
 
 
-def index(db, root, git_mode=False, *, runtime_update=None):
+def index(db, root, git_mode=False, *, runtime_update=None, typescript=False):
     db.executescript("""
         CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY, value TEXT);
         CREATE TABLE IF NOT EXISTS revisions(prefix TEXT PRIMARY KEY, head TEXT);
@@ -61,41 +62,57 @@ def index(db, root, git_mode=False, *, runtime_update=None):
         db.execute("BEGIN IMMEDIATE")
         parsers = ("tree_sitter", "tree_sitter_java", "tree_sitter_go", "tree_sitter_typescript")
         version = "4:" + "".join(str(int(find_spec(mod) is not None)) for mod in parsers)
+        if typescript:
+            if not find_spec("tree_sitter") or not find_spec("tree_sitter_typescript"):
+                raise ValueError("Install requirements-languages.txt for --typescript")
+            version += ":ts1"
         if db.execute("SELECT value FROM metadata WHERE key='extractors'").fetchone() != (version,):
             for table in ("revisions", "edges", "files", "words", "excerpts"):
                 db.execute(f"DELETE FROM {table}")
             db.execute("INSERT OR REPLACE INTO metadata VALUES('extractors',?)", (version,))
         if git_mode:
-            changed, removed = refresh_git(db, root)
+            changed, removed = refresh_git(db, root, typescript)
             if runtime_update:
                 runtime_update()
             else:
                 clear(db, RUNTIME)
         else:
             db.execute("DELETE FROM revisions")
-            changed, removed = refresh_files(db, root)
+            changed, removed = refresh_files(db, root, typescript)
         errors = db.execute("SELECT path,error FROM files WHERE error IS NOT NULL").fetchall()
     return {"reindexed": changed, "removed": removed, "errors": errors}
 
 
-def refresh_files(db, root):
+def refresh_files(db, root, typescript):
     old = dict(db.execute("SELECT path,digest FROM files"))
     changed = 0
+    ts_units = {}
+    dirty = set()
     for file in sources(root):
         path = str(file.relative_to(root))
         if not file.is_file() or file.is_symlink() or root not in file.resolve().parents:
             continue
         data = file.read_bytes()
         digest = hashlib.sha256(data).hexdigest()
-        if old.pop(path, None) != digest:
+        modified = old.pop(path, None) != digest
+        if typescript and path.endswith(".ts"):
+            unit = ts_analysis.unit(path)
+            ts_units.setdefault(unit, {})[path] = data
+            if modified:
+                dirty.add(unit)
+        elif modified:
             store_file(db, path, data, digest)
             changed += 1
     for path in old:
+        if typescript and path.endswith(".ts"):
+            dirty.add(ts_analysis.unit(path))
         clear(db, path)
+    for unit in sorted(dirty):
+        changed += store_typescript(db, ts_units.get(unit, {}))
     return changed, len(old)
 
 
-def refresh_git(db, root):
+def refresh_git(db, root, typescript):
     repos = git_sources.repositories(root, SKIP)
     revisions = dict(db.execute("SELECT prefix,head FROM revisions"))
     # A filesystem index or a switch between single and multiple checkouts
@@ -125,6 +142,25 @@ def refresh_git(db, root):
             previous = None
             stale.update(path for (path,) in db.execute("SELECT path FROM files") if path.startswith(prefix))
         entries = git_sources.changes(repo, previous, head, SKIP)
+        if typescript:
+            entries = list(entries)
+            dirty = {ts_analysis.unit(prefix + name) for name, _ in entries if name.endswith(".ts")}
+            # A deletion can invalidate facts whose evidence lives in an unchanged caller.
+            if dirty:
+                snapshot = git_sources.changes(repo, None, head, SKIP) if previous else entries
+                selected = [
+                    (name, oid)
+                    for name, oid in snapshot
+                    if name.endswith(".ts") and oid and ts_analysis.unit(prefix + name) in dirty
+                ]
+                units = {}
+                for name, data in git_sources.blobs(repo, selected):
+                    path = prefix + name
+                    stale.discard(path)
+                    units.setdefault(ts_analysis.unit(path), {})[path] = data
+                for files in units.values():
+                    changed += store_typescript(db, files)
+                entries = [(name, oid) for name, oid in entries if not name.endswith(".ts") or not oid]
         for name, data in git_sources.blobs(repo, entries):
             path = prefix + name
             stale.discard(path)
@@ -140,12 +176,20 @@ def refresh_git(db, root):
     return changed, removed + len(stale)
 
 
-def store_file(db, path, data, digest):
+def store_typescript(db, files):
+    facts = ts_analysis.compile_files(files)
+    for path, data in files.items():
+        store_file(db, path, data, hashlib.sha256(data).hexdigest(), facts.get(path, []))
+    return len(files)
+
+
+def store_file(db, path, data, digest, extra=()):
     clear(db, path)
     error = None
     try:
         source = data.decode().replace("\r\n", "\n").replace("\r", "\n")
         edges = extract(path, source)
+        edges.extend(extra)
     except (ValueError, SyntaxError, RecursionError, ImportError) as exc:
         edges, error = [], type(exc).__name__
     db.execute("INSERT INTO files VALUES(?,?,?)", (path, digest, error))
@@ -218,6 +262,9 @@ def main():
     actions = parser.add_subparsers(required=True, dest="action")
     indexing = actions.add_parser("index")
     indexing.add_argument("root", type=Path)
+    indexing.add_argument(
+        "--typescript", action="store_true", help="Resolve calls with the TypeScript compiler"
+    )
     indexing.add_argument("--git", action="store_true", help="Index committed HEAD snapshots only")
     for tool in graph.TOOLS:
         action = actions.add_parser(
@@ -242,7 +289,7 @@ def main():
         if not args.db.exists():
             args.db.touch(mode=0o600, exist_ok=False)
         with sqlite3.connect(args.db) as db:
-            result = index(db, args.root.resolve(), args.git)
+            result = index(db, args.root.resolve(), args.git, typescript=args.typescript)
     else:
         if not args.db.is_file():
             parser.error("Database missing. Run index first.")

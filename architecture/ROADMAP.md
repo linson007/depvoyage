@@ -4,7 +4,7 @@ The goal is a defensible change plan before implementation. A working example de
 
 | Milestone | Current implementation | Next acceptance test |
 | --- | --- | --- |
-| Compiler-backed call graph and cross-file flow | Syntax patterns and same-file Python calls | Follow an imported, renamed function across files, verify argument and return flow, then change its target and compare incremental and clean builds |
+| Compiler-backed call graph and cross-file flow | [TypeScript compiler](COMPILER.md) resolves renamed imports, argument and return dependencies. Deletions tested against a clean build | Extend equivalent cross-file evidence to Python and validate shadowed imports |
 | Hierarchical slicing | Bounded graph traversal | Trace a value through nested decisions in both directions and verify unrelated statements are excluded |
 | Business capability discovery | Keywords and declared aliases | Recover a capability from a paraphrase with no literal identifier match and explain the match without disclosing restricted sources |
 | Federated identity | Local Unix peer identity | Verify issuer, audience, expiry and signing keys using a maintained library, deny unknown identities and apply the same evidence permissions across tools |

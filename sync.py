@@ -45,7 +45,7 @@ class TraceDirectory:
         return b"".join(json.dumps(latest[key][1]).encode() + b"\n" for key in sorted(latest))
 
 
-def refresh(db, root, traces=None, now=None):
+def refresh(db, root, traces=None, now=None, *, typescript=False):
     data = traces.snapshot(time.time() if now is None else now) if traces else b""
     digest = hashlib.sha256(data).hexdigest()
 
@@ -58,7 +58,7 @@ def refresh(db, root, traces=None, now=None):
         elif not data and old:
             engine.clear(db, engine.RUNTIME)
 
-    result = engine.index(db, root, git_mode=True, runtime_update=update)
+    result = engine.index(db, root, git_mode=True, runtime_update=update, typescript=typescript)
     result["observations"] = data.count(b"\n")
     return result
 
@@ -71,6 +71,7 @@ def main():
     parser.add_argument("--environment")
     parser.add_argument("--max-age", type=int, default=86400, help="Observation lifetime in seconds")
     parser.add_argument("--interval", type=int, default=60, help="Seconds between refreshes")
+    parser.add_argument("--typescript", action="store_true")
     parser.add_argument("--once", action="store_true")
     args = parser.parse_args()
     if bool(args.traces) != bool(args.environment) or min(args.interval, args.max_age) < 1:
@@ -82,7 +83,7 @@ def main():
     try:
         while True:
             try:
-                result = refresh(db, args.root.resolve(), traces)
+                result = refresh(db, args.root.resolve(), traces, typescript=args.typescript)
             except (
                 OSError,
                 sqlite3.Error,
@@ -92,7 +93,7 @@ def main():
                 AttributeError,
                 OverflowError,
                 RecursionError,
-                subprocess.CalledProcessError,
+                subprocess.SubprocessError,
             ) as exc:
                 print(
                     json.dumps({"error": type(exc).__name__, "action": "refresh aborted"}),

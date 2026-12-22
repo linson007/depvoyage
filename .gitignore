@@ -13,3 +13,5 @@ __pycache__/
 .depvoyage/
 *.sock
 *.audit.jsonl
+
+node_modules/

@@ -50,6 +50,18 @@ void purchase → order cancellation → Spring POST route
 
 The [manifest](demo/partners/contracts.depvoyage.jsonl) supplies the alias, business mapping, constraint, fictional observation and field requirements. The code and configuration supply the other links. Changing quantity to a string conflicts with the declared integer requirement for reservation units. A missing requirement leaves compatibility unknown.
 
+### Resolve TypeScript calls across files
+
+Install the optional TypeScript compiler in the DepVoyage checkout, alongside the Tree-sitter packages. Run from the project root with Node.js and npm.
+
+```sh
+npm ci --prefix compiler --ignore-scripts
+.venv/bin/python engine.py --db demo.sqlite index demo --typescript
+.venv/bin/python engine.py --db demo.sqlite find_path "typescript:shipping/listener.ts.listen" "typescript:shipping/status.ts.lookup" --direction forward
+```
+
+Use the same `--typescript` flag on subsequent index or sync commands. See [compiler analysis](architecture/COMPILER.md) for scope, incremental cost and evidence labels.
+
 ## Connect a coding agent
 
 Set the paths in your MCP client's configuration to the interpreter, script and indexed database. Use a separate database for each source root.

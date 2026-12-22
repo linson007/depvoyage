@@ -1,0 +1,121 @@
+// Feed a committed or working snapshot to TypeScript. Do not load project plugins,
+// tsconfig, declarations from node_modules, or any files outside the input.
+const ts = require("typescript");
+const fs = require("node:fs");
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const files = new Map(Object.entries(input).map(([name, body]) => ["/" + name, body]));
+const options = {
+  target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext,
+  noEmit: true, noLib: true, types: [], strict: true,
+  moduleResolution: ts.ModuleResolutionKind.Bundler
+};
+const host = {
+  fileExists: name => files.has(name),
+  readFile: name => files.get(name),
+  getSourceFile: (name, version) => files.has(name)
+    ? ts.createSourceFile(name, files.get(name), version, true) : undefined,
+  getDefaultLibFileName: () => "",
+  getCurrentDirectory: () => "/",
+  getCanonicalFileName: name => name,
+  getNewLine: () => "\n",
+  useCaseSensitiveFileNames: () => true,
+  writeFile: () => { throw new Error("Unexpected compiler output"); }
+};
+const program = ts.createProgram([...files.keys()], options, host);
+const checker = program.getTypeChecker();
+const output = new Map();
+const id = source => source.fileName.slice(1);
+const line = node => node.getSourceFile().getLineAndCharacterOfPosition(node.getStart()).line + 1;
+
+function scope(node) {
+  const names = [];
+  for (let cur = node; cur && !ts.isSourceFile(cur); cur = cur.parent) {
+    if (ts.isClassDeclaration(cur) || ts.isFunctionDeclaration(cur) ||
+        ts.isMethodDeclaration(cur) || (ts.isVariableDeclaration(cur) && cur.initializer &&
+        (ts.isArrowFunction(cur.initializer) || ts.isFunctionExpression(cur.initializer)))) {
+      if (cur.name) names.unshift(cur.name.getText());
+    }
+  }
+  return ["typescript:" + id(node.getSourceFile()), ...names].join(".");
+}
+
+function emit(node, from, relation, to) {
+  if (!from || !to || from === to) return;
+  const record = [id(node.getSourceFile()), from, relation, to, line(node)];
+  output.set(JSON.stringify(record), record);
+}
+
+function callee(call) {
+  const decl = checker.getResolvedSignature(call)?.declaration;
+  if (!decl || !decl.body || !files.has(decl.getSourceFile().fileName)) return;
+  if (ts.isFunctionDeclaration(decl) || ts.isMethodDeclaration(decl) ||
+      ((ts.isFunctionExpression(decl) || ts.isArrowFunction(decl)) && ts.isVariableDeclaration(decl.parent))) {
+    return decl;
+  }
+}
+
+function value(node) {
+  if (!node || !ts.isIdentifier(node)) return;
+  const decl = checker.getSymbolAtLocation(node)?.valueDeclaration;
+  if (decl && (ts.isParameter(decl) || ts.isVariableDeclaration(decl))) {
+    return "value:" + scope(decl) + ":" + node.text + "@" + line(decl);
+  }
+}
+
+function dependencies(expr, dest, site) {
+  if (!expr || !dest) return;
+  if (ts.isCallExpression(expr)) {
+    const fn = callee(expr);
+    if (fn) emit(site, "return:" + scope(fn), "ts_returns", dest);
+    return;
+  }
+  if (ts.isFunctionLike(expr)) return;
+  if (ts.isIdentifier(expr)) emit(site, value(expr), "ts_flows", dest);
+  ts.forEachChild(expr, child => dependencies(child, dest, site));
+}
+
+function visit(node, guards = []) {
+  if (ts.isFunctionLike(node)) guards = [];
+  if (ts.isIfStatement(node)) {
+    const guard = "condition:" + scope(node) + ":" + line(node);
+    dependencies(node.expression, guard, node);
+    visit(node.expression, guards);
+    for (const outer of guards) emit(node, outer, "ts_controls", guard);
+    visit(node.thenStatement, [...guards, guard]);
+    if (node.elseStatement) visit(node.elseStatement, [...guards, guard]);
+    return;
+  }
+  if (ts.isVariableDeclaration(node) && node.initializer) {
+    dependencies(node.initializer, value(node.name), node);
+  }
+  if (ts.isReturnStatement(node) || (ts.isArrowFunction(node) && !ts.isBlock(node.body))) {
+    const dest = "return:" + scope(node);
+    dependencies(ts.isArrowFunction(node) ? node.body : node.expression, dest, node);
+    for (const guard of guards) emit(node, guard, "ts_controls", dest);
+  }
+  if (ts.isCallExpression(node)) {
+    const fn = callee(node);
+    if (fn) {
+      emit(node, scope(node), "ts_calls", scope(fn));
+      for (const guard of guards) emit(node, guard, "ts_controls", scope(fn));
+      node.arguments.forEach((arg, i) => {
+        const formal = fn.parameters[i];
+        if (formal && !formal.dotDotDotToken) dependencies(arg, value(formal.name), node);
+      });
+    }
+    if (node.expression.getText() === "fetch" && node.arguments.length &&
+        ts.isStringLiteral(node.arguments[0])) {
+      const target = node.arguments[0].text;
+      if (/^https?:\/\/[^@?#\s]+$/.test(target)) {
+        for (const guard of guards) emit(node, guard, "ts_controls", "url:" + target);
+        dependencies(node.arguments[1], "url:" + target, node);
+      }
+    }
+  }
+  ts.forEachChild(node, child => visit(child, guards));
+}
+
+for (const source of program.getSourceFiles()) {
+  if (!source.isDeclarationFile) visit(source);
+}
+process.stdout.write(JSON.stringify([...output.values()]));

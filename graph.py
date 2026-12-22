@@ -6,6 +6,7 @@ from collections import deque
 
 REVERSE = {"consumes", "handles", "mentions"}
 PROVENANCE = {
+    **{key: "compiler" for key in ("ts_calls", "ts_flows", "ts_controls", "ts_returns")},
     "mentions": "documented",
     "observed_call": "observed",
     "resolves_to": "configuration",
