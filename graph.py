@@ -172,6 +172,35 @@ def walk(db, seeds, depth, direction="both", end=None, *, code_only=False, relat
     return result
 
 
+def index_status(db):
+    """Aggregate only scoped tables. Revisions require a visible source path."""
+    metadata = dict(db.execute("SELECT key,value FROM metadata"))
+    total, failed = db.execute("SELECT count(*),count(error) FROM files").fetchone()
+    revisions = db.execute("""
+        SELECT prefix,head FROM revisions WHERE prefix IN (
+          SELECT DISTINCT substr(path,1,instr(path,'/')) FROM files WHERE path != '@runtime/observations.depvoyage.jsonl'
+        ) OR (prefix='' AND EXISTS (SELECT 1 FROM files WHERE path!='@runtime/observations.depvoyage.jsonl'))
+        ORDER BY prefix LIMIT 26""").fetchall()
+    errors = db.execute("SELECT path,error FROM files WHERE error IS NOT NULL ORDER BY path LIMIT 25")
+    return {
+        "last_completed_refresh": metadata.get("refreshed_at"),
+        "mode": metadata.get("mode", "unknown"),
+        "enabled_compilers": json.loads(metadata.get("compilers", "[]")),
+        "files": total,
+        "parse_errors": failed,
+        "error_samples": [{"path": p, "error": e} for p, e in errors],
+        "revisions": dict(revisions[:25]),
+        "semantic_vectors": db.execute("SELECT count(*) FROM concepts WHERE vector IS NOT NULL").fetchone()[
+            0
+        ],
+        "unresolved_targets": db.execute(
+            "SELECT count(*) FROM edges WHERE dst LIKE 'unresolved:%'"
+        ).fetchone()[0],
+        "truncated": len(revisions) > 25 or failed > 25,
+        "scope": "Counts cover accessible files only. Refresh time and compiler settings describe the index. Missing edges can go undetected.",
+    }
+
+
 def analyze_impact(db, intent, depth=4):
     return walk(db, search(db, intent), depth)
 
@@ -262,6 +291,12 @@ TOOLS = [
         ["intent"],
     ),
     tool(
+        index_status,
+        "Check refresh time, visible revisions, parse errors and enabled compiler modes.",
+        {},
+        [],
+    ),
+    tool(
         expand_node, "Expand an exact node. Follow forward effects or backward causes.", TRAVERSAL, ["node"]
     ),
     tool(
@@ -305,6 +340,7 @@ FUNCTIONS = {
     fn.__name__: fn
     for fn in (
         analyze_impact,
+        index_status,
         expand_node,
         find_path,
         field_impact,

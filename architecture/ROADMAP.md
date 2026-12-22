@@ -4,7 +4,7 @@ The goal is a defensible change plan before implementation. A working example de
 
 | Milestone | Current implementation | Next acceptance test |
 | --- | --- | --- |
-| Compiler-backed call graph and cross-file flow | [TypeScript compiler](COMPILER.md) resolves renamed imports, argument and return dependencies. Python uses symbol tables, Java uses javac and Go uses go/types. Tests cover shadowed parameters, overloads and local packages | Improve handling of generics and dynamic dispatch, report unresolved symbols, and compare mixed-language incremental builds with clean rebuilds |
+| Compiler-backed call graph and cross-file flow | [TypeScript compiler](COMPILER.md) resolves renamed imports, argument and return dependencies. Python uses symbol tables, Java uses javac and Go uses go/types. Tests cover shadowed parameters, overloads, local packages and mixed-language rebuild parity | Improve handling of generics and dynamic dispatch and report unresolved symbols at call sites |
 | Hierarchical slicing | [Directional slices](SLICES.md) group evidence by enclosing syntax. Tested nested decisions in both directions | Distinguish mutually exclusive branch effects and overwritten definitions |
 | Business capability discovery | [Local MiniLM ranking](DISCOVERY.md) with citations, no-overlap paraphrase and access tests | Measure top-five retrieval on independent business requests and tune the cutoff |
 | Federated identity | [Federated gateway](IDENTITY.md) verifies signed access tokens and intersects grants. Tested with temporary keys | Validate a staging provider and operator key rotation procedure |
@@ -13,3 +13,8 @@ The goal is a defensible change plan before implementation. A working example de
 ## Verification
 
 Run `.venv/bin/python -m unittest discover -v` from the repository root with the optional grammars installed. Run `.venv/bin/python benchmark.py --pairs 5000 --queries 200` for the synthetic baseline. Report the corpus and measurement method with each result. Real incidents and private repositories require independent permission to publish.
+
+
+## Mixed-language release check
+
+Install the [optional compiler tools](COMPILER.md) and grammar pack. Run `.venv/bin/python -m unittest -v test_mixed` and confirm both tests run without skips. The fixture follows Java through Kafka to TypeScript and Python in two Git checkouts. Editing a TypeScript endpoint and renaming a Python module must refresh three files, remove the old module and avoid invoking Java and Go again. Eight tables must match a clean rebuild. Restricting the agent to the orders checkout must hide the other consumer, its evidence and its revision from `index_status`.

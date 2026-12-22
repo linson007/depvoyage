@@ -7,6 +7,7 @@ import os
 import sqlite3
 import subprocess
 import sys
+from datetime import datetime, timezone
 from importlib.util import find_spec
 from pathlib import Path
 
@@ -121,6 +122,12 @@ def index(
             db.execute("INSERT OR REPLACE INTO metadata VALUES('model',?)", (model_key,))
         if embeddings:
             semantic.build(db)
+        metadata = {
+            "refreshed_at": datetime.now(timezone.utc).isoformat(),
+            "mode": "git" if git_mode else "filesystem",
+            "compilers": json.dumps(sorted(compilers)),
+        }
+        db.executemany("INSERT OR REPLACE INTO metadata VALUES(?,?)", metadata.items())
         errors = db.execute("SELECT path,error FROM files WHERE error IS NOT NULL").fetchall()
     return {"reindexed": changed, "removed": removed, "errors": errors}
 
@@ -295,7 +302,7 @@ def dispatch(db, request):
         reply["result"] = {
             "protocolVersion": "2025-06-18",
             "capabilities": {"tools": {}},
-            "serverInfo": {"name": "depvoyage", "version": "0.2.0"},
+            "serverInfo": {"name": "depvoyage", "version": "0.3.0"},
         }
     elif method == "ping":
         reply["result"] = {}
@@ -306,7 +313,7 @@ def dispatch(db, request):
             reply["error"] = {"code": -32602, "message": "Unknown tool"}
         else:
             try:
-                arguments = params.get("arguments")
+                arguments = params.get("arguments", {})
                 if not isinstance(arguments, dict):
                     raise TypeError("Expected an argument object")
                 output = graph.run(db, params["name"], **arguments)

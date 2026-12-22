@@ -6,7 +6,7 @@
 | --- | --- |
 | Understand the product in five minutes | [Follow a customer request](#follow-a-customer-request) |
 | Understand what gets indexed and when | [System design](SYSTEM.md) |
-| Follow a compiler-resolved call | [TypeScript analysis](COMPILER.md) |
+| Follow a compiler-resolved call | [Compiler analysis](COMPILER.md) |
 | Explore nested code decisions | [Directional slices](SLICES.md) |
 | Start with business language | [Local semantic discovery](DISCOVERY.md) |
 | Connect an identity provider | [Federated access](IDENTITY.md) |
@@ -52,12 +52,18 @@ Read the answer in three parts.
 
 A useful plan now includes an item-level contract, a decision about splitting reservations, and confirmation of the carrier's behavior. That is the product outcome to measure.
 
+## Check coverage before planning a change
+
+Call `index_status` with no arguments over MCP or run `python3 engine.py --db demo.sqlite index_status` after indexing the demo. Compare the last completed refresh with the time of the change. For Git snapshots compare each visible revision with the commit you intend to change. A filesystem scan has no Git revision.
+
+The timestamp and enabled compiler modes describe the shared index. File counts, parser failures, unresolved target edges and semantic vectors cover only the caller’s accessible paths. A repository needs at least one visible indexed source to appear. Revision and failure lists each stop at 25 entries. If `truncated` is true, narrow the scope before checking a specific repository. A successful refresh can still contain parsing errors. Unsupported files and missed dependencies can leave no error at all.
+
 ## How to read an answer
 
 | Label | Source | Check before acting |
 | --- | --- | --- |
 | Static | A recognized source expression | Is this the implementation used by this deployment? |
-| Compiler | A symbol resolved by the TypeScript checker or a derived relationship | Does the indexed scope include all declarations? |
+| Compiler | A resolved symbol or derived relationship from TypeScript, javac or Go | Does the indexed scope include all declarations? |
 | Contract | An OpenAPI operation | Is its server URL correct for the client environment? |
 | Inferred | A candidate implementation inferred from a naming convention | Is the method bound to this operation? |
 | Configuration | A key and its indexed value | Could another environment override it? |
