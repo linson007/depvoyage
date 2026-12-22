@@ -1,6 +1,7 @@
 """Join Python import calls to file-local declarations without importing source."""
 
 import ast
+from itertools import chain
 from pathlib import PurePosixPath
 
 FUNCTION = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -237,7 +238,16 @@ def builtin_read_scopes(tree, module):
     return scopes
 
 
-def reaching_literal(loop, start, offset, blocks, parents, writes, read_builtins):
+def lambda_reads(node):
+    """Defaults run outside the lambda. Parameters bind only in its body."""
+    params = {arg.arg for arg in ast.iter_child_nodes(node.args) if isinstance(arg, ast.arg)}
+    for child in ast.walk(node.body):
+        if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Load):
+            yield child, child.id in params
+
+
+def reaching_literal(loop, start, offset, blocks, parents, writes, read_builtins,
+                     lambda_locals=()):
     """Require the same fresh literal on every path, even for single-write locals."""
     name = loop.iter.id
 
@@ -252,7 +262,7 @@ def reaching_literal(loop, start, offset, blocks, parents, writes, read_builtins
             if isinstance(node, NESTED_SCOPES):
                 # The enclosing function's builtin lookup cannot certify nested calls.
                 if any(isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Load)
-                       for n in ast.walk(node)):
+                       for n in ast.walk(node) if n not in lambda_locals):
                     return True
                 continue
             pending.extend(ast.iter_child_nodes(node))
@@ -312,27 +322,41 @@ def reaching_literal(loop, start, offset, blocks, parents, writes, read_builtins
     return literal
 
 
-def local_versions(tree, unreachable=None, literals=None, module=None):
+def local_versions(tree, unreachable=None, literals=None, module=None, lambda_locals=None):
     """Map simple writes and reads to reaching names and flag dead statements."""
     read_scopes = builtin_read_scopes(tree, module) if literals is not None else {}
     versions = {}
+    if lambda_locals is None:
+        lambda_locals = set()
+    # Lexical bindings still apply when unsupported statements stop versioning.
+    deferred_reads = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Lambda):
+            reads = deferred_reads[node] = set()
+            for read, local in lambda_reads(node):
+                reads.add(read)
+                if local:
+                    lambda_locals.add(read)
     for fn in ast.walk(tree):
         if not isinstance(fn, FUNCTION):
             continue
         read_builtins = read_scopes.get((fn.name, fn.lineno), ())
-        seen = {arg.arg for arg in ast.walk(fn.args) if isinstance(arg, ast.arg)}
+        seen = {arg.arg for arg in ast.iter_child_nodes(fn.args) if isinstance(arg, ast.arg)}
         repeated = set()
         writes = {}
-        for stmt in ast.walk(fn):
-            if stmt is fn:
-                continue
+        deferred = set()
+        # Defaults and decorators create lambdas in the enclosing scope.
+        for stmt in chain.from_iterable(map(ast.walk, fn.body)):
             if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
                 targets = stmt.targets
             elif isinstance(stmt, ast.For):
                 targets = loop_targets(stmt.target)
             elif isinstance(stmt, ast.AnnAssign) and stmt.value is not None:
                 targets = [stmt.target]
-            elif isinstance(stmt, (ast.NamedExpr, ast.Lambda, ast.comprehension)):
+            elif isinstance(stmt, ast.Lambda):
+                deferred.update(deferred_reads[stmt])
+                continue
+            elif isinstance(stmt, (ast.NamedExpr, ast.comprehension)):
                 break
             elif isinstance(stmt, ast.stmt) and not isinstance(
                 stmt, (ast.If, ast.While, ast.Break, ast.Continue, ast.Expr,
@@ -353,7 +377,24 @@ def local_versions(tree, unreachable=None, literals=None, module=None):
                 stmt: (t.id, f"{t.id}@{t.lineno}.{t.col_offset}")
                 for stmt, t in writes.items() if t.id in repeated
             }
+            # A closure can observe later writes even if created before the
+            # literal assignment. Never resolve its reads at creation time.
+            free_reads = deferred - lambda_locals
+            captured = {n.id for n in free_reads}
             blocks, parents = live_blocks(fn.body, unreachable)
+            if captured & repeated:
+                # Invocation order is unknown. Include every live write to
+                # captured names as well as their entry values.
+                possible = {name: [name] for name in captured & repeated}
+                for block in blocks.values():
+                    for stmt in block:
+                        if stmt in sites:
+                            name, version = sites[stmt]
+                            if name in possible:
+                                possible[name].append(version)
+                for read in free_reads:
+                    if read.id in possible:
+                        versions[read] = tuple(possible[read.id])
             # Only writes within a block need storage. A back edge can see
             # the block's final write even before its first assignment.
             last = {
@@ -367,13 +408,14 @@ def local_versions(tree, unreachable=None, literals=None, module=None):
                     if (literals is not None and isinstance(stmt, ast.For)
                             and isinstance(stmt.target, (ast.Tuple, ast.List))
                             and isinstance(expr, ast.Name)):
-                        literals[stmt] = reaching_literal(
-                            stmt, start, offset, blocks, parents, writes, read_builtins
+                        literals[stmt] = None if expr.id in captured else reaching_literal(
+                            stmt, start, offset, blocks, parents, writes, read_builtins,
+                            lambda_locals
                         )
                     for node in ast.walk(expr):
                         if not isinstance(node, ast.Name) or not isinstance(node.ctx, ast.Load):
                             continue
-                        if node.id not in repeated:
+                        if node in deferred or node.id not in repeated:
                             continue
                         if node.id not in current:
                             current[node.id] = incoming_versions(start, node.id, parents, last)

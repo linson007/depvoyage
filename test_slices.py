@@ -363,6 +363,17 @@ def run(a, b, flag):
 
     def test_named_literal_read_slices(self):
         for read, positional in (
+            ("callback = lambda: a", True),
+            ("callback = lambda rows: rows", True),
+            ("(lambda len: len(b))(mutate)", True),
+            ("callback = lambda: rows", False),
+            ("callback = lambda rows=rows: rows", False),
+            ("callback = lambda: rows.clear()", False),
+            ("(lambda bool: bool(rows))(mutate)", False),
+            ("if len(rows): callback = lambda: expose(rows)", False),
+            ("if bool(rows): (lambda item: item)(rows)", False),
+            ("callback = lambda: [v for v in a]", False),
+            ("callback = lambda: (v := a)", False),
             ("if rows: pass", True),
             ("if not rows: pass", True),
             ("present = rows is not None", True),
@@ -410,6 +421,87 @@ def run(a, b, flag):
         {read if inside else "pass"}
 """)
                     self.check_named_read(positional, 4)
+
+    def test_lambda_receiver_integrations(self):
+        source = """def send(value): pass
+def run(client, bus, url):
+    (lambda client: client.get("https://billing.example/check"))(client)
+    (lambda bus: bus.publish("orders.created", url))(bus)
+    (lambda cache: cache.get("https://ignored.example"))(client)
+    result = (lambda send: send(url))(bus)
+def listen(bus):
+    (lambda bus: bus.subscribe("orders.created"))(bus)
+"""
+        def integrations():
+            engine.index(self.db, self.root)
+            return self.db.execute(
+                "SELECT rel, dst, line FROM edges WHERE rel IN "
+                "('calls_get', 'publishes', 'consumes', 'calls', 'returns_to') ORDER BY line"
+            ).fetchall()
+
+        self.file.write_text(source)
+        messages = [("publishes", "topic:orders.created", 4), ("consumes", "topic:orders.created", 8)]
+        self.assertEqual(integrations(), [("calls_get", "url:https://billing.example/check", 3), *messages])
+        self.assertIn(3, [e["line"] for e in self.backward("check")["evidence"]])
+        self.assertIn("listen", str(engine.query(self.db, "orders.created")))
+        self.file.write_text(source.replace('"https://billing.example/check"', "url"))
+        self.assertEqual(integrations(), [("calls_get", "unresolved:python:shop/api.py.run:3", 3), *messages])
+
+    def test_lambda_shadowing_after_try(self):
+        self.file.write_text("""def send(value): return value
+def run(bus, url):
+    try:
+        pass
+    finally:
+        pass
+    indirect = (lambda send: send(url))(bus)
+    direct = send(url)
+""")
+        engine.index(self.db, self.root)
+        edges = self.db.execute(
+            "SELECT rel, dst, line FROM edges WHERE rel IN ('calls', 'returns_to') ORDER BY rel"
+        ).fetchall()
+        self.assertEqual(edges, [
+            ("calls", "python:shop/api.py.send", 8),
+            ("returns_to", "value:python:shop/api.py.run:direct", 8),
+        ])
+
+    def test_lambda_parameter_scope(self):
+        self.file.write_text("""def run(a, b):
+    rows = [(a, b)]
+    a = b
+    callback = lambda a=a, *, rows=None: (a, rows.value)
+    for x, y in rows: pass
+""")
+        self.check_named_read(True, 5)
+        prefix = "value:python:shop/api.py.run:"
+        edges = graph.run(self.db, "code_slice", node=prefix + "callback",
+                          direction="backward")["evidence"]
+        self.assertEqual([e["source"] for e in edges if e["target"] == prefix + "callback"],
+                         [prefix + "a@3.4"])
+
+    def test_only_body_lambdas_capture_function_writes(self):
+        self.file.write_text("""def send(value): return value
+@decorate(lambda: send(a))
+def run(a, secret, cb=lambda: send(a)):
+    callback = lambda: send(a)
+    a = secret
+""")
+        engine.index(self.db, self.root)
+        lines = self.db.execute(
+            "SELECT line FROM edges WHERE rel='call_flows_to' AND src=? AND dst=?",
+            ("value:python:shop/api.py.run:a@5.4", "python:shop/api.py.send"),
+        ).fetchall()
+        self.assertEqual(lines, [(4,)])
+
+    def test_early_lambda_capture(self):
+        self.file.write_text("""def run(a, b):
+    mutate = lambda: rows.clear()
+    rows = [(a, b)]
+    mutate()
+    for x, y in rows: pass
+""")
+        self.check_named_read(False, 5)
 
     def test_named_literal_builtin_scope(self):
         for builtin, other in (("len", "bool"), ("bool", "len")):

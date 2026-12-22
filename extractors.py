@@ -105,7 +105,8 @@ def destination(path, kind, value):
 class PythonGraph(Extract):
     """Syntactic dependencies. Use reaching definitions for supported local reassignments."""
 
-    def __init__(self, path, tree, versions, unreachable, loops):
+    def __init__(self, path, tree, versions, unreachable, loops, lambda_locals):
+        self.lambda_locals = lambda_locals
         self.loops = loops
         self.unreachable = unreachable
         self.versions = versions
@@ -146,12 +147,15 @@ class PythonGraph(Extract):
         names = set()
         for node in ast.walk(expr):
             if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
-                names.add(ast.unparse(node))
+                if node.value not in self.lambda_locals:
+                    names.add(ast.unparse(node))
             elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
-                names.update(self.versions.get(node, (node.id,)))
+                if node not in self.lambda_locals:
+                    names.update(self.versions.get(node, (node.id,)))
             elif (
                 isinstance(node, ast.Call)
                 and isinstance(node.func, ast.Name)
+                and node.func not in self.lambda_locals
                 and node.func.id in self.functions
             ):
                 relation = "call_returns_to" if call_input else "returns_to"
@@ -211,7 +215,11 @@ class PythonGraph(Extract):
 
     def visit_Call(self, node):
         self.generic_visit(node)
-        if isinstance(node.func, ast.Name) and node.func.id in self.functions:
+        if (
+            isinstance(node.func, ast.Name)
+            and node.func not in self.lambda_locals
+            and node.func.id in self.functions
+        ):
             result = "calls", self.module + "." + node.func.id
         else:
             result = self.integration(node)
@@ -242,13 +250,14 @@ def python(path, source, regions=None, ports=None):
     except SyntaxError:
         # Some parseable trees have invalid scope declarations.
         module = None
-    versions = local_versions(tree, unreachable, literals, module)
+    lambda_locals = set()
+    versions = local_versions(tree, unreachable, literals, module, lambda_locals)
     loops = resolved_loops(tree, literals)
     if ports is not None:
         ports.extend(bindings(path, tree, versions, unreachable, loops, module=module))
     if regions is not None:
         regions.extend(python_regions(tree))
-    visitor = PythonGraph(path, tree, versions, unreachable, loops)
+    visitor = PythonGraph(path, tree, versions, unreachable, loops, lambda_locals)
     visitor.visit(tree)
     return list(dict.fromkeys(visitor.edges))
 

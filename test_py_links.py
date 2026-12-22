@@ -47,6 +47,26 @@ for x, y in rows: pass
                 )
                 self.assertIs(literal, assignment.value if safe else None)
 
+    def test_lambda_parameter_is_not_a_local_version(self):
+        tree = ast.parse("""def run(a):
+    a = other
+    callback = lambda a=a: a
+    return a
+""")
+        versions = py_links.local_versions(tree)
+        callback = tree.body[0].body[1].value
+        self.assertEqual(versions[callback.args.defaults[0]], ("a@2.4",))
+        self.assertNotIn(callback.body, versions)
+
+    def test_lambda_capture_can_observe_later_writes(self):
+        tree = ast.parse("""def run(a):
+    callback = lambda: a
+    a = other
+    return callback()
+""")
+        versions = py_links.local_versions(tree)
+        self.assertCountEqual(versions[tree.body[0].body[0].value.body], ("a", "a@3.4"))
+
     def test_wide_loop(self):
         for header in ("while active:", "for item in active:", "for a, [b, *rest] in active:"):
             with self.subTest(header=header):
@@ -491,6 +511,8 @@ def refund(total, fee):
                                   if node in (target, name)})
             return evidence
 
+        stable_sql = "SELECT * FROM bindings WHERE path='shop/api.py' AND role != 'py_result'"
+        stable = list(self.db.execute(stable_sql))
         check("shop", source, 16)
         sibling = check("other", source, 16)
         swapped = source.replace("(fee, [convert(total), fee])", "(convert(total), [fee, fee])")
@@ -498,13 +520,21 @@ def refund(total, fee):
         escaped = source.replace("rows is not None", "rows is not None and expose(rows)")
         shadowed = source + "\nlen = custom\n"
         bool_shadowed = source + "\nbool = custom\n"
-        for code, column in ((shadowed, None), (source, 16), (bool_shadowed, None),
+        unrelated = source.replace("pass", "callback = lambda len: len(fee)")
+        captured = unrelated.replace("len(fee)", "len(rows)")
+        parameter = source.replace("pass", "callback = lambda rows: rows")
+        body = source.replace("return total", "callback = lambda: fee; return total")
+        escaping = body.replace("lambda: fee", "lambda: expose(rows)")
+        for code, column in ((unrelated, 16), (captured, None), (unrelated, 16),
+                             (parameter, 16), (body, 16), (escaping, None), (body, 16),
+                             (shadowed, None), (source, 16), (bool_shadowed, None),
                              (source, 16), (escaped, None),
                              (source, 16), (swapped, 8), (ambiguous, None)):
             self.api.write_text(code)
             with patch.object(engine, "store_file", wraps=engine.store_file) as store:
                 self.assertEqual(self.refresh(), 1)
                 self.assertEqual([call.args[1] for call in store.call_args_list], ["shop/api.py"])
+            self.assertCountEqual(self.db.execute(stable_sql), stable)
             check("shop", code, column)
             self.assertEqual(check("other", source, 16), sibling)
             self.assert_clean_rebuild()
