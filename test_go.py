@@ -280,6 +280,19 @@ func Dynamic(f func()) { f() }
             ("Intermediate", "Retail"),
         ], declarations="type Intermediate struct { Retail }\n")
 
+    def setup_shop_rates(self, shop, methods, imported):
+        shop_batch = {"shop/api.go", "shop/rates.go"}
+        method_file = "shop/rates.go"
+        wrapper_header = "package rates" + methods
+        if imported:
+            (shop / "go.mod").write_text("module example.local/shop\n")
+            (shop / "pricing").mkdir()
+            method_file = "shop/pricing/rates.go"
+            (shop / "pricing/rates.go").write_text("package pricing" + methods)
+            shop_batch.update({"shop/go.mod", method_file})
+            wrapper_header = 'package rates\nimport "example.local/shop/pricing"\n'
+        return shop_batch, method_file, wrapper_header
+
     def check_promotion_edits(self, states, *, declarations="", imported=False,
                               reason=None, prefix="", column=12):
         with tempfile.TemporaryDirectory() as tmp:
@@ -297,16 +310,8 @@ func (Retail) Price(count, fee int) int { return count + fee }
 func (Wholesale) Price(quantity, tax int) int { return quantity + tax }
 """
             rates = "package rates" + methods
-            shop_batch = {"shop/api.go", "shop/rates.go"}
-            method_file = "shop/rates.go"
-            wrapper_header = rates + declarations
-            if imported:
-                (shop / "go.mod").write_text("module example.local/shop\n")
-                (shop / "pricing").mkdir()
-                method_file = "shop/pricing/rates.go"
-                (root / method_file).write_text("package pricing" + methods)
-                shop_batch.update({"shop/go.mod", method_file})
-                wrapper_header = 'package rates\nimport "example.local/shop/pricing"\n'
+            shop_batch, method_file, wrapper_header = self.setup_shop_rates(shop, methods, imported)
+            wrapper_header += declarations
             api = shop / "api.go"
             api.write_text(f"""package rates
 func Bound(w Wrapper, units, extra int) int {{
@@ -398,11 +403,17 @@ func Dynamic(w Pricing) int { return w.Price(5, 6) }
                     self.check_rebuild(db, root)
 
     def test_pointer_receiver_across_embedding_edits(self):
-        rates = """package rates
+        self.check_pointer_edits(imported=False)
+
+    def test_imported_pointer_receiver_across_embedding_edits(self):
+        self.check_pointer_edits(imported=True)
+
+    def check_pointer_edits(self, *, imported):
+        methods = """
 type Retail struct{}
 func (*Retail) Price(count, fee int) int { return count + fee }
-type Wrapper struct { %s }
 """
+        wrapper = "type Wrapper struct { %s }\n"
         api = """package rates
 func Bound(w Wrapper, units, extra int) int {
     return w.Price(units, extra)
@@ -411,7 +422,7 @@ func Pointer(wPtr *Wrapper, units, extra int) int {
     return ((*Wrapper).Price)(wPtr, units, extra)
 }
 func Value(w Wrapper, units, extra int) int {
-    return (Wrapper.Price)(w, units, extra)
+    /*😀*/ return (Wrapper.Price)(w, units, extra)
 }
 """
         with tempfile.TemporaryDirectory() as tmp:
@@ -422,37 +433,45 @@ func Value(w Wrapper, units, extra int) int {
                 source = root / repo / "api.go"
                 source.write_text(api + suffix)
                 digests[repo] = hashlib.sha256(source.read_bytes()).hexdigest()
-            (root / "sibling/rates.go").write_text(rates % "Retail")
+            (root / "sibling/rates.go").write_text("package rates" + methods + wrapper % "Retail")
+            shop_batch, method_file, header = self.setup_shop_rates(root / "shop", methods, imported)
+            retail = "pricing.Retail" if imported else "Retail"
             database = Path(tmp) / "index.db"
             db = sqlite3.connect(database)
             self.addCleanup(db.close)
 
-            for step, embedded in enumerate(("*Retail", "Retail", "*Retail")):
+            for step, embedded in enumerate(("*" + retail, retail, "*" + retail)):
                 with self.subTest(step=step, embedded=embedded):
-                    (root / "shop/rates.go").write_text(rates % embedded)
+                    (root / "shop/rates.go").write_text(header + wrapper % embedded)
                     with patch.object(
                         go_analysis, "compile_files", wraps=go_analysis.compile_files
                     ) as compile_go:
                         result = engine.index(db, root, go=True)
                     self.assertEqual(result["errors"], [])
-                    batches = [{"shop/api.go", "shop/rates.go"}]
+                    batches = [shop_batch]
                     if step == 0:
                         batches.append({"sibling/api.go", "sibling/rates.go"})
                         shop = self.scoped(database, "shop")
                         sibling = self.scoped(database, "sibling")
                         baseline = self.snapshot(sibling)
                     self.assertCountEqual([set(c.args[0]) for c in compile_go.call_args_list], batches)
-                    self.assertEqual(result["reindexed"], 2 * len(batches))
+                    self.assertEqual(result["reindexed"], sum(map(len, batches)))
                     self.assertEqual(self.snapshot(sibling), baseline)
-                    self.check_pointer_sites(shop, "shop", digests["shop"], embedded == "*Retail")
-                    self.check_pointer_sites(sibling, "sibling", digests["sibling"], False)
-                    with self.assertRaises(ValueError):
-                        graph.run(shop, "get_evidence", path="sibling/api.go", line=9,
-                                  digest=digests["sibling"])
+                    self.check_pointer_sites(shop, "shop", digests["shop"],
+                                             embedded.startswith("*"), method_file)
+                    self.check_pointer_sites(sibling, "sibling", digests["sibling"], False,
+                                             "sibling/rates.go")
+                    self.assertIsNone(shop.execute(
+                        "SELECT 1 FROM edges WHERE path LIKE 'sibling/%'"
+                    ).fetchone())
+                    for line in (3, 6, 9):
+                        with self.assertRaises(ValueError):
+                            graph.run(shop, "get_evidence", path="sibling/api.go", line=line,
+                                      digest=digests["sibling"])
                     self.check_rebuild(db, root)
 
-    def check_pointer_sites(self, view, repo, digest, pointer_embedded):
-        target = f"go:{repo}/rates.go.Retail.Price"
+    def check_pointer_sites(self, view, repo, digest, pointer_embedded, method_file):
+        target = f"go:{method_file}.Retail.Price"
         expected = []
         samples = []
         for name, line, call in (
@@ -461,11 +480,13 @@ func Value(w Wrapper, units, extra int) int {
             ("Value", 9, "(Wrapper.Price)(w, units, extra)"),
         ):
             ref = dict(path=f"{repo}/api.go", line=line, digest=digest)
-            self.assertIn("return " + call, graph.run(view, "get_evidence", **ref)["untrusted_excerpt"])
+            prefix = "/*😀*/ " if name == "Value" else ""
+            excerpt = graph.run(view, "get_evidence", **ref)["untrusted_excerpt"]
+            self.assertIn(prefix + "return " + call, excerpt)
             caller = f"go:{repo}/api.go.{name}"
             resolved = name != "Value" or pointer_embedded
             if not resolved:
-                samples.append(dict(ref, column=12, name="Price", reason="no_declaration"))
+                samples.append(dict(ref, column=19, name="Price", reason="no_declaration"))
             for src, rel, dst in (
                 (caller, "go_calls", target),
                 (f"value:{caller}:units", "go_flows", f"value:{target}:count"),
