@@ -60,12 +60,19 @@ def successors(statements, following, edges, loop_test=None, loop_exit=None):
                 successors(stmt.body, following, edges, loop_test, loop_exit),
                 successors(stmt.orelse, following, edges, loop_test, loop_exit),
             )
-        elif isinstance(stmt, ast.While):
+        elif isinstance(stmt, (ast.While, ast.For)):
+            # A for header evaluates the iterable once. Back edges go
+            # straight to the next-item check, which reads no locals.
+            check = ast.Pass() if isinstance(stmt, ast.For) else stmt
             # Only the body binds new loop targets. Exits inside else
             # still belong to the enclosing loop.
-            body = successors(stmt.body, stmt, edges, stmt, following)
+            body = successors(stmt.body, check, edges, check, following)
             exhausted = successors(stmt.orelse, following, edges, loop_test, loop_exit)
-            edges[stmt] = (body, exhausted)
+            if isinstance(stmt, ast.For):
+                edges[stmt] = (check,)
+                edges[stmt.target] = (body,)
+                body = stmt.target
+            edges[check] = (body, exhausted)
         elif isinstance(stmt, ast.Continue):
             edges[stmt] = (loop_test,)
         elif isinstance(stmt, ast.Break):
@@ -147,6 +154,8 @@ def local_versions(tree, unreachable=None):
                 continue
             if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
                 target = stmt.targets[0]
+            elif isinstance(stmt, ast.For):
+                target = stmt.target
             elif isinstance(stmt, ast.AnnAssign) and stmt.value is not None:
                 target = stmt.target
             elif isinstance(stmt, (ast.NamedExpr, ast.Lambda, ast.comprehension)):
@@ -160,7 +169,7 @@ def local_versions(tree, unreachable=None):
                 continue
             if not isinstance(target, ast.Name):
                 break
-            writes[stmt] = target
+            writes[target if isinstance(stmt, ast.For) else stmt] = target
             if target.id in seen:
                 repeated.add(target.id)
             seen.add(target.id)
@@ -180,6 +189,8 @@ def local_versions(tree, unreachable=None):
                 current = {}
                 for stmt in block:
                     expr = stmt.test if isinstance(stmt, (ast.If, ast.While)) else stmt
+                    if isinstance(stmt, ast.For):
+                        expr = stmt.iter
                     for node in ast.walk(expr):
                         if not isinstance(node, ast.Name) or not isinstance(node.ctx, ast.Load):
                             continue
@@ -262,6 +273,8 @@ def bindings(path, source, tree, versions, unreachable=()):
             if isinstance(parent, ast.Assign) and len(parent.targets) == 1:
                 target = parent.targets[0]
             elif isinstance(parent, ast.AnnAssign) and parent.value is node:
+                target = parent.target
+            elif isinstance(parent, ast.For) and parent.iter is node:
                 target = parent.target
             elif isinstance(parent, ast.Return):
                 yield symbol, "py_result", caller, node.lineno

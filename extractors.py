@@ -180,18 +180,29 @@ class PythonGraph(Extract):
         self.generic_visit(node)
 
     def visit_If(self, node):
-        self.visit(node.test)
+        self.visit_branches(node, node.test)
+
+    visit_While = visit_If
+
+    def visit_For(self, node):
+        if not isinstance(node.target, ast.Name):
+            return self.generic_visit(node)
+        self.visit_branches(node, node.iter)
+
+    def visit_branches(self, node, expr):
+        self.visit(expr)
         for outcome, body in (("true", node.body), ("false", node.orelse)):
             if not body:
                 continue
             guard = f"condition:{self.scope}:{node.lineno}:{outcome}"
-            self.flow(node.test, guard, node.lineno)
+            self.flow(expr, guard, node.lineno)
             self.guards.append(guard)
+            if outcome == "true" and isinstance(node, ast.For):
+                name = self.versions.get(node.target, (node.target.id,))[0]
+                self.flow(expr, self.variable(name), node.lineno)
             for stmt in body:
                 self.visit(stmt)
             self.guards.pop()
-
-    visit_While = visit_If
 
     def visit_Call(self, node):
         self.generic_visit(node)

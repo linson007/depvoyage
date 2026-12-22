@@ -25,10 +25,15 @@ TARGET = "python:shop/money.py.convert"
 
 class LocalVersions(unittest.TestCase):
     def test_wide_loop(self):
+        for header in ("while active:", "for item in active:"):
+            with self.subTest(header=header):
+                self.check_wide_loop(header)
+
+    def check_wide_loop(self, header):
         count = 256
         source = ["def run(active):"]
         source.extend(f"    x{i} = 0" for i in range(count))
-        source.append("    while active:")
+        source.append("    " + header)
         source.extend(f"        x{i} = x{i} + 1" for i in range(count))
         tree = ast.parse("\n".join(source))
         # Exclude parsing. Per-statement maps of all locals exceed this
@@ -48,6 +53,45 @@ class LocalVersions(unittest.TestCase):
             self.assertCountEqual(versions[update.value.left], [
                 versions[initial.targets[0]][0], versions[update.targets[0]][0]
             ])
+
+    def test_for_target_and_carried_writes(self):
+        tree = ast.parse("""def run(items, item, x):
+    for item in items:
+        use(item, x)
+        items = other
+        if retry:
+            x = first
+            continue
+        x = second
+        item = replacement
+    return item, x, items
+""")
+        versions = py_links.local_versions(tree)
+        loop, result = tree.body[0].body
+        self.assertNotIn(loop.iter, versions)
+        self.assertEqual(versions[loop.target], ("item@2.8",))
+        item, x = loop.body[0].value.args
+        self.assertEqual(versions[item], ("item@2.8",))
+        self.assertCountEqual(versions[x], ["x", "x@6.12", "x@8.8"])
+        item, x, items = result.value.elts
+        self.assertCountEqual(versions[item], ["item", "item@2.8", "item@9.8"])
+        self.assertCountEqual(versions[x], ["x", "x@6.12", "x@8.8"])
+        self.assertCountEqual(versions[items], ["items", "items@4.8"])
+
+    def test_unsupported_for_falls_back_for_whole_function(self):
+        for header in ("for a, b in xs", "for obj.a in xs", "for xs[0] in xs",
+                       "async for a in xs", "for a in (ys := xs)"):
+            with self.subTest(header=header):
+                tree = ast.parse(f"""async def run(xs):
+    xs = source
+    {header}:
+        break
+        dead(xs)
+    return xs
+""")
+                dead = set()
+                self.assertEqual(py_links.local_versions(tree, dead), {})
+                self.assertFalse(dead)
 
     def test_continue_reaches_test_and_break_skips_else(self):
         tree = ast.parse("""def run(x):
@@ -262,10 +306,34 @@ def refund(total, order):
             self.assertEqual(sorted(self.db.execute(sql)), sorted(clean.execute(sql)), table)
 
     def test_loop_exit_refresh_removes_dead_import(self):
-        source = """from .money import convert
+        self.check_exit_refresh("while order.more:")
+
+    def test_imported_iterable_uses_incoming_parameter(self):
+        self.api.write_text("""from .money import convert
+
+def refund(total):
+    for total in convert(total):
+        if total:
+            continue
+        break
+    return total
+""")
+        self.assertEqual(self.refresh(), 1)
+        prefix = "value:" + CALLER + ":"
+        self.assertCountEqual(self.db.execute(
+            "SELECT role, node, line FROM bindings WHERE path='shop/api.py' AND role LIKE 'py_%'"
+        ), [("py_calls", CALLER, 4), ("py_argument", prefix + "total", 4),
+            ("py_result", prefix + "total@4.8", 4)])
+        self.assertTrue(self.link(TARGET, prefix + "total@4.8")["path_found"])
+
+    def test_for_exit_refresh_removes_dead_import(self):
+        self.check_exit_refresh("for item in order.items:")
+
+    def check_exit_refresh(self, header):
+        source = f"""from .money import convert
 
 def refund(total, order):
-    while order.more:
+    {header}
         if order.retry:
             total = order.next
             continue
@@ -315,6 +383,9 @@ def refund(total, order):
         self.api.write_text(edited)
         self.assertEqual(self.refresh(), 1)
         self.assertEqual(evidence("other"), unchanged)
+        self.assertEqual(list(self.db.execute(
+            "SELECT role FROM bindings WHERE path='shop/api.py' AND role LIKE 'py_%'"
+        )), [])
         edges = evidence("shop")
         self.assertEqual({e["source"] for e in edges if e["line"] == 15},
                          {"value:" + CALLER + ":amount@14.8"})

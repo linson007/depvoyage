@@ -212,11 +212,17 @@ class SliceTests(unittest.TestCase):
         })
 
     def test_nested_loop_else_exits_target_outer_loop(self):
-        self.check_loop_slices("""def run(order):
+        self.check_nested_exits("while order.more:", "while order.inner:")
+
+    def test_nested_for_else_exits_target_outer_loop(self):
+        self.check_nested_exits("for item in order.items:", "for part in item.parts:")
+
+    def check_nested_exits(self, outer, inner):
+        self.check_loop_slices(f"""def run(order):
     price = order.base
-    while order.more:
+    {outer}
         requests.post("https://billing.example/outer", json=price)
-        while order.inner:
+        {inner}
             requests.post("https://billing.example/inner", json=price)
             if order.retry:
                 price = order.retry_price
@@ -245,6 +251,41 @@ class SliceTests(unittest.TestCase):
             "retry_price": {"inner"}, "inner_stop": {"tail", "after"},
             "done_price": {"after"}, "final": {"after"},
         })
+
+    def test_for_iterable_read_once_and_target_reset(self):
+        self.check_loop_slices("""def run(order):
+    price = order.base
+    items = order.items
+    for price in items:
+        requests.post("https://billing.example/head", json=price)
+        items = order.other
+        price = order.next
+    else:
+        requests.post("https://billing.example/exhausted", json=price)
+    requests.post("https://billing.example/after", json=price)
+""", {
+            "head": (5, {"4.8"}),
+            "exhausted": (9, {"2.4", "7.8"}),
+            "after": (10, {"2.4", "7.8"}),
+        }, {
+            "base": {"exhausted", "after"}, "next": {"exhausted", "after"},
+            "items": {"head", "exhausted", "after"}, "other": set(),
+        })
+        prefix = "value:python:shop/api.py.run:"
+        edges = self.backward("head")["evidence"]
+        self.assertEqual({e["source"] for e in edges if e["target"] == prefix + "price@4.8"
+                          and e["relation"] == "flows_to"}, {prefix + "items@3.4"})
+
+    def test_for_terminal_paths(self):
+        self.check_loop_slices("""def run(order):
+    price = order.base
+    for price in order.items:
+        if price:
+            return price
+        raise ValueError(price)
+        requests.post("https://billing.example/dead", json=price)
+    requests.post("https://billing.example/after", json=price)
+""", {"after": (8, {"2.4"})}, {"base": {"after"}, "items": set()})
 
     def test_unsupported_loop_falls_back(self):
         self.file.write_text("""def run(order):
