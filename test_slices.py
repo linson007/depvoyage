@@ -335,7 +335,7 @@ def run(x, a, b, c, d, e, f):
 def run(a, b, flag):
     a = b
     rows: tuple = ((b, [a, rate(), b]),)
-    if flag:
+    if rows and flag:
         a = rate()
     for x, [x, *mid, last] in rows:
         requests.post("https://billing.example/head", json=x)
@@ -359,6 +359,46 @@ def run(a, b, flag):
                                                   for e in edges if e["source"] == source})
         self.assertEqual({e["source"] for e in self.backward("head")["evidence"]
                           if e["line"] == 10 and e["relation"] == "flows_to"}, {prefix + "x@9.12"})
+
+    def test_named_literal_read_slices(self):
+        prefix = "value:python:shop/api.py.run:"
+        for read, positional in (
+            ("if rows: pass", True),
+            ("if not rows: pass", True),
+            ("present = rows is not None", True),
+            ("assert None is not rows", True),
+            ("if rows and not (rows is None): pass", True),
+            ("if rows and expose(rows): pass", False),
+            ("if rows is not None: alias = rows", False),
+            ("if not rows or rows.pop(): pass", False),
+            ("if rows: expose(rows[0])", False),
+            ("alias = rows is not None and rows", False),
+            ("if a: expose(rows); present = not rows", False),
+            ("if None is not rows == b: pass", False),
+            ("if len(rows): pass", False),
+        ):
+            for inside in (False, True):
+                with self.subTest(read=read, inside=inside):
+                    self.file.write_text(f"""def run(a, b):
+    rows = [(a, b)]
+    {"pass" if inside else read}
+    for x, y in rows:
+        {read if inside else "pass"}
+""")
+                    self.assertEqual(engine.index(self.db, self.root)["errors"], [])
+                    inputs = ("a", "b") if positional else ("rows", "rows")
+                    expected = {(prefix + src, prefix + dst)
+                                for src, dst in zip(inputs, ("x", "y"))}
+                    for direction, names in (("forward", ("a", "b", "rows")), ("backward", ("x", "y"))):
+                        for name in names:
+                            node = prefix + name
+                            edges = graph.run(self.db, "code_slice", node=node,
+                                              direction=direction)["evidence"]
+                            direct = {(e["source"], e["target"]) for e in edges
+                                      if e["relation"] == "flows_to" and e["line"] == 4
+                                      and e["target"] in (prefix + "x", prefix + "y")}
+                            self.assertEqual({pair for pair in direct if node in pair},
+                                             {pair for pair in expected if node in pair})
 
     def test_named_literal_fallback(self):
         for setup in ("if flag: rows = [(a,b)]", "rows = [(a,b)]\n    if flag: rows = [(b,a)]",
@@ -394,7 +434,13 @@ def run(a, b, flag):
                                if rel == "flows_to" and dst.startswith(prefix)],
                               [(prefix + f"{r}{i}", prefix + f"t{i}") for i in range(width) for r in "ab"])
 
-        source = f"def run():\n    rows = [{rows}]\n    for {targets} in rows: pass"
+        source = f"""def run():
+    rows = [{rows}]
+    if rows: pass
+    if not rows: pass
+    for {targets} in rows:
+        if rows is not None: pass
+"""
         self.assertCountEqual([(src, dst) for src, rel, dst, _ in extractors.python("api.py", source)
                                if rel == "flows_to" and dst.startswith(prefix + "t")],
                               [(prefix + f"{r}{i}", prefix + f"t{i}") for i in range(width) for r in "ab"])

@@ -423,10 +423,10 @@ def refund(total, fee):
         (fee, [convert(total), fee]),
     ]
     total = fee
-    if fee:
+    if fee and rows is not None:
         pass
     for total, [total, *rest] in rows:
-        return total
+        if rows: return total
 """
         other = self.root / "other"
         other.mkdir()
@@ -438,16 +438,20 @@ def refund(total, fee):
         def check(folder, code, column):
             path = folder + "/api.py"
             target = TARGET.replace("shop", folder)
-            prefix = "value:" + CALLER.replace("shop", folder) + ":"
+            caller = CALLER.replace("shop", folder)
+            prefix = "value:" + caller + ":"
             expected = [] if column is None else [(prefix + f"total@10.{column}", 5)]
             self.assertCountEqual(self.db.execute(
                 "SELECT node, line FROM bindings WHERE path=? AND role='py_result'", (path,)
             ), expected)
-            self.assertEqual(list(self.db.execute(
-                "SELECT node, line FROM bindings WHERE path=? AND role='py_argument'", (path,)
-            )), [(prefix + "total", 5)])
+            self.assertCountEqual(self.db.execute(
+                "SELECT role, node, line FROM bindings WHERE path=? "
+                "AND role IN ('py_calls', 'py_argument')", (path,)
+            ), [("py_calls", caller, 5), ("py_argument", prefix + "total", 5)])
             digest = hashlib.sha256(code.encode()).hexdigest()
-            evidence = []
+            call = self.link(caller, target)["evidence"][0]
+            self.assertEqual((call["path"], call["line"], call["digest"]), (path, 5, digest))
+            evidence = [call]
             for node in (target, prefix + "total@10.8", prefix + "total@10.16", prefix + "rest"):
                 direction = "forward" if node == target else "backward"
                 edges = graph.run(self.db, "code_slice", node=node, direction=direction)["evidence"]
@@ -462,7 +466,8 @@ def refund(total, fee):
         sibling = check("other", source, 16)
         swapped = source.replace("(fee, [convert(total), fee])", "(convert(total), [fee, fee])")
         ambiguous = swapped.replace("pass", "rows = [(fee, [total])]")
-        for code, column in ((swapped, 8), (ambiguous, None)):
+        escaped = source.replace("rows is not None", "rows is not None and expose(rows)")
+        for code, column in ((escaped, None), (source, 16), (swapped, 8), (ambiguous, None)):
             self.api.write_text(code)
             self.assertEqual(self.refresh(), 1)
             check("shop", code, column)

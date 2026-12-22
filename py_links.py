@@ -215,12 +215,35 @@ def reaching_literal(loop, start, offset, blocks, parents, writes):
     """Require the same fresh literal on every path, even for single-write locals."""
     name = loop.iter.id
 
-    def reads_name(expr):
-        return any(isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.id == name
-                   for n in ast.walk(expr))
+    def unsafe_read(stmt, header_only=False):
+        # Mark individual occurrences, never the whole expression. A BoolOp
+        # can return an operand unless its result is itself only truth-tested.
+        expr = statement_expr(stmt) if header_only else stmt
+        tests = {expr} if header_only and isinstance(stmt, (ast.If, ast.While)) else set()
+        pending = [expr]
+        while pending:
+            node = pending.pop()
+            pending.extend(ast.iter_child_nodes(node))
+            if isinstance(node, (ast.If, ast.While, ast.IfExp, ast.Assert)):
+                tests.add(node.test)
+            elif isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+                tests.add(node.operand)
+            elif isinstance(node, ast.BoolOp) and node in tests:
+                tests.update(node.values)
+            elif (isinstance(node, ast.Compare) and len(node.ops) == 1
+                  and isinstance(node.ops[0], (ast.Is, ast.IsNot))):
+                left, right = node.left, node.comparators[0]
+                if isinstance(right, ast.Constant) and right.value is None:
+                    tests.add(left)
+                if isinstance(left, ast.Constant) and left.value is None:
+                    tests.add(right)
+            elif (isinstance(node, ast.Name) and node.id == name
+                  and isinstance(node.ctx, ast.Load) and node not in tests):
+                return True
+        return False
 
     # An active iterator can observe modifications made between iterations.
-    if any(reads_name(stmt) for stmt in loop.body):
+    if any(unsafe_read(stmt) for stmt in loop.body):
         return None
     pending = [(start, offset)]
     seen = set()
@@ -242,7 +265,7 @@ def reaching_literal(loop, start, offset, blocks, parents, writes):
                 literal = stmt.value
                 break
             # Even a simple alias could expose a mutable row.
-            if reads_name(statement_expr(stmt)):
+            if unsafe_read(stmt, header_only=True):
                 return None
         else:
             for parent in parents[block]:
