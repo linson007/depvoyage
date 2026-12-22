@@ -260,6 +260,13 @@ func Dynamic(f func()) { f() }
             ("Retail", "Retail"), ("Pricing", None), ("Wholesale", "Wholesale"),
         ], reason="no_body")
 
+    def test_imported_promotion_across_embedding_edits(self):
+        self.check_promotion_edits([
+            ("pricing.Retail", "Retail"),
+            ("pricing.Pricing", None),
+            ("pricing.Wholesale", "Wholesale"),
+        ], imported=True, reason="no_body", prefix="/*😀*/ ", column=19)
+
     def test_ambiguous_promotion_across_embedding_edits(self):
         # The emoji occupies two UTF-16 units, four UTF-8 bytes and one code point.
         self.check_promotion_edits([
@@ -273,14 +280,15 @@ func Dynamic(f func()) { f() }
             ("Intermediate", "Retail"),
         ], declarations="type Intermediate struct { Retail }\n")
 
-    def check_promotion_edits(self, states, *, declarations="", reason=None, prefix="", column=12):
+    def check_promotion_edits(self, states, *, declarations="", imported=False,
+                              reason=None, prefix="", column=12):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "repos"
             shop = root / "shop"
             sibling = root / "sibling"
             shop.mkdir(parents=True)
             sibling.mkdir()
-            rates = """package rates
+            methods = """
 type Rate interface { Price(int, int) int }
 type Pricing interface { Rate }
 type Retail struct{}
@@ -288,6 +296,17 @@ type Wholesale struct{}
 func (Retail) Price(count, fee int) int { return count + fee }
 func (Wholesale) Price(quantity, tax int) int { return quantity + tax }
 """
+            rates = "package rates" + methods
+            shop_batch = {"shop/api.go", "shop/rates.go"}
+            method_file = "shop/rates.go"
+            wrapper_header = rates + declarations
+            if imported:
+                (shop / "go.mod").write_text("module example.local/shop\n")
+                (shop / "pricing").mkdir()
+                method_file = "shop/pricing/rates.go"
+                (root / method_file).write_text("package pricing" + methods)
+                shop_batch.update({"shop/go.mod", method_file})
+                wrapper_header = 'package rates\nimport "example.local/shop/pricing"\n'
             api = shop / "api.go"
             api.write_text(f"""package rates
 func Bound(w Wrapper, units, extra int) int {{
@@ -316,20 +335,20 @@ func Dynamic(w Pricing) int { return w.Price(5, 6) }
             for step, (embedded, selected) in enumerate(states):
                 with self.subTest(step=step, embedded=embedded):
                     wrapper = f"type Wrapper struct {{ {embedded} }}\n"
-                    (shop / "rates.go").write_text(rates + declarations + wrapper)
+                    (shop / "rates.go").write_text(wrapper_header + wrapper)
                     with patch.object(
                         go_analysis, "compile_files", wraps=go_analysis.compile_files
                     ) as compile_go:
                         result = engine.index(db, root, go=True)
                     self.assertEqual(result["errors"], [])
-                    batches = [{"shop/api.go", "shop/rates.go"}]
+                    batches = [shop_batch]
                     if baseline is None:
                         batches.append({"sibling/api.go", "sibling/rates.go"})
                         visible = self.scoped(database, "shop")
                         neighbor = self.scoped(database, "sibling")
                         baseline = self.snapshot(neighbor)
                     self.assertCountEqual([set(c.args[0]) for c in compile_go.call_args_list], batches)
-                    self.assertEqual(result["reindexed"], 2 * len(batches))
+                    self.assertEqual(result["reindexed"], sum(map(len, batches)))
                     self.assertEqual(self.snapshot(neighbor), baseline)
                     self.assertCountEqual(
                         neighbor.execute("SELECT src, dst FROM edges WHERE rel='go_calls'"),
@@ -353,11 +372,11 @@ func Dynamic(w Pricing) int { return w.Price(5, 6) }
                         if selected is None:
                             samples.append(dict(ref, column=column, name="Price", reason=reason))
                         excerpt = graph.run(visible, "get_evidence", **ref)["untrusted_excerpt"]
-                        self.assertIn("return " + call, excerpt)
+                        self.assertIn(prefix + "return " + call, excerpt)
                         caller = f"go:shop/api.go.{name}"
                         for receiver, first, second in (("Retail", "count", "fee"),
                                                         ("Wholesale", "quantity", "tax")):
-                            target = f"go:shop/rates.go.{receiver}.Price"
+                            target = f"go:{method_file}.{receiver}.Price"
                             for src, rel, dst in (
                                 (caller, "go_calls", target),
                                 (f"value:{caller}:units", "go_flows", f"value:{target}:{first}"),
