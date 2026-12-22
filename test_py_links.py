@@ -1,10 +1,14 @@
+import ast
+import hashlib
 import sqlite3
 import tempfile
+import tracemalloc
 import unittest
 from pathlib import Path
 
 import engine
 import graph
+import py_links
 
 CLIENT = """from .money import convert as normalize
 
@@ -17,6 +21,49 @@ HELPER = """def convert(value):
 """
 CALLER = "python:shop/api.py.refund"
 TARGET = "python:shop/money.py.convert"
+
+
+class LocalVersions(unittest.TestCase):
+    def test_wide_loop(self):
+        count = 256
+        source = ["def run(active):"]
+        source.extend(f"    x{i} = 0" for i in range(count))
+        source.append("    while active:")
+        source.extend(f"        x{i} = x{i} + 1" for i in range(count))
+        tree = ast.parse("\n".join(source))
+        # Exclude parsing. Per-statement maps of all locals exceed this
+        # budget even at this modest size.
+        tracing = tracemalloc.is_tracing()
+        if not tracing:
+            tracemalloc.start()
+        try:
+            versions = py_links.local_versions(tree)
+            if not tracing:
+                self.assertLess(tracemalloc.get_traced_memory()[1], 8 * 1024 * 1024)
+        finally:
+            if not tracing:
+                tracemalloc.stop()
+        body = tree.body[0].body
+        for initial, update in zip(body, body[-1].body):
+            self.assertCountEqual(versions[update.value.left], [
+                versions[initial.targets[0]][0], versions[update.targets[0]][0]
+            ])
+
+    def test_entry_loop_stops_at_last_live_write(self):
+        tree = ast.parse("""def run(x):
+    while x:
+        x = 1
+        if stop:
+            x = 2
+            return x
+        x = 3
+    return x
+""")
+        versions = py_links.local_versions(tree)
+        loop, result = tree.body[0].body
+        for read in (loop.test, result.value):
+            self.assertCountEqual(versions[read], ["x", "x@7.8"])
+            self.assertNotIn("x@5.12", versions[read])
 
 
 class PythonLinks(unittest.TestCase):
@@ -124,3 +171,102 @@ def refund(order):
         self.refresh()
         graph.restrict(self.db, ["other"])
         self.assertFalse(self.link()["path_found"])
+
+    def test_loop_imports_scoped_refresh(self):
+        source = """from .money import convert
+
+def refund(total, order):
+    amount = order.base
+    while order.more:
+        amount: int = convert(value=total)
+        if order.stop:
+            total = order.invalid
+            raise ValueError(total)
+            amount = convert(total)
+        total = order.next
+    return amount
+    convert(order.dead)
+"""
+        self.api.write_text(source)
+        other = self.root / "other"
+        other.mkdir()
+        (other / "api.py").write_text(source)
+        (other / "money.py").write_text(HELPER)
+        self.assertEqual(self.refresh(), 3)
+
+        def check(folder, code, arguments):
+            caller = CALLER.replace("shop", folder)
+            target = TARGET.replace("shop", folder)
+            prefix = "value:" + caller + ":"
+            edges = graph.run(self.db, "code_slice", node=caller, direction="backward")["evidence"]
+            self.assertEqual({e["path"] for e in edges}, {folder + "/api.py", folder + "/money.py"})
+            self.assertEqual(
+                {e["source"] for e in edges if e["line"] == 12},
+                {prefix + "amount@4.4", prefix + "amount@6.8"},
+            )
+            links = [e for e in edges if e["relation"].startswith("py_")]
+            self.assertEqual(
+                {(e["source"], e["target"]) for e in links},
+                {(target, prefix + "amount@6.8"), (caller, target)}
+                | {(prefix + name, "value:" + target + ":value") for name in arguments},
+            )
+            for edge in links:
+                self.assertEqual((edge["line"], edge["digest"]), (6, hashlib.sha256(code.encode()).hexdigest()))
+                self.assertEqual(edge["definition"], {
+                    "path": folder + "/money.py", "line": 1,
+                    "digest": hashlib.sha256(HELPER.encode()).hexdigest(),
+                })
+            calls = self.db.execute(
+                "SELECT line FROM bindings WHERE node=? AND role='py_calls'", (caller,)
+            )
+            self.assertEqual(list(calls), [(6,)])
+
+        check("shop", source, {"total", "total@11.8"})
+        start = "value:" + CALLER + ":order.next"
+        forward = graph.run(self.db, "code_slice", node=start, direction="forward")["evidence"]
+        self.assertEqual({e["line"] for e in forward}, {11, 6, 2, 12})
+        self.assertIn(CALLER, {e["target"] for e in forward})
+        self.assertNotIn("other/", str(forward))
+
+        edited = source.replace("total = order.next", "pass")
+        self.api.write_text(edited)
+        self.assertEqual(self.refresh(), 1)
+        check("shop", edited, {"total"})
+        check("other", source, {"total", "total@11.8"})
+        self.assertFalse(self.link(start, "value:" + TARGET + ":value")["path_found"])
+        clean = sqlite3.connect(":memory:")
+        self.addCleanup(clean.close)
+        self.assertEqual(engine.index(clean, self.root)["errors"], [])
+        for table in ("files", "edges", "bindings", "regions", "excerpts", "words"):
+            sql = f"SELECT * FROM {table}"
+            self.assertEqual(sorted(self.db.execute(sql)), sorted(clean.execute(sql)), table)
+
+    def test_loop_without_back_edge(self):
+        self.api.write_text("""from .money import convert
+
+def refund(total):
+    amount = total
+    while total:
+        amount = convert(total)
+        if total < 0:
+            return total
+        else:
+            raise ValueError(amount)
+        convert(total)
+    return amount
+
+def stopped(total):
+    if total:
+        return total
+    else:
+        raise ValueError(total)
+    convert(total)
+""")
+        self.refresh()
+        result = graph.run(self.db, "code_slice", node=CALLER, direction="backward")
+        self.assertNotIn(TARGET, str(result))
+        self.assertEqual({e["line"] for e in result["evidence"]}, {4, 5, 7, 8, 12})
+        raised = graph.run(self.db, "code_slice", node=f"raise:{CALLER}:10", direction="backward")
+        self.assertIn(TARGET, str(raised))
+        calls = self.db.execute("SELECT line FROM bindings WHERE role='py_calls'")
+        self.assertEqual(list(calls), [(6,)])

@@ -63,11 +63,17 @@ def search(db, intent):
     ]
 
 
+# Same-file call inputs share a destination with the callee's return inputs.
+# Keep their roles distinct during traversal and preserve public evidence labels.
+CALL_INPUTS = {"call_controls": "controls", "call_flows_to": "flows_to", "call_returns_to": "returns_to"}
+RETURN_INPUTS = {"flows_to", "controls", "returns_to", "py_result"}
+
+
 def fact(db, row, revisions):
     src, rel, dst, path, line, digest, *definition = row
     result = {
         "source": src,
-        "relation": rel,
+        "relation": CALL_INPUTS.get(rel, rel),
         "target": dst,
         "evidence": f"{path}:{line}",
         "path": path,
@@ -103,15 +109,25 @@ def get_evidence(db, path, line, digest):
     return {"untrusted_excerpt": row[0]}
 
 
+def slice_boundary(node, relation, direction):
+    # Python function nodes represent both the caller and its return value.
+    # Entering through one role must not imply a dependency on the other.
+    if not node.startswith("python:"):
+        return False
+    if direction == "forward":
+        return relation in RETURN_INPUTS
+    return relation.startswith("calls") or relation in ("publishes", "py_calls")
+
+
 def walk(db, seeds, depth, direction="both", end=None, *, code_only=False, relations=None):
     revisions = {}
-    queue = deque((node, []) for node in seeds[:5])
-    seen = set(seeds[:5])
+    queue = deque((node, False, []) for node in seeds[:5])
+    seen = {(node, False) for node in seeds[:5]}
     facts = {}
     limited = len(seeds) > 5
     found = None
     while queue:
-        node, trail = queue.popleft()
+        node, boundary, trail = queue.popleft()
         if node == end and (
             trail or db.execute("SELECT 1 FROM edges WHERE src=? OR dst=? LIMIT 1", (node, node)).fetchone()
         ):
@@ -137,15 +153,21 @@ def walk(db, seeds, depth, direction="both", end=None, *, code_only=False, relat
             forward = (src == node) != (rel in REVERSE)
             if rel != "resolves_to" and direction != "both" and forward != (direction == "forward"):
                 continue
+            if boundary:
+                if direction == "forward" and rel not in ("returns_to", "call_returns_to", "py_result"):
+                    continue
+                if direction == "backward" and rel in RETURN_INPUTS:
+                    continue
             if row not in facts:
                 if len(facts) == LIMIT:
                     limited = True
                     break
                 facts[row] = fact(db, row, revisions)
             other = dst if src == node else src
-            if other not in seen:
-                seen.add(other)
-                queue.append((other, trail + [facts[row]]))
+            key = (other, code_only and slice_boundary(other, rel, direction))
+            if key not in seen:
+                seen.add(key)
+                queue.append((*key, trail + [facts[row]]))
     evidence = list(facts.values()) if end is None else (found or [])
     urls = {
         e["target"] for e in evidence if e["relation"].startswith("calls_") and e["target"].startswith("url:")

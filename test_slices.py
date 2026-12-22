@@ -1,3 +1,4 @@
+import hashlib
 import sqlite3
 import tempfile
 import unittest
@@ -124,3 +125,109 @@ class SliceTests(unittest.TestCase):
         self.assertEqual(result["regions"], [])
         with self.assertRaises(ValueError):
             graph.run(self.db, "code_slice", node="value:unknown", direction="both")
+
+    def test_loop_carried_reads_and_terminating_arms(self):
+        source = """def run(order):
+    price = order.base
+    while price:
+        requests.post("https://billing.example/before", json=price)
+        if order.stop:
+            if order.reject:
+                price = order.invalid
+                raise ValueError(price)
+            else:
+                price = order.refund
+                return price
+            requests.post("https://billing.example/dead", json=price)
+        price = order.transient
+        price: int = order.current
+    requests.post("https://billing.example/after", json=price)
+"""
+        self.file.write_text(source)
+        self.assertEqual(engine.index(self.db, self.root)["errors"], [])
+        scope = "python:shop/api.py.run"
+        prefix = "value:" + scope + ":"
+        digest = hashlib.sha256(source.encode()).hexdigest()
+        for endpoint, line in (("before", 4), ("after", 15)):
+            edges = self.backward(endpoint)["evidence"]
+            self.assertEqual(
+                {e["source"] for e in edges if e["line"] == line and e["relation"] == "flows_to"},
+                {prefix + "price@2.4", prefix + "price@14.8"},
+            )
+            self.assertEqual({e["line"] for e in edges} - {3}, {2, 14, line})
+            self.assertEqual({(e["path"], e["digest"]) for e in edges}, {("shop/api.py", digest)})
+        self.assertFalse(self.backward("dead")["evidence"])
+        for field, lines in (("base", {2, 3, 4, 8, 11, 15}), ("current", {14, 3, 4, 8, 11, 15}),
+                             ("invalid", {7, 8}), ("refund", {10, 11}), ("transient", {13})):
+            edges = graph.run(self.db, "code_slice", node=prefix + "order." + field,
+                              direction="forward")["evidence"]
+            self.assertEqual({e["line"] for e in edges if e["relation"] == "flows_to"}, lines)
+            if field in ("invalid", "refund"):
+                self.assertFalse(any("billing.example" in e["target"] for e in edges))
+
+    def test_unsupported_loop_falls_back(self):
+        self.file.write_text("""def run(order):
+    price = order.base
+    while order.more:
+        price = order.next
+        break
+    requests.post("https://billing.example/all", json=price)
+""")
+        engine.index(self.db, self.root)
+        edges = self.backward("all")["evidence"]
+        self.assertEqual({e["line"] for e in edges}, {2, 3, 4, 6})
+        self.assertNotIn("price@", str(edges))
+
+    def test_local_call_inputs_reach_effects_but_return_inputs_do_not(self):
+        self.file.write_text("""def send(payload, receipt):
+    requests.post("https://billing.example/send")
+    if receipt:
+        return receipt
+
+def run(enabled, data):
+    if enabled:
+        send(data, None)
+""")
+        self.assertEqual(engine.index(self.db, self.root)["errors"], [])
+        prefix = "value:python:shop/api.py."
+        url = "url:https://billing.example/send"
+        backward = self.backward("send")["evidence"]
+        for name in ("run:enabled", "run:data", "send:receipt"):
+            with self.subTest(name=name):
+                node = prefix + name
+                forward = graph.run(self.db, "code_slice", node=node, direction="forward")["evidence"]
+                expected = name.startswith("run:")
+                self.assertEqual(node in {e["source"] for e in backward}, expected)
+                self.assertEqual(url in {e["target"] for e in forward}, expected)
+        self.assertNotIn(3, {e["line"] for e in backward})
+        self.assertNotIn(4, {e["line"] for e in backward})
+
+    def test_guarded_zero_argument_call_and_nested_result(self):
+        self.file.write_text("""def prepare(token):
+    requests.post("https://billing.example/audit")
+    return token
+
+def send(payload):
+    requests.post("https://billing.example/send")
+
+def dispatch():
+    send(prepare("sample"))
+
+def run(enabled):
+    if enabled:
+        dispatch()
+""")
+        self.assertEqual(engine.index(self.db, self.root)["errors"], [])
+        scope = "python:shop/api.py."
+        backward = self.backward("send")["evidence"]
+        self.assertIn(("controls", scope + "dispatch", 13),
+                      {(e["relation"], e["target"], e["line"]) for e in backward})
+        self.assertIn(("returns_to", scope + "send", 9),
+                      {(e["relation"], e["target"], e["line"]) for e in backward})
+        for name in ("run:enabled", "prepare:token"):
+            node = "value:" + scope + name
+            self.assertIn(node, {e["source"] for e in backward})
+            forward = graph.run(self.db, "code_slice", node=node, direction="forward")["evidence"]
+            targets = {e["target"] for e in forward}
+            self.assertIn("url:https://billing.example/send", targets)
+            self.assertEqual("url:https://billing.example/audit" in targets, name == "run:enabled")

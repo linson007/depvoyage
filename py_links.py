@@ -52,33 +52,82 @@ def imported_name(expr, aliases, globals_, local):
     return ".".join(aliases[expr.id] + attrs[::-1])
 
 
-def local_versions(tree):
-    """Map simple local writes and reads to reaching names shared by both extractors."""
-    versions = {}
+def successors(statements, following, edges):
+    """Wire a supported block backwards, returning its entry statement."""
+    for stmt in reversed(statements):
+        if isinstance(stmt, ast.If):
+            edges[stmt] = (
+                successors(stmt.body, following, edges),
+                successors(stmt.orelse, following, edges),
+            )
+        elif isinstance(stmt, ast.While):
+            edges[stmt] = (successors(stmt.body, stmt, edges), following)
+        elif isinstance(stmt, (ast.Return, ast.Raise)):
+            edges[stmt] = ()
+        else:
+            edges[stmt] = (following,)
+        following = stmt
+    return following
 
-    def block(statements, state, writes):
-        for stmt in statements:
-            if isinstance(stmt, ast.If):
-                read(stmt.test, state)
-                yes = block(stmt.body, state.copy(), writes)
-                no = block(stmt.orelse, state.copy(), writes)
-                for name in yes.keys() | no.keys():
-                    state[name] = yes.get(name, {name}) | no.get(name, {name})
+
+def live_blocks(body, unreachable):
+    """Group straight-line statements and link each block to its predecessors."""
+    edges = {}
+    entry = successors(body, None, edges)
+    leaders = {entry}
+    # Split at branch destinations and joins.
+    seen = set()
+    for targets in edges.values():
+        for dest in targets:
+            if len(targets) > 1 or dest in seen:
+                leaders.add(dest)
+            seen.add(dest)
+
+    blocks = {}
+    parents = {entry: [None]}  # Original inputs, even if entry is a loop test.
+    pending = [entry]
+    while pending:
+        start = pending.pop()
+        block = blocks[start] = [start]
+        targets = edges[start]
+        while len(targets) == 1 and targets[0] is not None and targets[0] not in leaders:
+            block.append(targets[0])
+            targets = edges[targets[0]]
+        for dest in targets:
+            if dest is None:
                 continue
-            # Evaluate the entire RHS (including call arguments) before rebinding.
-            read(stmt, state)
-            target = writes.get(stmt)
-            if target is not None:
-                version = f"{target.id}@{target.lineno}.{target.col_offset}"
-                versions[target] = (version,)
-                state[target.id] = {version}
-        return state
+            if dest not in parents:
+                parents[dest] = []
+                pending.append(dest)
+            parents[dest].append(start)
+    if unreachable is not None:
+        live = {stmt for block in blocks.values() for stmt in block}
+        unreachable.update(edges.keys() - live)
+    return blocks, parents
 
-    def read(expr, state):
-        for node in ast.walk(expr):
-            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in state:
-                versions[node] = tuple(sorted(state[node.id]))
 
+def incoming_versions(start, name, parents, last):
+    """Stop each backward path at its nearest write or the function entry."""
+    pending = parents[start].copy()
+    seen = set()
+    values = set()
+    while pending:
+        block = pending.pop()
+        if block in seen:
+            continue
+        seen.add(block)
+        if block is None:
+            values.add(name)
+        elif name in last[block]:
+            values.add(last[block][name])
+        else:
+            pending.extend(parents[block])
+    return tuple(sorted(values))
+
+
+def local_versions(tree, unreachable=None):
+    """Map simple writes and reads to reaching names and flag dead statements."""
+    versions = {}
     for fn in ast.walk(tree):
         if not isinstance(fn, FUNCTION):
             continue
@@ -92,6 +141,8 @@ def local_versions(tree):
                 target = stmt.targets[0]
             elif isinstance(stmt, ast.AnnAssign) and stmt.value is not None:
                 target = stmt.target
+            elif isinstance(stmt, ast.While) and not stmt.orelse:
+                continue
             elif isinstance(stmt, (ast.NamedExpr, ast.Lambda, ast.comprehension)):
                 break
             elif isinstance(stmt, ast.stmt) and not isinstance(
@@ -107,12 +158,37 @@ def local_versions(tree):
                 repeated.add(target.id)
             seen.add(target.id)
         else:
-            if repeated:
-                block(fn.body, {}, {s: t for s, t in writes.items() if t.id in repeated})
+            sites = {
+                stmt: (t.id, f"{t.id}@{t.lineno}.{t.col_offset}")
+                for stmt, t in writes.items() if t.id in repeated
+            }
+            blocks, parents = live_blocks(fn.body, unreachable)
+            # Only writes within a block need storage. A back edge can see
+            # the block's final write even before its first assignment.
+            last = {
+                start: dict(sites[stmt] for stmt in block if stmt in sites)
+                for start, block in blocks.items()
+            }
+            for start, block in blocks.items():
+                current = {}
+                for stmt in block:
+                    expr = stmt.test if isinstance(stmt, (ast.If, ast.While)) else stmt
+                    for node in ast.walk(expr):
+                        if not isinstance(node, ast.Name) or not isinstance(node.ctx, ast.Load):
+                            continue
+                        if node.id not in repeated:
+                            continue
+                        if node.id not in current:
+                            current[node.id] = incoming_versions(start, node.id, parents, last)
+                        if current[node.id] != (node.id,):
+                            versions[node] = current[node.id]
+                    if stmt in sites:
+                        name, version = sites[stmt]
+                        versions[writes[stmt]] = current[name] = (version,)
     return versions
 
 
-def bindings(path, source, tree, versions):
+def bindings(path, source, tree, versions, unreachable=()):
     """A key contains the permission scope, dotted symbol and argument slot."""
     parts = list(PurePosixPath(path).with_suffix("").parts)
     unit = parts.pop(0) if len(parts) > 1 else ""
@@ -147,6 +223,8 @@ def bindings(path, source, tree, versions):
             pending = [(stmt, None)]
         while pending:
             node, parent = pending.pop()
+            if node in unreachable:
+                continue
             if isinstance(
                 node,
                 (

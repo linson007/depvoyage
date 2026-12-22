@@ -104,7 +104,8 @@ def destination(path, kind, value):
 class PythonGraph(Extract):
     """Syntactic dependencies. Use reaching definitions for supported local reassignments."""
 
-    def __init__(self, path, tree, versions):
+    def __init__(self, path, tree, versions, unreachable):
+        self.unreachable = unreachable
         self.versions = versions
         super().__init__(path)
         self.path = path
@@ -113,6 +114,10 @@ class PythonGraph(Extract):
         self.assigned = set()
         self.guards = []
         self.in_function = False
+
+    def visit(self, node):
+        if node not in self.unreachable:
+            return super().visit(node)
 
     def visit_FunctionDef(self, node):
         previous = self.in_function, self.guards, self.assigned
@@ -128,11 +133,12 @@ class PythonGraph(Extract):
     def variable(self, name):
         return f"value:{self.scope}:{name}"
 
-    def flow(self, expr, target, line):
+    def flow(self, expr, target, line, *, call_input=False):
         if not self.in_function:
             return
-        for guard in self.guards:
-            self.edges.append((guard, "controls", target, line))
+        if not call_input:  # visit_Call emits guards once, including zero-argument calls.
+            for guard in self.guards:
+                self.edges.append((guard, "controls", target, line))
         if expr is None:
             return
         names = set()
@@ -146,9 +152,11 @@ class PythonGraph(Extract):
                 and isinstance(node.func, ast.Name)
                 and node.func.id in self.functions
             ):
-                self.edges.append((self.module + "." + node.func.id, "returns_to", target, line))
+                relation = "call_returns_to" if call_input else "returns_to"
+                self.edges.append((self.module + "." + node.func.id, relation, target, line))
+        relation = "call_flows_to" if call_input else "flows_to"
         for name in sorted(names - self.functions):
-            self.edges.append((self.variable(name), "flows_to", target, line))
+            self.edges.append((self.variable(name), relation, target, line))
 
     def visit_Assign(self, node):
         for target in node.targets:
@@ -167,6 +175,10 @@ class PythonGraph(Extract):
         self.flow(node.value, self.scope, node.lineno)
         self.generic_visit(node)
 
+    def visit_Raise(self, node):
+        self.flow(node, f"raise:{self.scope}:{node.lineno}", node.lineno)
+        self.generic_visit(node)
+
     def visit_If(self, node):
         self.visit(node.test)
         for outcome, body in (("true", node.body), ("false", node.orelse)):
@@ -178,6 +190,8 @@ class PythonGraph(Extract):
             for stmt in body:
                 self.visit(stmt)
             self.guards.pop()
+
+    visit_While = visit_If
 
     def visit_Call(self, node):
         self.generic_visit(node)
@@ -197,19 +211,21 @@ class PythonGraph(Extract):
                 or isinstance(arg, ast.Attribute)
                 or (isinstance(arg, ast.Name) and arg.id in self.assigned)
             ):
-                self.flow(arg, target, node.lineno)
+                self.flow(arg, target, node.lineno, call_input=rel == "calls")
+        control = "call_controls" if rel == "calls" else "controls"
         for guard in self.guards:
-            self.edges.append((guard, "controls", target, node.lineno))
+            self.edges.append((guard, control, target, node.lineno))
 
 
 def python(path, source, regions=None, ports=None):
     tree = ast.parse(source)
-    versions = local_versions(tree)
+    unreachable = set()
+    versions = local_versions(tree, unreachable)
     if ports is not None:
-        ports.extend(bindings(path, source, tree, versions))
+        ports.extend(bindings(path, source, tree, versions, unreachable))
     if regions is not None:
         regions.extend(python_regions(tree))
-    visitor = PythonGraph(path, tree, versions)
+    visitor = PythonGraph(path, tree, versions, unreachable)
     visitor.visit(tree)
     return list(dict.fromkeys(visitor.edges))
 
