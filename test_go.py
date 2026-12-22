@@ -408,12 +408,20 @@ func Dynamic(w Pricing) int { return w.Price(5, 6) }
     def test_imported_pointer_receiver_across_embedding_edits(self):
         self.check_pointer_edits(imported=True)
 
-    def check_pointer_edits(self, *, imported):
+    def test_nested_pointer_receiver_across_embedding_edits(self):
+        self.check_pointer_edits(imported=False, nested=True)
+
+    def test_imported_nested_pointer_receiver_across_embedding_edits(self):
+        self.check_pointer_edits(imported=True, nested=True)
+
+    def check_pointer_edits(self, *, imported, nested=False):
         methods = """
 type Retail struct{}
 func (*Retail) Price(count, fee int) int { return count + fee }
 """
         wrapper = "type Wrapper struct { %s }\n"
+        if nested:
+            wrapper = "type Intermediate struct { %s }\ntype Wrapper struct { Intermediate }\n"
         api = """package rates
 func Bound(w Wrapper, units, extra int) int {
     return w.Price(units, extra)
