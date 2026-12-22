@@ -72,6 +72,47 @@ def loop_targets(target):
     return names
 
 
+def match_row(pattern, value, sources):
+    """Collect expressions by write site. Discard all matches on any mismatch."""
+    if isinstance(pattern, ast.Name):
+        sources[pattern].append(value)
+        return True
+    if not isinstance(value, (ast.Tuple, ast.List)):
+        return False
+    items = value.elts
+    if any(isinstance(item, ast.Starred) for item in items):
+        return False
+    parts = pattern.elts
+    stars = sum(isinstance(part, ast.Starred) for part in parts)
+    if stars > 1 or len(items) < len(parts) - stars:
+        return False
+    if not stars and len(items) != len(parts):
+        return False
+    index = 0
+    for part in parts:
+        if isinstance(part, ast.Starred):
+            end = index + len(items) - len(parts) + 1
+            sources[part.value].extend(items[index:end])
+            index = end
+        else:
+            if not match_row(part, items[index], sources):
+                return False
+            index += 1
+    return True
+
+
+def loop_sources(loop):
+    """Map each target occurrence to its inputs, preserving header AST identities."""
+    targets = loop_targets(loop.target)
+    if targets is None:
+        return None
+    if isinstance(loop.target, (ast.Tuple, ast.List)) and isinstance(loop.iter, (ast.Tuple, ast.List)):
+        sources = {target: [] for target in targets}
+        if all(match_row(loop.target, row, sources) for row in loop.iter.elts):
+            return sources
+    return {target: [loop.iter] for target in targets}
+
+
 def successors(statements, following, edges, loop_test=None, loop_exit=None):
     """Wire a supported block backwards, returning its entry statement."""
     for stmt in reversed(statements):
@@ -250,6 +291,7 @@ def bindings(path, source, tree, versions, unreachable=()):
         return
     module = symtable.symtable(source, path, "exec")
     tables = {(t.get_name(), t.get_lineno()): t for t in module.get_children()}
+    loop_results = {}
     for stmt in tree.body:
         local = None
         caller = "python:" + path
@@ -279,6 +321,11 @@ def bindings(path, source, tree, versions, unreachable=()):
             ):
                 continue
             pending.extend((n, node) for n in ast.iter_child_nodes(node))
+            if isinstance(node, ast.For):
+                for target, inputs in (loop_sources(node) or {}).items():
+                    for expr in inputs:
+                        if isinstance(expr, ast.Call):
+                            loop_results.setdefault(expr, []).append(target)
             if not isinstance(node, ast.Call):
                 continue
             name = imported_name(node.func, aliases, module, local)
@@ -291,13 +338,11 @@ def bindings(path, source, tree, versions, unreachable=()):
                 if isinstance(value, (ast.Name, ast.Attribute)):
                     for value_name in versions.get(value, (ast.unparse(value),)):
                         yield f"{symbol}#{slot}", "py_argument", f"value:{caller}:{value_name}", node.lineno
-            targets = ()
+            targets = loop_results.get(node, ())
             if isinstance(parent, ast.Assign) and len(parent.targets) == 1:
                 targets = parent.targets
             elif isinstance(parent, ast.AnnAssign) and parent.value is node:
                 targets = [parent.target]
-            elif isinstance(parent, ast.For) and parent.iter is node:
-                targets = loop_targets(parent.target) or ()
             elif isinstance(parent, ast.Return):
                 yield symbol, "py_result", caller, node.lineno
             for target in targets:

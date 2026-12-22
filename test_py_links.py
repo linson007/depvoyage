@@ -360,6 +360,73 @@ def refund(total):
             ("py_result", prefix + "total@4.8", 4)])
         self.assertTrue(self.link(TARGET, prefix + "total@4.8")["path_found"])
 
+    def test_literal_unpack_import_refresh(self):
+        source = """from .money import convert
+
+def refund(total, fee):
+    for total, [total, *rest] in [
+        (fee, [convert(total), fee]),
+        (convert(fee), [fee, convert(fee)]),
+    ]:
+        return total
+    return total
+"""
+        self.api.write_text(source)
+        other = self.root / "other"
+        other.mkdir()
+        (other / "api.py").write_text(source)
+        (other / "money.py").write_text(HELPER)
+        self.assertEqual(self.refresh(), 3)
+
+        def check(folder, code, swapped=False):
+            path = folder + "/api.py"
+            caller = CALLER.replace("shop", folder)
+            target = TARGET.replace("shop", folder)
+            prefix = "value:" + caller + ":"
+            first, second = prefix + "total@4.8", prefix + "total@4.16"
+            expected = {(first if swapped else second, 5), (first, 6), (prefix + "rest", 6)}
+            self.assertCountEqual(self.db.execute(
+                "SELECT node, line FROM bindings WHERE path=? AND role='py_result'", (path,)
+            ), expected)
+            digest = hashlib.sha256(code.encode()).hexdigest()
+            evidence = []
+            for node, direction in ((target, "forward"), (first, "backward"),
+                                    (second, "backward"), (prefix + "rest", "backward")):
+                edges = graph.run(self.db, "code_slice", node=node, direction=direction)["evidence"]
+                evidence.append(edges)
+                self.assertEqual({(e["source"], e["target"], e["line"], e["path"], e["digest"])
+                                  for e in edges if e["relation"] == "py_result"},
+                                 {(target, name, line, path, digest) for name, line in expected
+                                  if direction == "forward" or name == node})
+                if direction == "backward":
+                    self.assertIn(("condition:" + caller + ":4:true", "controls", node),
+                                  {(e["source"], e["relation"], e["target"]) for e in edges})
+            self.assertEqual(list(self.db.execute(
+                "SELECT node FROM bindings WHERE path=? AND role='py_argument' AND line=5", (path,)
+            )), [(prefix + "total",)])
+            return evidence
+
+        check("shop", source)
+        sibling = check("other", source)
+        edited = source.replace("(fee, [convert(total), fee])", "(convert(total), [fee, fee])")
+        self.api.write_text(edited)
+        self.assertEqual(self.refresh(), 1)
+        check("shop", edited, swapped=True)
+        self.assertEqual(check("other", source), sibling)
+        self.assert_clean_rebuild()
+
+    def test_unknown_row_discards_partial_import_matches(self):
+        self.api.write_text("""from .money import convert
+
+def refund(total, rows):
+    for key, amount in [(total, convert(total)), *rows]:
+        return amount
+""")
+        self.assertEqual(self.refresh(), 1)
+        self.assertCountEqual(self.db.execute(
+            "SELECT role FROM bindings WHERE path='shop/api.py' AND role LIKE 'py_%'"
+        ), [("py_calls",), ("py_argument",)])
+
     def test_unpack_import_refresh(self):
         source = """from .money import convert
 

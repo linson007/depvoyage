@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from contracts import openapi
-from py_links import bindings, local_versions, loop_targets
+from py_links import bindings, local_versions, loop_sources
 from regions import python_regions
 
 VERBS = {"post", "put", "delete", "get", "patch"}
@@ -185,10 +185,10 @@ class PythonGraph(Extract):
     visit_While = visit_If
 
     def visit_For(self, node):
-        targets = loop_targets(node.target)
+        targets = loop_sources(node)
         if targets is None:
             return self.generic_visit(node)
-        self.visit_branches(node, node.iter, targets)
+        self.visit_branches(node, node.iter, targets.items())
 
     def visit_branches(self, node, expr, targets=()):
         self.visit(expr)
@@ -199,9 +199,10 @@ class PythonGraph(Extract):
             self.flow(expr, guard, node.lineno)
             self.guards.append(guard)
             if outcome == "true":
-                for target in targets:
+                for target, inputs in targets:
                     name = self.versions.get(target, (target.id,))[0]
-                    self.flow(expr, self.variable(name), node.lineno)
+                    # Group the original reads so even an empty capture gets one guard.
+                    self.flow(ast.Tuple(elts=inputs, ctx=ast.Load()), self.variable(name), node.lineno)
             for stmt in body:
                 self.visit(stmt)
             self.guards.pop()

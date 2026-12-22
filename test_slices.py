@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 import engine
+import extractors
 import graph
 
 CODE = """def run(order):
@@ -275,6 +276,67 @@ class SliceTests(unittest.TestCase):
         edges = self.backward("head")["evidence"]
         self.assertEqual({e["source"] for e in edges if e["target"] == prefix + "price@4.8"
                           and e["relation"] == "flows_to"}, {prefix + "items@3.4"})
+
+    def test_literal_unpack_data_and_shared_guard(self):
+        self.file.write_text("""def rate():
+    return 1
+
+def run(x, a, b, c, d, e, f):
+    for x, [x, *mid, last] in [(a, [x, rate(), b, c]), [d, (e, f)]]:
+        requests.post("https://billing.example/head", json=x)
+        x = last
+    return x
+""")
+        self.assertEqual(engine.index(self.db, self.root)["errors"], [])
+        prefix = "value:python:shop/api.py.run:"
+        guard = "condition:python:shop/api.py.run:5:true"
+        rate = "python:shop/api.py.rate"
+        expected = {
+            "x@5.8": {"a", "d"}, "x@5.12": {"x", "e"},
+            "mid": {"b"}, "last": {"c", "f"},
+        }
+        for name, fields in expected.items():
+            target = prefix + name
+            edges = graph.run(self.db, "code_slice", node=target, direction="backward")["evidence"]
+            direct = {(prefix + field, "flows_to") for field in fields}
+            direct.add((guard, "controls"))
+            if name == "mid":
+                direct.add((rate, "returns_to"))
+            self.assertEqual({(e["source"], e["relation"]) for e in edges
+                              if e["target"] == target}, direct)
+        for start, relation, name in ((rate, "returns_to", "mid"), (prefix + "a", "flows_to", "x@5.8"),
+                                      (prefix + "x", "flows_to", "x@5.12")):
+            edges = graph.run(self.db, "code_slice", node=start, direction="forward")["evidence"]
+            self.assertEqual({e["target"] for e in edges if e["source"] == start
+                              and e["relation"] == relation and e["line"] == 5}, {guard, prefix + name})
+        edges = self.backward("head")["evidence"]
+        self.assertEqual({e["source"] for e in edges if e["line"] == 6 and e["relation"] == "flows_to"},
+                         {prefix + "x@5.12"})
+        edges = graph.run(self.db, "code_slice", node="python:shop/api.py.run",
+                          direction="backward")["evidence"]
+        self.assertEqual({e["source"] for e in edges if e["line"] == 8},
+                         {prefix + "x", prefix + "x@7.8"})
+
+    def test_literal_unpack_fallback_and_empty_capture(self):
+        for row in ("unknown", "(c,)", "(c, d, e)", "(c, *rest)", "(c, unknown)"):
+            source = f"def run():\n    for x, [y, *z] in [(a, [b]), {row}]: pass"
+            edges = extractors.python("api.py", source)
+            for field in ("a", "b"):
+                self.assertEqual({dst.split(":")[-1] for src, rel, dst, _ in edges
+                                  if src.endswith(":" + field) and rel == "flows_to"
+                                  and dst.startswith("value:")}, {"x", "y", "z"}, row)
+        edges = extractors.python("api.py", "def run():\n    for x, *y, z in [(a,b)]: pass")
+        self.assertEqual([rel for _, rel, dst, _ in edges if dst.endswith(":y")], ["controls"])
+
+    def test_wide_literal_unpack(self):
+        width = 256
+        targets = ", ".join(f"t{i}" for i in range(width))
+        rows = ", ".join("(" + ", ".join(f"{r}{i}" for i in range(width)) + ")" for r in "ab")
+        edges = extractors.python("api.py", f"def run():\n    for {targets} in [{rows}]: pass")
+        prefix = "value:python:api.py.run:"
+        self.assertCountEqual([(src, dst) for src, rel, dst, _ in edges
+                               if rel == "flows_to" and dst.startswith(prefix)],
+                              [(prefix + f"{r}{i}", prefix + f"t{i}") for i in range(width) for r in "ab"])
 
     def test_unpack_guard_and_last_write(self):
         self.check_loop_slices("""def run(order, price):
