@@ -62,6 +62,7 @@ def index(
         CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY, value TEXT);
         CREATE TABLE IF NOT EXISTS revisions(prefix TEXT PRIMARY KEY, head TEXT);
         CREATE TABLE IF NOT EXISTS excerpts(path TEXT, line INTEGER, body TEXT, PRIMARY KEY(path,line));
+        CREATE TABLE IF NOT EXISTS call_gaps(path TEXT PRIMARY KEY, total INTEGER, samples TEXT);
         CREATE TABLE IF NOT EXISTS files(path TEXT PRIMARY KEY, digest TEXT, error TEXT);
         CREATE TABLE IF NOT EXISTS edges(path TEXT, src TEXT, rel TEXT, dst TEXT, line INTEGER);
         CREATE INDEX IF NOT EXISTS outgoing ON edges(src);
@@ -82,7 +83,7 @@ def index(
         if typescript:
             if not find_spec("tree_sitter") or not find_spec("tree_sitter_typescript"):
                 raise ValueError("Install requirements-languages.txt for --typescript")
-            version += ":ts1"
+            version += ":ts2"
             compilers[".ts"] = ts_analysis.compile_files
         if go:
             if not find_spec("tree_sitter") or not find_spec("tree_sitter_go"):
@@ -104,6 +105,7 @@ def index(
                 "regions",
                 "concepts",
                 "bindings",
+                "call_gaps",
             ):
                 db.execute(f"DELETE FROM {table}")
             db.execute("INSERT OR REPLACE INTO metadata VALUES('extractors',?)", (version,))
@@ -126,6 +128,7 @@ def index(
             "refreshed_at": datetime.now(timezone.utc).isoformat(),
             "mode": "git" if git_mode else "filesystem",
             "compilers": json.dumps(sorted(compilers)),
+            "typescript_diagnostics": "enabled" if typescript else "disabled",
         }
         db.executemany("INSERT OR REPLACE INTO metadata VALUES(?,?)", metadata.items())
         errors = db.execute("SELECT path,error FROM files WHERE error IS NOT NULL").fetchall()
@@ -241,13 +244,18 @@ def refresh_git(db, root, compilers):
 
 
 def store_compiled(db, files, analyze):
-    facts = analyze(files)
+    diagnostics = {}
+    if analyze is ts_analysis.compile_files:
+        facts = analyze(files, diagnostics=diagnostics)
+    else:
+        facts = analyze(files)
     for path, data in files.items():
-        store_file(db, path, data, hashlib.sha256(data).hexdigest(), list(dict.fromkeys(facts.get(path, []))))
+        extra = list(dict.fromkeys(facts.get(path, [])))
+        store_file(db, path, data, hashlib.sha256(data).hexdigest(), extra, gaps=diagnostics.get(path))
     return len(files)
 
 
-def store_file(db, path, data, digest, extra=()):
+def store_file(db, path, data, digest, extra=(), *, gaps=None):
     clear(db, path)
     error = None
     try:
@@ -261,7 +269,16 @@ def store_file(db, path, data, digest, extra=()):
     except (ValueError, SyntaxError, RecursionError, ImportError) as exc:
         edges, ports, error = [], [], type(exc).__name__
     db.execute("INSERT INTO files VALUES(?,?,?)", (path, digest, error))
-    lines = source.split("\n") if edges or ports else []
+    lines = source.split("\n") if edges or ports or gaps else []
+    if gaps:
+        for sample in gaps["samples"]:
+            line = sample["line"]
+            if not 1 <= line <= len(lines):
+                raise ValueError("Invalid compiler location")
+            db.execute("INSERT OR IGNORE INTO excerpts VALUES(?,?,?)", (path, line, lines[line - 1][:400]))
+        db.execute(
+            "INSERT INTO call_gaps VALUES(?,?,?)", (path, gaps["count"], json.dumps(gaps["samples"]))
+        )
     for symbol, role, node, line in ports:
         db.execute("INSERT INTO bindings VALUES(?,?,?,?,?)", (path, symbol, role, node, line))
         db.execute("INSERT OR IGNORE INTO excerpts VALUES(?,?,?)", (path, line, lines[line - 1][:400]))
@@ -280,7 +297,7 @@ def store_file(db, path, data, digest, extra=()):
 
 
 def clear(db, path):
-    for table in ("words", "edges", "files", "excerpts", "regions", "concepts", "bindings"):
+    for table in ("words", "edges", "files", "excerpts", "regions", "concepts", "bindings", "call_gaps"):
         db.execute(f"DELETE FROM {table} WHERE path=?", (path,))
 
 

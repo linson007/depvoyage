@@ -172,9 +172,23 @@ def walk(db, seeds, depth, direction="both", end=None, *, code_only=False, relat
     return result
 
 
+def unresolved_calls(db):
+    total = db.execute("SELECT coalesce(sum(total),0) FROM call_gaps JOIN files USING(path)").fetchone()[0]
+    samples = []
+    rows = db.execute("""
+        SELECT path,digest,samples FROM call_gaps JOIN files USING(path) ORDER BY path LIMIT 25""")
+    for path, digest, encoded in rows:
+        for site in json.loads(encoded)[: 25 - len(samples)]:
+            samples.append({"path": path, "digest": digest, **site})
+        if len(samples) == 25:
+            break
+    return {"count": total, "samples": samples, "truncated": total > len(samples)}
+
+
 def index_status(db):
     """Aggregate only scoped tables. Revisions require a visible source path."""
     metadata = dict(db.execute("SELECT key,value FROM metadata"))
+    calls = unresolved_calls(db) if metadata.get("typescript_diagnostics") == "enabled" else None
     total, failed = db.execute("SELECT count(*),count(error) FROM files").fetchone()
     revisions = db.execute("""
         SELECT prefix,head FROM revisions WHERE prefix IN (
@@ -196,7 +210,8 @@ def index_status(db):
         "unresolved_targets": db.execute(
             "SELECT count(*) FROM edges WHERE dst LIKE 'unresolved:%'"
         ).fetchone()[0],
-        "truncated": len(revisions) > 25 or failed > 25,
+        "typescript_unresolved_calls": calls,
+        "truncated": len(revisions) > 25 or failed > 25 or bool(calls and calls["truncated"]),
         "scope": "Counts cover accessible files only. Refresh time and compiler settings describe the index. Missing edges can go undetected.",
     }
 
@@ -292,7 +307,7 @@ TOOLS = [
     ),
     tool(
         index_status,
-        "Check refresh time, visible revisions, parse errors and enabled compiler modes.",
+        "Check refresh time, visible revisions, parse errors and unresolved TypeScript calls.",
         {},
         [],
     ),
@@ -361,7 +376,7 @@ def restrict(db, prefixes):
     with db:
         db.execute("CREATE TEMP TABLE permitted(prefix TEXT PRIMARY KEY)")
         db.executemany("INSERT OR IGNORE INTO permitted VALUES(?)", ((p + "/",) for p in prefixes))
-        for table in ("files", "edges", "words", "excerpts", "regions", "concepts", "bindings"):
+        for table in ("files", "edges", "words", "excerpts", "regions", "concepts", "bindings", "call_gaps"):
             db.execute(f"""CREATE TEMP VIEW {table} AS SELECT * FROM main.{table}
                            WHERE substr(path,1,instr(path,'/')) IN (SELECT prefix FROM permitted)""")
 

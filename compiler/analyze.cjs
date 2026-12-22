@@ -24,6 +24,33 @@ const host = {
 const program = ts.createProgram([...files.keys()], options, host);
 const checker = program.getTypeChecker();
 const output = new Map();
+const unresolved = new Map();
+
+function recordGap(call) {
+  const source = call.getSourceFile();
+  const path = id(source);
+  if (!unresolved.has(path)) unresolved.set(path, {count: 0, samples: []});
+  const gaps = unresolved.get(path);
+  gaps.count++;
+  if (gaps.samples.length >= 25) return;
+  const decl = checker.getResolvedSignature(call)?.declaration;
+  const reason = !decl ? "no_declaration" : !decl.body ? "no_body" : "unsupported_declaration";
+  const start = call.getStart();
+  let pos = source.getLineAndCharacterOfPosition(start);
+  // Match LF-delimited excerpts even for raw input with lone CR or Unicode separators.
+  if (/\r(?!\n)|[\u2028\u2029]/.test(source.text)) {
+    const prefix = source.text.slice(0, start);
+    pos = {line: prefix.split("\n").length - 1, character: start - prefix.lastIndexOf("\n") - 1};
+  }
+  const expr = call.expression;
+  const name = ts.isIdentifier(expr) ? expr :
+    ts.isPropertyAccessExpression(expr) && ts.isIdentifier(expr.name) ? expr.name : undefined;
+  gaps.samples.push({
+    line: pos.line + 1, column: pos.character + 1, reason,
+    name: name && name.text.length <= 80 ? name.text : null
+  });
+}
+
 const id = source => source.fileName.slice(1);
 const line = node => node.getSourceFile().getLineAndCharacterOfPosition(node.getStart()).line + 1;
 
@@ -145,6 +172,8 @@ function visit(node, guards = []) {
         const formal = fn.parameters[i];
         if (formal && !formal.dotDotDotToken) dependencies(arg, value(formal.name), node);
       });
+    } else {
+      recordGap(node);
     }
     if (node.expression.getText() === "fetch" && node.arguments.length &&
         ts.isStringLiteral(node.arguments[0])) {
@@ -161,4 +190,4 @@ function visit(node, guards = []) {
 for (const source of program.getSourceFiles()) {
   if (!source.isDeclarationFile) visit(source);
 }
-process.stdout.write(JSON.stringify([...output.values()]));
+process.stdout.write(JSON.stringify({edges: [...output.values()], unresolved: [...unresolved]}));

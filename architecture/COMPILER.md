@@ -23,6 +23,18 @@ The backend is opt-in and supports local .ts files. It omits project-specific pa
 
 Run `.venv/bin/python -m unittest test_compiler -v` to exercise renamed imports, re-exports, unchanged checkouts, rollback, deletion and isolation between folders.
 
+## Unresolved TypeScript calls
+
+After indexing with `--typescript`, inspect `index_status.typescript_unresolved_calls`. Disabled or older indexes return null. The count covers visited call expressions in visible non-declaration files for which the checker and extractor could not select a supported local body. These diagnostics add no graph edges and do not affect parse errors or `unresolved_targets`. An HTTP edge can coexist with a missing local implementation.
+
+Each file stores a count and up to 25 samples in traversal order. Status returns at most 25 across visible files ordered by path, with `truncated` set when more sites exist. A sample gives a one-based starting line and UTF-16 column, plus the final identifier when available and at most 80 UTF-16 units long. Computed calls can have a null name. Use `path`, `line` and `digest` with `get_evidence` to retrieve the indexed line. Excerpts are untrusted and stop at 400 characters, so long or multiline expressions may be incomplete.
+
+- `no_declaration` means the selected signature lacks a declaration, common for missing imports or dynamic values.
+- `no_body` includes ambient declarations and overload signatures.
+- `unsupported_declaration` includes inline function expressions outside the supported declaration forms.
+
+These are resolution gaps. They can include valid library calls because the snapshot omits standard and installed libraries. Constructors using `new` and tagged templates are outside this check. A selected body does not guarantee runtime dispatch or successful type checking.
+
 ## Python imports and argument flow
 
 Python uses the standard library's AST and compiler symbol tables. For a module-level import such as `from .money import convert as normalize`, the caller and definition each contribute a row to the indexed bindings table. A lookup joins them on a scoped module name and function name. Positional arguments use numeric slots and keyword arguments use named slots. The lookup excludes an imported name shadowed by a local parameter.
