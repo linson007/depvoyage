@@ -309,6 +309,44 @@ class SliceTests(unittest.TestCase):
                           and e["relation"] == "flows_to" and e["target"].startswith(prefix)},
                          {prefix + name for name in ("key", "price@4.20", "tail")})
 
+    def test_awaited_iterable_slices(self):
+        (self.file.parent / "money.py").write_text("""async def rows(value, *, rate):
+    return value, rate
+""")
+        factory = "python:shop/money.py.rows"
+        prefix = "value:python:shop/api.py.run:"
+        for modifier, column in (("", 8), ("async ", 14)):
+            with self.subTest(modifier=modifier):
+                self.file.write_text(f"""from .money import rows as fetch
+
+async def run(price, order):
+    {modifier}for price, [price, *tail] in await fetch(price, rate=order.rate):
+        await client.post("https://billing.example/body", json=price)
+    await client.post("https://billing.example/after", json=price)
+    {modifier}for other in await wrap(fetch(price, rate=order.rate)):
+        pass
+""")
+                self.assertEqual(engine.index(self.db, self.root)["errors"], [])
+                first = prefix + f"price@4.{column}"
+                last = prefix + f"price@4.{column + 8}"
+                targets = {first, last, prefix + "tail"}
+                forward = graph.run(self.db, "code_slice", node=factory,
+                                    direction="forward")["evidence"]
+                self.assertEqual({(e["target"], e["line"]) for e in forward
+                                  if e["relation"] == "py_result" and e["source"] == factory},
+                                 {(target, 4) for target in targets})
+                for target in targets | {prefix + "other"}:
+                    edges = graph.run(self.db, "code_slice", node=target,
+                                      direction="backward")["evidence"]
+                    self.assertEqual({e["source"] for e in edges if e["target"] == target
+                                      and e["relation"] == "py_result"},
+                                     {factory} if target in targets else set())
+                for endpoint, line, inputs in (("body", 5, {last}),
+                                               ("after", 6, {last, prefix + "price"})):
+                    edges = self.backward(endpoint)["evidence"]
+                    self.assertEqual({e["source"] for e in edges if e["line"] == line
+                                      and e["relation"] == "flows_to"}, inputs)
+
     def test_literal_unpack_data_and_shared_guard(self):
         self.file.write_text("""def rate():
     return 1

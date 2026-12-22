@@ -743,6 +743,93 @@ async def refund(total):
             ("py_result", prefix + "total@4.14", 4), ("py_result", prefix + "fee", 4),
             ("py_result", prefix + "rest", 4)])
 
+    def test_awaited_iterable_refresh(self):
+        helper = """async def convert(value, *, rate):
+    return value, rate
+"""
+        source = """from .money import convert as fetch
+
+async def refund(total, order):
+    rate = order.rate
+    async for total, [total, *rest] in await (
+        fetch(total, rate=rate)
+    ):
+        rate = order.next
+        continue
+    for item in await fetch(total, rate=order.rate):
+        pass
+    return total
+"""
+        wrapped = source.replace("in await (", "in wrap(await (").replace("    ):", "    )):")
+        self.api.write_text(source)
+        self.helper.write_text(helper)
+        other = self.root / "other"
+        other.mkdir()
+        (other / "api.py").write_text(source)
+        (other / "money.py").write_text(helper)
+        self.assertEqual(self.refresh(), 4)
+
+        def check(folder, code):
+            caller = CALLER.replace("shop", folder)
+            factory = TARGET.replace("shop", folder)
+            prefix = "value:" + caller + ":"
+            param = "value:" + factory + ":"
+            expected = [(caller, "py_calls", factory, line) for line in (6, 10)]
+            expected.extend([
+                (prefix + "total", "py_argument", param + "value", 6),
+                (prefix + "rate@4.4", "py_argument", param + "rate", 6),
+                (prefix + "total", "py_argument", param + "value", 10),
+                (prefix + "total@5.22", "py_argument", param + "value", 10),
+                (prefix + "order.rate", "py_argument", param + "rate", 10),
+                (factory, "py_result", prefix + "item", 10),
+            ])
+            if code == source:
+                expected.extend((factory, "py_result", prefix + name, 6)
+                                for name in ("total@5.14", "total@5.22", "rest"))
+            edges = [edge for node in (factory, param + "value", param + "rate")
+                     for edge in py_links.neighbors(self.db, node)]
+            self.assertCountEqual(edges, [
+                (src, rel, dst, folder + "/api.py", line, hashlib.sha256(code.encode()).hexdigest(),
+                 folder + "/money.py", 1, hashlib.sha256(helper.encode()).hexdigest())
+                for src, rel, dst, line in expected
+            ])
+            return edges
+
+        sibling = check("other", source)
+        check("shop", source)
+        self.assert_clean_rebuild()
+        for code in (wrapped, source):
+            self.api.write_text(code)
+            with patch.object(engine, "extract", wraps=engine.extract) as extract:
+                self.assertEqual(self.refresh(), 1)
+                self.assertEqual([c.args[0] for c in extract.call_args_list], ["shop/api.py"])
+            check("shop", code)
+            self.assertEqual(check("other", source), sibling)
+            self.assert_clean_rebuild()
+
+    def test_only_direct_awaited_factory_supplies_loop_result(self):
+        self.api.write_text("""from .money import convert as fetch
+
+async def refund(total):
+    for item in await wrap(fetch(total)):
+        pass
+    async for row in (await fetch(total)).rows:
+        pass
+    for a, b in [(await fetch(total), total)]:
+        pass
+    for result in await fetch(
+        fetch(total)
+    ):
+        pass
+""")
+        self.assertEqual(self.refresh(), 1)
+        self.assertCountEqual(self.db.execute(
+            "SELECT node, line FROM bindings WHERE role='py_result'"
+        ), [("value:" + CALLER + ":result", 10)])
+        self.assertCountEqual(self.db.execute(
+            "SELECT line FROM bindings WHERE role='py_calls'"
+        ), [(4,), (6,), (8,), (10,), (11,)])
+
     def test_literal_unpack_import_refresh(self):
         source = """from .money import convert
 

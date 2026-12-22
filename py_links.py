@@ -564,6 +564,11 @@ def bindings(path, tree, versions, unreachable=(), loops=None, *, module,
             node, destination = pending.pop()
             if node in unreachable:
                 continue
+            # Only unwrap an await on the entire iterable, never a literal row
+            # element or a call nested inside another expression.
+            if (isinstance(stmt, ast.AsyncFunctionDef) and isinstance(node, FOR_LOOPS)
+                    and isinstance(node.iter, ast.Await) and isinstance(node.iter.value, ast.Call)):
+                loop_results[node.iter.value] = list(loops.get(node) or ())
             if isinstance(node, EAGER_COMPS):
                 clauses = node.generators
                 pending.append((clauses[0].iter, None))
