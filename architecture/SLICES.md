@@ -30,3 +30,11 @@ flowchart TD
 - This tool excludes configuration, manifest, runtime and Markdown links. Use `expand_node` when you want to cross those boundaries. Use `find_path` when you know both endpoints.
 
 The [PRAXIS paper](https://arxiv.org/pdf/2512.22113) motivates navigating code at several levels. DepVoyage currently uses syntax ranges, including functions and nested branches, and a bounded dependency walk. It does not prove single-entry or single-exit properties, distinguish all paths through a branch or account for every assignment. Source lines can contain multiple expressions. The result is a candidate slice for review.
+
+## Python local values
+
+After refreshing the index, a repeated local write such as `price = price + tax` reads the previous value and defines a new one. Its node ends in `price@line.column` using the target's one-based line and zero-based AST byte offset. Parameters keep their original input nodes. Single writes to non-parameters keep the original name. Start from an effect to find the definitions reaching that use.
+
+A guard ends in `:true` or `:false` after the test line. Input edges cite the test and `controls` edges cite the guarded statement. An `elif` nests under the preceding false guard. After a branch the slice keeps both possible writes, including the incoming value if an arm skips the write.
+
+This analysis covers simple name assignments (including annotated writes), expressions, assertions, pass, returns, raises and nested if statements. The whole function falls back to scope-wide merging for unsupported constructs such as loops, try blocks, attribute writes, unpacking, augmented assignments, nested functions, lambdas and comprehensions. It does not prune early exits or correlate separate tests. Shared callees and endpoints can still combine multiple call sites. A guard identifies an alternative, not proof that the effect runs.

@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from contracts import openapi
-from py_links import bindings
+from py_links import bindings, local_versions
 from regions import python_regions
 
 VERBS = {"post", "put", "delete", "get", "patch"}
@@ -102,9 +102,10 @@ def destination(path, kind, value):
 
 
 class PythonGraph(Extract):
-    """Syntactic dependencies. Local names merge all definitions within a scope."""
+    """Syntactic dependencies. Use reaching definitions for supported local reassignments."""
 
-    def __init__(self, path, tree):
+    def __init__(self, path, tree, versions):
+        self.versions = versions
         super().__init__(path)
         self.path = path
         self.module = self.scope
@@ -139,7 +140,7 @@ class PythonGraph(Extract):
             if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
                 names.add(ast.unparse(node))
             elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
-                names.add(node.id)
+                names.update(self.versions.get(node, (node.id,)))
             elif (
                 isinstance(node, ast.Call)
                 and isinstance(node.func, ast.Name)
@@ -152,12 +153,14 @@ class PythonGraph(Extract):
     def visit_Assign(self, node):
         for target in node.targets:
             if isinstance(target, (ast.Name, ast.Attribute)):
-                self.flow(node.value, self.variable(ast.unparse(target)), node.lineno)
+                name = self.versions.get(target, (ast.unparse(target),))[0]
+                self.flow(node.value, self.variable(name), node.lineno)
         self.generic_visit(node)
 
     def visit_AnnAssign(self, node):
         if node.value:
-            self.flow(node.value, self.variable(ast.unparse(node.target)), node.lineno)
+            name = self.versions.get(node.target, (ast.unparse(node.target),))[0]
+            self.flow(node.value, self.variable(name), node.lineno)
         self.generic_visit(node)
 
     def visit_Return(self, node):
@@ -165,13 +168,16 @@ class PythonGraph(Extract):
         self.generic_visit(node)
 
     def visit_If(self, node):
-        guard = f"condition:{self.scope}:{node.lineno}"
-        self.flow(node.test, guard, node.lineno)
         self.visit(node.test)
-        self.guards.append(guard)
-        for stmt in node.body + node.orelse:
-            self.visit(stmt)
-        self.guards.pop()
+        for outcome, body in (("true", node.body), ("false", node.orelse)):
+            if not body:
+                continue
+            guard = f"condition:{self.scope}:{node.lineno}:{outcome}"
+            self.flow(node.test, guard, node.lineno)
+            self.guards.append(guard)
+            for stmt in body:
+                self.visit(stmt)
+            self.guards.pop()
 
     def visit_Call(self, node):
         self.generic_visit(node)
@@ -198,11 +204,12 @@ class PythonGraph(Extract):
 
 def python(path, source, regions=None, ports=None):
     tree = ast.parse(source)
+    versions = local_versions(tree)
     if ports is not None:
-        ports.extend(bindings(path, source, tree))
+        ports.extend(bindings(path, source, tree, versions))
     if regions is not None:
         regions.extend(python_regions(tree))
-    visitor = PythonGraph(path, tree)
+    visitor = PythonGraph(path, tree, versions)
     visitor.visit(tree)
     return list(dict.fromkeys(visitor.edges))
 

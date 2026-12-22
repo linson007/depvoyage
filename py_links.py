@@ -52,7 +52,67 @@ def imported_name(expr, aliases, globals_, local):
     return ".".join(aliases[expr.id] + attrs[::-1])
 
 
-def bindings(path, source, tree):
+def local_versions(tree):
+    """Map simple local writes and reads to reaching names shared by both extractors."""
+    versions = {}
+
+    def block(statements, state, writes):
+        for stmt in statements:
+            if isinstance(stmt, ast.If):
+                read(stmt.test, state)
+                yes = block(stmt.body, state.copy(), writes)
+                no = block(stmt.orelse, state.copy(), writes)
+                for name in yes.keys() | no.keys():
+                    state[name] = yes.get(name, {name}) | no.get(name, {name})
+                continue
+            # Evaluate the entire RHS (including call arguments) before rebinding.
+            read(stmt, state)
+            target = writes.get(stmt)
+            if target is not None:
+                version = f"{target.id}@{target.lineno}.{target.col_offset}"
+                versions[target] = (version,)
+                state[target.id] = {version}
+        return state
+
+    def read(expr, state):
+        for node in ast.walk(expr):
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in state:
+                versions[node] = tuple(sorted(state[node.id]))
+
+    for fn in ast.walk(tree):
+        if not isinstance(fn, FUNCTION):
+            continue
+        seen = {arg.arg for arg in ast.walk(fn.args) if isinstance(arg, ast.arg)}
+        repeated = set()
+        writes = {}
+        for stmt in ast.walk(fn):
+            if stmt is fn:
+                continue
+            if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
+                target = stmt.targets[0]
+            elif isinstance(stmt, ast.AnnAssign) and stmt.value is not None:
+                target = stmt.target
+            elif isinstance(stmt, (ast.NamedExpr, ast.Lambda, ast.comprehension)):
+                break
+            elif isinstance(stmt, ast.stmt) and not isinstance(
+                stmt, (ast.If, ast.Expr, ast.Return, ast.Pass, ast.Raise, ast.Assert)
+            ):
+                break
+            else:
+                continue
+            if not isinstance(target, ast.Name):
+                break
+            writes[stmt] = target
+            if target.id in seen:
+                repeated.add(target.id)
+            seen.add(target.id)
+        else:
+            if repeated:
+                block(fn.body, {}, {s: t for s, t in writes.items() if t.id in repeated})
+    return versions
+
+
+def bindings(path, source, tree, versions):
     """A key contains the permission scope, dotted symbol and argument slot."""
     parts = list(PurePosixPath(path).with_suffix("").parts)
     unit = parts.pop(0) if len(parts) > 1 else ""
@@ -111,20 +171,18 @@ def bindings(path, source, tree):
             args = list(enumerate(node.args)) + [(kw.arg, kw.value) for kw in node.keywords if kw.arg]
             for slot, value in args:
                 if isinstance(value, (ast.Name, ast.Attribute)):
-                    yield (
-                        f"{symbol}#{slot}",
-                        "py_argument",
-                        f"value:{caller}:{ast.unparse(value)}",
-                        node.lineno,
-                    )
-            if (
-                isinstance(parent, ast.Assign)
-                and len(parent.targets) == 1
-                and isinstance(parent.targets[0], ast.Name)
-            ):
-                yield symbol, "py_result", f"value:{caller}:{parent.targets[0].id}", node.lineno
+                    for value_name in versions.get(value, (ast.unparse(value),)):
+                        yield f"{symbol}#{slot}", "py_argument", f"value:{caller}:{value_name}", node.lineno
+            target = None
+            if isinstance(parent, ast.Assign) and len(parent.targets) == 1:
+                target = parent.targets[0]
+            elif isinstance(parent, ast.AnnAssign) and parent.value is node:
+                target = parent.target
             elif isinstance(parent, ast.Return):
                 yield symbol, "py_result", caller, node.lineno
+            if isinstance(target, ast.Name):
+                result = versions.get(target, (target.id,))[0]
+                yield symbol, "py_result", f"value:{caller}:{result}", node.lineno
 
 
 def neighbors(db, node):

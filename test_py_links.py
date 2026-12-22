@@ -58,6 +58,45 @@ class PythonLinks(unittest.TestCase):
         )
         self.assertEqual({r["path"] for r in slice_["regions"]}, {"shop/api.py", "shop/money.py"})
 
+    def test_reassigned_import_argument_and_result(self):
+        self.api.write_text("""from .money import convert
+
+def refund(order):
+    total = order.old
+    total = order.current
+    amount = convert(total)
+    requests.post("https://billing.example/refund", json=amount)
+    amount = order.future
+""")
+        self.refresh()
+        result = graph.run(
+            self.db, "code_slice", node="url:https://billing.example/refund", direction="backward"
+        )
+        self.assertIn("order.current", str(result))
+        self.assertNotIn("order.old", str(result))
+        self.assertNotIn("order.future", str(result))
+        links = {e["relation"] for e in result["evidence"] if e["line"] == 6}
+        self.assertTrue({"py_argument", "py_result"} <= links)
+
+    def test_annotated_import_result(self):
+        source = CLIENT.replace("amount = normalize(value=total)", "amount: int = normalize(total)")
+        source += "    amount = 0\n"
+        self.api.write_text(source)
+        self.refresh()
+        result = graph.run(
+            self.db, "code_slice", node="url:https://billing.example/refund", direction="backward"
+        )
+        edges = [e for e in result["evidence"] if e["relation"] == "py_result"]
+        self.assertEqual(
+            [(e["source"], e["target"], e["line"]) for e in edges],
+            [(TARGET, f"value:{CALLER}:amount@4.4", 4)],
+        )
+
+        # A call in the annotation does not supply the assigned value.
+        self.api.write_text(source.replace("int = normalize(total)", "normalize(total) = total"))
+        self.refresh()
+        self.assertFalse(self.link(TARGET, "url:https://billing.example/refund")["path_found"])
+
     def test_only_callee_changes(self):
         self.helper.write_text(HELPER.replace("convert", "renamed"))
         self.assertEqual(self.refresh(), 1)

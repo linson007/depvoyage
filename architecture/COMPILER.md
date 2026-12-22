@@ -37,7 +37,7 @@ flowchart LR
 
 The join happens only when the relevant node is visited. Removing the definition removes the call from the next query even when the caller's Git blob is unchanged. The evidence includes a `definition` object for checking the other side with `get_evidence`. Folder filters apply to both rows.
 
-Use `python3 -m unittest test_py_links -v` to check aliases, parameter shadowing, changes to the definition, deleted functions and backward slices. The current resolver covers direct calls from a module or a top-level function, simple actual arguments and results used in plain assignments or returns. Dynamic imports, installed packages, arbitrary source roots, nested scopes and polymorphic dispatch remain unresolved. Analyze a parent of checkouts to group a Python package within one top-level folder.
+Use `python3 -m unittest test_py_links -v` to check aliases, parameter shadowing, changes to the definition, deleted functions and backward slices. The current resolver covers direct calls from a module or a top-level function, simple actual arguments and results returned directly or assigned directly to one name with or without a type annotation. Calls inside the annotation, nested expressions and unpacking do not supply a direct assignment result edge. Dynamic imports, installed packages, arbitrary source roots, nested scopes and polymorphic dispatch remain unresolved. Analyze a parent of checkouts to group a Python package within one top-level folder.
 
 ## Java method resolution
 
