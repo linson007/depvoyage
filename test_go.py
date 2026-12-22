@@ -428,6 +428,10 @@ func makeWrapper() Wrapper { return Wrapper{} }
 func Temporary(units, extra int) int {
     /*😀*/ return makeWrapper().Price(units, extra)
 }
+func makeWrapperPtr() *Wrapper { return &Wrapper{} }
+func TemporaryPtr(units, extra int) int {
+    return makeWrapperPtr().Price(units, extra)
+}
 """
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "repos"
@@ -468,7 +472,7 @@ func Temporary(units, extra int) int {
                     self.assertIsNone(shop.execute(
                         "SELECT 1 FROM edges WHERE path LIKE 'sibling/%'"
                     ).fetchone())
-                    for line in (3, 6, 9, 13):
+                    for line in (3, 6, 9, 13, 17):
                         with self.assertRaises(ValueError):
                             graph.run(shop, "get_evidence", path="sibling/api.go", line=line,
                                       digest=digests["sibling"])
@@ -481,22 +485,23 @@ func Temporary(units, extra int) int {
         target = f"go:{method_file}.Retail.Price"
         expected = []
         samples = []
-        for name, line, call in (
-            ("Bound", 3, "w.Price(units, extra)"),
-            ("Pointer", 6, "((*Wrapper).Price)(wPtr, units, extra)"),
-            ("Value", 9, "(Wrapper.Price)(w, units, extra)"),
-            ("Temporary", 13, "makeWrapper().Price(units, extra)"),
+        for name, line, call, factory_name in (
+            ("Bound", 3, "w.Price(units, extra)", None),
+            ("Pointer", 6, "((*Wrapper).Price)(wPtr, units, extra)", None),
+            ("Value", 9, "(Wrapper.Price)(w, units, extra)", None),
+            ("Temporary", 13, "makeWrapper().Price(units, extra)", "makeWrapper"),
+            ("TemporaryPtr", 17, "makeWrapperPtr().Price(units, extra)", "makeWrapperPtr"),
         ):
             ref = dict(path=f"{repo}/api.go", line=line, digest=digest)
             prefix = "/*😀*/ " if name in ("Value", "Temporary") else ""
             excerpt = graph.run(view, "get_evidence", **ref)["untrusted_excerpt"]
             self.assertEqual(excerpt, f"    {prefix}return {call}")
             caller = f"go:{repo}/api.go.{name}"
-            if name == "Temporary":
-                factory = f"go:{repo}/api.go.makeWrapper"
+            if factory_name:
+                factory = f"go:{repo}/api.go.{factory_name}"
                 expected.append((caller, "go_calls", factory, line))
                 self.check_paths(view, ref, caller, factory, ["go_calls"])
-            resolved = name in ("Bound", "Pointer") or pointer_embedded
+            resolved = name in ("Bound", "Pointer", "TemporaryPtr") or pointer_embedded
             if not resolved:
                 samples.append(dict(ref, column=19, name="Price", reason="no_declaration"))
             for src, rel, dst in (
