@@ -427,19 +427,27 @@ func Dynamic(w Pricing) int { return w.Price(5, 6) }
         self.check_pointer_edits(imported=True, intermediate="*Intermediate", competing=True)
 
     def test_direct_method_over_ambiguous_pointer_promotions(self):
-        self.check_pointer_edits(imported=False, intermediate="*Intermediate", direct_receiver="Wrapper")
+        self.check_pointer_edits(imported=False, direct_receivers=(None, "Wrapper", None))
 
     def test_direct_method_over_imported_ambiguous_pointer_promotions(self):
-        self.check_pointer_edits(imported=True, intermediate="*Intermediate", direct_receiver="Wrapper")
+        self.check_pointer_edits(imported=True, direct_receivers=(None, "Wrapper", None))
 
     def test_pointer_method_over_ambiguous_pointer_promotions(self):
-        self.check_pointer_edits(imported=False, intermediate="*Intermediate", direct_receiver="*Wrapper")
+        self.check_pointer_edits(imported=False, direct_receivers=(None, "*Wrapper", None))
 
     def test_pointer_method_over_imported_ambiguous_pointer_promotions(self):
-        self.check_pointer_edits(imported=True, intermediate="*Intermediate", direct_receiver="*Wrapper")
+        self.check_pointer_edits(imported=True, direct_receivers=(None, "*Wrapper", None))
 
-    def check_pointer_edits(self, *, imported, intermediate=None, competing=False, direct_receiver=None):
-        competing = competing or direct_receiver is not None
+    def test_receiver_change_over_ambiguous_pointer_promotions(self):
+        self.check_pointer_edits(imported=False, direct_receivers=("Wrapper", "*Wrapper", "Wrapper"))
+
+    def test_receiver_change_over_imported_ambiguous_pointer_promotions(self):
+        self.check_pointer_edits(imported=True, direct_receivers=("Wrapper", "*Wrapper", "Wrapper"))
+
+    def check_pointer_edits(self, *, imported, intermediate=None, competing=False, direct_receivers=None):
+        if direct_receivers:
+            intermediate = "*Intermediate"
+            competing = True
         methods = """
 type Retail struct{}
 func (*Retail) Price(count, fee int) int { return count + fee }
@@ -492,23 +500,25 @@ func TemporaryPtr(units, extra int) int {
             if competing:
                 header += f"type Alternate struct {{ {package}Wholesale }}\n"
                 both = intermediate + "; *Alternate"
-            if direct_receiver:
-                direct = (f"func ({direct_receiver}) Price(amount, surcharge int) int "
-                          "{ return amount + surcharge }\n")
-                states = [(retail, both, "", None), (retail, both, direct, "Wrapper"),
-                          (retail, both, "", None)]
+            if direct_receivers:
+                states = [(retail, both, receiver, "Wrapper" if receiver else None)
+                          for receiver in direct_receivers]
             elif competing:
-                states = [(retail, intermediate, "", "Retail"), (retail, both, "", None),
-                          (retail, intermediate, "", "Retail")]
+                states = [(retail, intermediate, None, "Retail"), (retail, both, None, None),
+                          (retail, intermediate, None, "Retail")]
             else:
-                states = [(field, intermediate, "", "Retail")
+                states = [(field, intermediate, None, "Retail")
                           for field in ("*" + retail, retail, "*" + retail)]
             database = Path(tmp) / "index.db"
             db = sqlite3.connect(database)
             self.addCleanup(db.close)
 
-            for step, (embedded, outer, declaration, winner) in enumerate(states):
-                with self.subTest(step=step, embedded=embedded, outer=outer):
+            for step, (embedded, outer, receiver, winner) in enumerate(states):
+                with self.subTest(step=step, embedded=embedded, outer=outer, receiver=receiver):
+                    declaration = ""
+                    if receiver:
+                        declaration = (f"func ({receiver}) Price(amount, surcharge int) int "
+                                       "{ return amount + surcharge }\n")
                     (root / "shop/rates.go").write_text(header + wrapper(embedded, outer) + declaration)
                     with patch.object(
                         go_analysis, "compile_files", wraps=go_analysis.compile_files
@@ -524,8 +534,8 @@ func TemporaryPtr(units, extra int) int {
                     self.assertCountEqual([set(c.args[0]) for c in compile_go.call_args_list], batches)
                     self.assertEqual(result["reindexed"], sum(map(len, batches)))
                     self.assertEqual(self.snapshot(sibling), baseline)
-                    if direct_receiver:
-                        value_method = direct_receiver == "Wrapper"
+                    if direct_receivers:
+                        value_method = receiver == "Wrapper"
                     else:
                         value_method = intermediate == "*Intermediate" or embedded.startswith("*")
                     self.check_pointer_sites(shop, "shop", digests["shop"],
