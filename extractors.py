@@ -7,6 +7,7 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from contracts import openapi
 from regions import python_regions
 
 VERBS = {"post", "put", "delete", "get", "patch"}
@@ -259,6 +260,9 @@ def compiled(path, source, regions=None):
 
 
 REGISTRY = {
+    "openapi.yml": openapi,
+    "openapi.yaml": openapi,
+    "openapi.json": openapi,
     ".py": python,
     ".md": markdown,
     ".java": compiled,

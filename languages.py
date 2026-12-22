@@ -3,6 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from contracts import operation
 from extractors import VERBS, destination
 
 REGION_TYPES = {
@@ -125,6 +126,14 @@ def parse(path, source, regions=None):
                 for name, value, n in annotations(node):
                     if name == "RequestMapping" and node.type == "class_declaration":
                         base = value
+                    if name == "Override" and node.type == "method_declaration":
+                        enclosing = node.parent.parent
+                        if enclosing and enclosing.type == "class_declaration":
+                            interfaces = field(enclosing, "interfaces")
+                            if interfaces and any(
+                                part.rstrip(",").endswith("Api") for part in text(interfaces).split()
+                            ):
+                                yield operation(path, text(field(node, "name"))), "implemented_by", scope, n
                     if name == "KafkaListener":
                         target = destination(path, "topic", value)
                         yield scope, "consumes", target or f"unresolved:{scope}:{n}", n

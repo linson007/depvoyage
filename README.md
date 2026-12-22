@@ -167,6 +167,8 @@ The converter keeps the latest HTTP client span per service and URL, drops query
 
 ## Validation
 
+The [cross-repository evaluation](architecture/EVALUATION.md) traces Angular HTTP methods through OpenAPI v3 operations to inferred Java controller implementations. Run `.venv/bin/python benchmark_petclinic.py --fetch` with the optional compiler and language dependencies to reproduce it from two pinned public Git revisions.
+
 ```sh
 .venv/bin/python -m unittest discover -v
 .venv/bin/python benchmark.py --pairs 5000 --queries 200

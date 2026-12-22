@@ -10,6 +10,7 @@
 | Explore nested code decisions | [Directional slices](SLICES.md) |
 | Start with business language | [Local semantic discovery](DISCOVERY.md) |
 | Connect an identity provider | [Federated access](IDENTITY.md) |
+| Reproduce a public cross-repository result | [PetClinic benchmark](EVALUATION.md) |
 | See progress and remaining work | [Engineering roadmap](ROADMAP.md) |
 | Run the examples and connect an agent | [Setup guide](../README.md) |
 | Share an index across accounts | [Gateway guide](../GATEWAY.md) |
@@ -56,6 +57,9 @@ A useful plan now includes an item-level contract, a decision about splitting re
 | Label | Source | Check before acting |
 | --- | --- | --- |
 | Static | A recognized source expression | Is this the implementation used by this deployment? |
+| Compiler | A symbol resolved by the TypeScript checker or a derived relationship | Does the indexed scope include all declarations? |
+| Contract | An OpenAPI operation | Is its server URL correct for the client environment? |
+| Inferred | A candidate implementation inferred from a naming convention | Is the method bound to this operation? |
 | Configuration | A key and its indexed value | Could another environment override it? |
 | Declared | A supplied mapping or requirement | Who maintains it and when was it verified? |
 | Documented | A matching URL in Markdown | Does the text actually say what the partner supports? |

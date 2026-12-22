@@ -74,6 +74,48 @@ function dependencies(expr, dest, site) {
   ts.forEachChild(expr, child => dependencies(child, dest, site));
 }
 
+// Evaluate a narrow expression subset. Unknown parameters can stand for a
+// single path segment, never an unknown host. Cap expansion on cyclic aliases.
+function urlPattern(expr, remaining = {steps: 48}) {
+  if (!expr || --remaining.steps < 0) return;
+  if (ts.isStringLiteralLike(expr)) return expr.text;
+  if (ts.isParenthesizedExpression(expr)) return urlPattern(expr.expression, remaining);
+  if (ts.isBinaryExpression(expr) && expr.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+    const left = urlPattern(expr.left, remaining);
+    const right = urlPattern(expr.right, remaining);
+    if (left !== undefined && right !== undefined) return left + right;
+  }
+  if (ts.isTemplateExpression(expr)) {
+    let result = expr.head.text;
+    for (const span of expr.templateSpans) {
+      const value = urlPattern(span.expression, remaining) ??
+        (ts.isIdentifier(span.expression) ? "{}" : undefined);
+      if (value === undefined) return;
+      result += value + span.literal.text;
+    }
+    return result;
+  }
+  if (ts.isIdentifier(expr) || ts.isPropertyAccessExpression(expr)) {
+    const symbol = checker.getSymbolAtLocation(ts.isIdentifier(expr) ? expr : expr.name);
+    const decl = symbol?.valueDeclaration;
+    if (decl && ts.isParameter(decl)) return "{}";
+    if (decl?.initializer) return urlPattern(decl.initializer, remaining);
+  }
+}
+
+function httpCall(node) {
+  if (!ts.isPropertyAccessExpression(node.expression)) return;
+  const client = node.expression.expression.getText();
+  const method = node.expression.name.text.toUpperCase();
+  if (!["this.http", "http", "axios"].includes(client) ||
+      !["GET", "PUT", "PATCH", "POST", "DELETE"].includes(method)) return;
+  const pattern = urlPattern(node.arguments[0]);
+  if (!pattern || !/^https?:\/\/[^\s@{}?#/]+(?:\/|$)/.test(pattern)) return;
+  const url = pattern.split(/[?#]/, 1)[0];
+  if (url.length > 460 || url.split("/").some(s => /[{}]/.test(s) && s !== "{}")) return;
+  emit(node, scope(node), "ts_http", "http:" + method + " " + url);
+}
+
 function visit(node, guards = []) {
   if (ts.isFunctionLike(node)) guards = [];
   if (ts.isIfStatement(node)) {
@@ -94,6 +136,7 @@ function visit(node, guards = []) {
     for (const guard of guards) emit(node, guard, "ts_controls", dest);
   }
   if (ts.isCallExpression(node)) {
+    httpCall(node);
     const fn = callee(node);
     if (fn) {
       emit(node, scope(node), "ts_calls", scope(fn));

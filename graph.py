@@ -9,7 +9,9 @@ from semantic import discover
 
 REVERSE = {"consumes", "handles", "mentions"}
 PROVENANCE = {
-    **{key: "compiler" for key in ("ts_calls", "ts_flows", "ts_controls", "ts_returns")},
+    **{key: "compiler" for key in ("ts_calls", "ts_flows", "ts_controls", "ts_returns", "ts_http")},
+    "defines_operation": "contract",
+    "implemented_by": "inferred",
     "mentions": "documented",
     "observed_call": "observed",
     "resolves_to": "configuration",

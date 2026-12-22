@@ -1,0 +1,46 @@
+# Measuring a real cross-repository dependency
+
+**Question.** Given a TypeScript service method, which Java controller handles the HTTP operation? The evaluation uses two independently versioned public projects, [Spring PetClinic Angular](https://github.com/spring-petclinic/spring-petclinic-angular/tree/eefa436ea781674773cbf3496fe345dd075f382d) and [Spring PetClinic REST](https://github.com/spring-petclinic/spring-petclinic-rest/tree/476026ae8bc519b197bc70d55f936b3c6449972d).
+
+## Reproduce the run
+
+Install [language and compiler dependencies](../README.md#resolve-typescript-calls-across-files), including PyYAML. Run the following from the repository root.
+
+```sh
+.venv/bin/python benchmark_petclinic.py --fetch
+```
+
+The command fetches two exact Git revisions into a temporary directory, indexes committed objects using an in-memory SQLite database, checks an unchanged refresh and evaluates 31 forward queries. It never builds or starts the applications. Network transfer and installation time are outside the index timing. To reuse existing checkouts at the pinned revisions, provide `--root /path/to/parent` instead. The expected directory names are the original repository names.
+
+## Walk through one case
+
+```mermaid
+flowchart LR
+    A["OwnerService.getOwnerById"] -->|compiler resolves base URL and method| B["GET /petclinic/api/owners/{}"]
+    B -->|OpenAPI| C["getOwner"]
+    C -->|inferred implementation| D["OwnerRestControllerV1.getOwner"]
+```
+
+- The [client method](https://github.com/spring-petclinic/spring-petclinic-angular/blob/eefa436ea781674773cbf3496fe345dd075f382d/src/app/owners/owner.service.ts#L52-L56) concatenates an entity path and an identifier. The base URL comes from the [client environment](https://github.com/spring-petclinic/spring-petclinic-angular/blob/eefa436ea781674773cbf3496fe345dd075f382d/src/environments/environment.ts#L24-L27).
+- The [server contract](https://github.com/spring-petclinic/spring-petclinic-rest/blob/476026ae8bc519b197bc70d55f936b3c6449972d/src/main/resources/openapi.yml#L206-L210) supplies an operation ID. Matching includes method, scheme, host, port and path. Path parameters normalize to `{}`.
+- The [controller](https://github.com/spring-petclinic/spring-petclinic-rest/blob/476026ae8bc519b197bc70d55f936b3c6449972d/src/main/java/org/springframework/samples/petclinic/rest/controller/v1/OwnerRestControllerV1.java#L87-L95) overrides a method with that operation name. DepVoyage treats the match as inferred within the same top-level folder. It does not compile the generated Java interface.
+
+## Recorded local run
+
+| Measurement | Value |
+| --- | ---: |
+| Indexed files | 214 |
+| Cold indexing | 441 ms |
+| Unchanged refresh | 15 ms |
+| Median in-process query | 0.025 ms |
+| Expected direct method pairs | 31 |
+| Recovered pairs | 31 |
+| Extra pairs for those callers | 0 |
+
+The [expectations](../benchmark_petclinic.py) cover owners, pets, pet types, specialties, vets and visits. For example, adding a pet belongs to the owner controller. The metric compares exact caller and handler identifiers. It counts every returned implementation within three forward hops for those callers. The [contract tests](../test_contracts.py) separately exercise a wrong HTTP verb, changed host, same operation name in another repository and restricted access.
+
+**Interpretation.** This is a regression corpus used while developing the extractor. It measures direct link recovery for selected starting functions on one application. It cannot estimate general accuracy, historical change recall, token savings or latency across thousands of repositories. A held-out evaluation should freeze expected pairs before inspecting predictions, include missing and ambiguous calls, and count unsupported cases. Report its results separately.
+
+## Coverage boundaries
+
+The TypeScript compiler follows a limited set of initializers, template substitutions and string concatenations in calls to this.http, http and axios. An unknown path parameter represents one segment. The OpenAPI loader reads openapi.yml, openapi.yaml and openapi.json with explicit version 3 operations, operation IDs and absolute server URLs. It does not follow remote references. Matching environments by their literal addresses can join unrelated local development servers. Verify deployment identity before acting on any match.
