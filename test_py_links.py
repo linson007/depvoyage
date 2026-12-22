@@ -47,6 +47,22 @@ for x, y in rows: pass
                 )
                 self.assertIs(literal, assignment.value if safe else None)
 
+    def test_comprehension_versions(self):
+        tree = ast.parse("""def run(items, flag):
+    items = source
+    flag = enabled
+    result = {items: v for items in items for v in items if flag}
+    return items
+""")
+        versions = py_links.local_versions(tree)
+        comp = tree.body[0].body[2].value
+        first, second = comp.generators
+        self.assertEqual(versions[first.iter], ("items@2.4",))
+        self.assertEqual(versions[second.ifs[0]], ("flag@3.4",))
+        self.assertEqual(versions[tree.body[0].body[3].value], ("items@2.4",))
+        for node in (first.target, second.iter, second.target, comp.key, comp.value):
+            self.assertNotIn(node, versions)
+
     def test_lambda_parameter_is_not_a_local_version(self):
         tree = ast.parse("""def run(a):
     a = other
@@ -157,7 +173,8 @@ for x, y in rows: pass
 
     def test_unsupported_for_falls_back_for_whole_function(self):
         for header in ("for a, [b, *obj.c] in xs", "for a, [xs[0]] in xs", "for obj.a in xs", "for xs[0] in xs",
-                       "async for a in xs", "async for a, b in xs", "for a in (ys := xs)"):
+                       "async for a in xs", "async for a, b in xs", "for a in (ys := xs)",
+                       "for a in [x async for x in xs]", "for a in [x for x in xs if (y := x)]"):
             with self.subTest(header=header):
                 tree = ast.parse(f"""async def run(xs):
     xs = source
@@ -293,6 +310,17 @@ def refund(order):
         self.helper.unlink()
         self.refresh()
         self.assertFalse(self.link()["path_found"])
+
+    def test_comprehension_import_in_outer_iterable(self):
+        self.api.write_text("""from .money import convert
+def refund(total):
+    total = adjusted
+    return [convert(total) for convert in convert(total)]
+""")
+        self.assertEqual(self.refresh(), 1)
+        self.assertCountEqual(self.db.execute(
+            "SELECT role, node, line FROM bindings WHERE path='shop/api.py' AND role!='definition'"
+        ), [("py_calls", CALLER, 4), ("py_argument", "value:" + CALLER + ":total@3.4", 4)])
 
     def test_alias_and_shadow(self):
         self.api.write_text(
@@ -525,7 +553,10 @@ def refund(total, fee):
         parameter = source.replace("pass", "callback = lambda rows: rows")
         body = source.replace("return total", "callback = lambda: fee; return total")
         escaping = body.replace("lambda: fee", "lambda: expose(rows)")
-        for code, column in ((unrelated, 16), (captured, None), (unrelated, 16),
+        comp = source.replace("pass", "values = [v for v in fee if v]")
+        exposed = comp.replace("if v]", "if expose(rows)]")
+        for code, column in ((comp, 16), (exposed, None), (comp, 16),
+                             (unrelated, 16), (captured, None), (unrelated, 16),
                              (parameter, 16), (body, 16), (escaping, None), (body, 16),
                              (shadowed, None), (source, 16), (bool_shadowed, None),
                              (source, 16), (escaped, None),

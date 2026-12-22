@@ -105,8 +105,8 @@ def destination(path, kind, value):
 class PythonGraph(Extract):
     """Syntactic dependencies. Use reaching definitions for supported local reassignments."""
 
-    def __init__(self, path, tree, versions, unreachable, loops, lambda_locals):
-        self.lambda_locals = lambda_locals
+    def __init__(self, path, tree, versions, unreachable, loops, nested_locals):
+        self.nested_locals = nested_locals
         self.loops = loops
         self.unreachable = unreachable
         self.versions = versions
@@ -125,7 +125,8 @@ class PythonGraph(Extract):
     def visit_FunctionDef(self, node):
         previous = self.in_function, self.guards, self.assigned
         self.assigned = {
-            n.id for n in ast.walk(node) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
+            n.id for n in ast.walk(node)
+            if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and n not in self.nested_locals
         }
         self.in_function, self.guards = True, []
         super().visit_FunctionDef(node)
@@ -147,15 +148,15 @@ class PythonGraph(Extract):
         names = set()
         for node in ast.walk(expr):
             if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
-                if node.value not in self.lambda_locals:
+                if node.value not in self.nested_locals:
                     names.add(ast.unparse(node))
             elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
-                if node not in self.lambda_locals:
+                if node not in self.nested_locals:
                     names.update(self.versions.get(node, (node.id,)))
             elif (
                 isinstance(node, ast.Call)
                 and isinstance(node.func, ast.Name)
-                and node.func not in self.lambda_locals
+                and node.func not in self.nested_locals
                 and node.func.id in self.functions
             ):
                 relation = "call_returns_to" if call_input else "returns_to"
@@ -217,7 +218,7 @@ class PythonGraph(Extract):
         self.generic_visit(node)
         if (
             isinstance(node.func, ast.Name)
-            and node.func not in self.lambda_locals
+            and node.func not in self.nested_locals
             and node.func.id in self.functions
         ):
             result = "calls", self.module + "." + node.func.id
@@ -250,14 +251,14 @@ def python(path, source, regions=None, ports=None):
     except SyntaxError:
         # Some parseable trees have invalid scope declarations.
         module = None
-    lambda_locals = set()
-    versions = local_versions(tree, unreachable, literals, module, lambda_locals)
+    nested_locals = set()
+    versions = local_versions(tree, unreachable, literals, module, nested_locals)
     loops = resolved_loops(tree, literals)
     if ports is not None:
         ports.extend(bindings(path, tree, versions, unreachable, loops, module=module))
     if regions is not None:
         regions.extend(python_regions(tree))
-    visitor = PythonGraph(path, tree, versions, unreachable, loops, lambda_locals)
+    visitor = PythonGraph(path, tree, versions, unreachable, loops, nested_locals)
     visitor.visit(tree)
     return list(dict.fromkeys(visitor.edges))
 

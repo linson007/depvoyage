@@ -363,6 +363,17 @@ def run(a, b, flag):
 
     def test_named_literal_read_slices(self):
         for read, positional in (
+            ("[rows.value for rows in a if rows]", True),
+            ("{item for item in b if a}", True),
+            ("{k: rows for k, rows in a if b}", True),
+            ("[rows for rows in rows]", False),
+            ("[v for v in a if expose(rows)]", False),
+            ("{k: rows for k in a}", False),
+            ("[rows.clear() for v in b]", False),
+            ("[len(rows) for len in a]", False),
+            ("[v for bool, v in b if bool(rows)]", False),
+            ("(v for v in a)", False),
+            ("[v for obj.v in a]", False),
             ("callback = lambda: a", True),
             ("callback = lambda rows: rows", True),
             ("(lambda len: len(b))(mutate)", True),
@@ -421,6 +432,29 @@ def run(a, b, flag):
         {read if inside else "pass"}
 """)
                     self.check_named_read(positional, 4)
+
+    def test_comprehension_scope_edges(self):
+        edges = extractors.python("api.py", """def send(value): return value
+def run(items, flag, extra):
+    items = source
+    result = {send: send(items.field) for send, items in items if flag}
+    keep = [send(item, extra) for item in items if flag]
+    return [send(item) for send, item in items if flag]
+""")
+        caller = "python:api.py.run"
+        callee = "python:api.py.send"
+        prefix = "value:" + caller + ":"
+        for line, target in ((4, prefix + "result"), (5, prefix + "keep"), (6, caller)):
+            expected = {prefix + "items@3.4", prefix + "flag"}
+            if line == 5:
+                expected.add(prefix + "extra")
+            self.assertEqual({src for src, rel, dst, loc in edges
+                              if loc == line and dst == target and rel == "flows_to"}, expected)
+        self.assertCountEqual([edge for edge in edges if edge[3] >= 4 and
+                               edge[1] in ("calls", "returns_to", "call_flows_to")],
+                              [(caller, "calls", callee, 5),
+                               (callee, "returns_to", prefix + "keep", 5),
+                               (prefix + "extra", "call_flows_to", callee, 5)])
 
     def test_lambda_receiver_integrations(self):
         source = """def send(value): pass
@@ -624,6 +658,7 @@ def run(a, secret, cb=lambda: send(a)):
 
         source = f"""def run():
     rows = [{rows}]
+    [rows for rows in unrelated if rows]
     if rows: pass
     if not rows: pass
     if len(rows): pass
