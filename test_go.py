@@ -427,13 +427,19 @@ func Dynamic(w Pricing) int { return w.Price(5, 6) }
         self.check_pointer_edits(imported=True, intermediate="*Intermediate", competing=True)
 
     def test_direct_method_over_ambiguous_pointer_promotions(self):
-        self.check_pointer_edits(imported=False, intermediate="*Intermediate", direct_edit=True)
+        self.check_pointer_edits(imported=False, intermediate="*Intermediate", direct_receiver="Wrapper")
 
     def test_direct_method_over_imported_ambiguous_pointer_promotions(self):
-        self.check_pointer_edits(imported=True, intermediate="*Intermediate", direct_edit=True)
+        self.check_pointer_edits(imported=True, intermediate="*Intermediate", direct_receiver="Wrapper")
 
-    def check_pointer_edits(self, *, imported, intermediate=None, competing=False, direct_edit=False):
-        competing = competing or direct_edit
+    def test_pointer_method_over_ambiguous_pointer_promotions(self):
+        self.check_pointer_edits(imported=False, intermediate="*Intermediate", direct_receiver="*Wrapper")
+
+    def test_pointer_method_over_imported_ambiguous_pointer_promotions(self):
+        self.check_pointer_edits(imported=True, intermediate="*Intermediate", direct_receiver="*Wrapper")
+
+    def check_pointer_edits(self, *, imported, intermediate=None, competing=False, direct_receiver=None):
+        competing = competing or direct_receiver is not None
         methods = """
 type Retail struct{}
 func (*Retail) Price(count, fee int) int { return count + fee }
@@ -486,8 +492,9 @@ func TemporaryPtr(units, extra int) int {
             if competing:
                 header += f"type Alternate struct {{ {package}Wholesale }}\n"
                 both = intermediate + "; *Alternate"
-            if direct_edit:
-                direct = "func (Wrapper) Price(amount, surcharge int) int { return amount + surcharge }\n"
+            if direct_receiver:
+                direct = (f"func ({direct_receiver}) Price(amount, surcharge int) int "
+                          "{ return amount + surcharge }\n")
                 states = [(retail, both, "", None), (retail, both, direct, "Wrapper"),
                           (retail, both, "", None)]
             elif competing:
@@ -517,9 +524,12 @@ func TemporaryPtr(units, extra int) int {
                     self.assertCountEqual([set(c.args[0]) for c in compile_go.call_args_list], batches)
                     self.assertEqual(result["reindexed"], sum(map(len, batches)))
                     self.assertEqual(self.snapshot(sibling), baseline)
-                    pointer_embedded = intermediate == "*Intermediate" or embedded.startswith("*")
+                    if direct_receiver:
+                        value_method = direct_receiver == "Wrapper"
+                    else:
+                        value_method = intermediate == "*Intermediate" or embedded.startswith("*")
                     self.check_pointer_sites(shop, "shop", digests["shop"],
-                                             pointer_embedded, method_file, competing=competing,
+                                             value_method, method_file, competing=competing,
                                              winner=winner)
                     self.check_pointer_sites(sibling, "sibling", digests["sibling"], False,
                                              "sibling/rates.go")
@@ -535,7 +545,7 @@ func TemporaryPtr(units, extra int) int {
                                       digest=digests["shop"])
                     self.check_rebuild(db, root)
 
-    def check_pointer_sites(self, view, repo, digest, pointer_embedded, method_file,
+    def check_pointer_sites(self, view, repo, digest, value_method, method_file,
                             *, competing=False, winner="Retail"):
         implementations = [("Retail", "count", "fee")]
         if competing:
@@ -560,7 +570,7 @@ func TemporaryPtr(units, extra int) int {
                 expected.append((caller, "go_calls", factory, line))
                 self.check_paths(view, ref, caller, factory, ["go_calls"])
             resolved = winner is not None and (
-                pointer_embedded or name in ("Bound", "Pointer", "TemporaryPtr")
+                value_method or name in ("Bound", "Pointer", "TemporaryPtr")
             )
             if not resolved:
                 column = 19 if prefix else 12
