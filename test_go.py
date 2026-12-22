@@ -462,6 +462,16 @@ func Dynamic(w Pricing) int { return w.Price(5, 6) }
     def test_imported_indexed_receiver_across_caller_edits(self):
         self.check_pointer_edits(imported=True, bound_receivers=("[]Wrapper", "map[int]Wrapper", "[]Wrapper"))
 
+    def test_map_pointer_receiver_across_caller_edits(self):
+        self.check_pointer_edits(
+            imported=False, bound_receivers=("map[int]Wrapper", "map[int]*Wrapper", "map[int]Wrapper")
+        )
+
+    def test_imported_map_pointer_receiver_across_caller_edits(self):
+        self.check_pointer_edits(
+            imported=True, bound_receivers=("map[int]Wrapper", "map[int]*Wrapper", "map[int]Wrapper")
+        )
+
     def check_pointer_edits(self, *, imported, intermediate=None, competing=False,
                             direct_receivers=None, bound_receivers=None):
         if direct_receivers:
@@ -541,11 +551,13 @@ func TemporaryPtr(units, extra int) int {
                         declaration = (f"func ({receiver}) Price(amount, surcharge int) int "
                                        "{ return amount + surcharge }\n")
                     bound = bound_receivers[step] if bound_receivers else "w"
-                    addressable = bound not in ("makeWrapper()", "map[int]Wrapper")
+                    # Neither map lookup is addressable, but *Wrapper already has the method.
+                    addressable = bound in ("w", "local", "[]Wrapper")
+                    pointer_lookup = bound == "map[int]*Wrapper"
                     if bound_receivers:
                         previous_digest = digests["shop"]
                         caller = api
-                        if bound in ("[]Wrapper", "map[int]Wrapper"):
+                        if bound in ("[]Wrapper", "map[int]Wrapper", "map[int]*Wrapper"):
                             caller = api.replace("Bound(w Wrapper,", f"Bound(items {bound},")
                             bound = "items[0]"
                         source = root / "shop/api.go"
@@ -579,7 +591,8 @@ func TemporaryPtr(units, extra int) int {
                         value_method = intermediate == "*Intermediate" or embedded.startswith("*")
                     self.check_pointer_sites(shop, "shop", digests["shop"],
                                              value_method, method_file, competing=competing,
-                                             winner=winner, bound=bound, addressable=addressable)
+                                             winner=winner, bound=bound, addressable=addressable,
+                                             pointer_lookup=pointer_lookup)
                     self.check_pointer_sites(sibling, "sibling", digests["sibling"], False,
                                              "sibling/rates.go")
                     self.assertIsNone(shop.execute(
@@ -597,7 +610,8 @@ func TemporaryPtr(units, extra int) int {
                     self.check_rebuild(db, root)
 
     def check_pointer_sites(self, view, repo, digest, value_method, method_file,
-                            *, competing=False, winner="Retail", bound="w", addressable=True):
+                            *, competing=False, winner="Retail", bound="w", addressable=True,
+                            pointer_lookup=False):
         implementations = [("Retail", "count", "fee")]
         if competing:
             implementations.append(("Wholesale", "quantity", "tax"))
@@ -631,7 +645,8 @@ func TemporaryPtr(units, extra int) int {
                 expected.append((caller, "go_calls", factory, factory_ref["line"]))
                 self.check_paths(view, factory_ref, caller, factory, ["go_calls"])
             resolved = winner is not None and (
-                value_method or name in ("Pointer", "TemporaryPtr") or (name == "Bound" and addressable)
+                value_method or name in ("Pointer", "TemporaryPtr")
+                or (name == "Bound" and (pointer_lookup or addressable))
             )
             if not resolved:
                 column = 19 if prefix else 12
