@@ -1,0 +1,149 @@
+import com.sun.source.tree.*;
+import com.sun.source.util.*;
+import java.io.*;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import javax.lang.model.element.*;
+import javax.tools.*;
+
+/** In-memory javac attribution. Never generate class files or run processors. */
+class AnalyzeJava extends TreePathScanner<Void, Void> {
+    private final Trees trees;
+    private final Map<URI, String> names;
+    private ExecutableElement current;
+
+    AnalyzeJava(Trees trees, Map<URI, String> names) {
+        this.trees = trees;
+        this.names = names;
+    }
+
+    static class Source extends SimpleJavaFileObject {
+        final String body;
+        Source(String path, String body) throws Exception {
+            super(new URI("memory", null, "/" + path, null), Kind.SOURCE);
+            this.body = body;
+        }
+        public CharSequence getCharContent(boolean ignoreErrors) { return body; }
+    }
+
+    static String encode(String s) {
+        return Base64.getEncoder().encodeToString(s.getBytes(StandardCharsets.UTF_8));
+    }
+
+    static String decode(String s) {
+        return new String(Base64.getDecoder().decode(s), StandardCharsets.UTF_8);
+    }
+
+    String method(ExecutableElement fn) {
+        if (fn == null || fn.getKind() != ElementKind.METHOD) return null;
+        TreePath path = trees.getPath(fn);
+        if (path == null) return null;
+        String file = names.get(path.getCompilationUnit().getSourceFile().toUri());
+        if (file == null) return null;
+        Element owner = fn.getEnclosingElement();
+        ArrayDeque<String> parts = new ArrayDeque<>();
+        for (Element t = owner; t instanceof TypeElement; t = t.getEnclosingElement())
+            parts.addFirst(t.getSimpleName().toString());
+        String key = "java:" + file + "." + String.join(".", parts) + "." + fn.getSimpleName();
+        long overloads = owner.getEnclosedElements().stream().filter(
+            e -> e.getKind() == ElementKind.METHOD && e.getSimpleName().equals(fn.getSimpleName())
+        ).count();
+        if (overloads > 1) {
+            var types = new StringJoiner(",", "(", ")");
+            for (var arg : fn.getParameters()) types.add(arg.asType().toString());
+            key += types.toString();
+        }
+        return key;
+    }
+
+    String value(VariableElement symbol) {
+        if (!(symbol.getEnclosingElement() instanceof ExecutableElement owner)) return null;
+        String name = method(owner);
+        if (name == null) return null;
+        return "value:" + name + ":" + symbol.getSimpleName();
+    }
+
+    void emit(Tree site, String from, String relation, String to) {
+        if (from == null || to == null || from.equals(to)) return;
+        CompilationUnitTree source = getCurrentPath().getCompilationUnit();
+        long start = trees.getSourcePositions().getStartPosition(source, site);
+        if (start < 0) return;
+        String path = names.get(source.getSourceFile().toUri());
+        long line = source.getLineMap().getLineNumber(start);
+        System.out.println(encode(path)+"\t"+encode(from)+"\t"+relation+"\t"+encode(to)+"\t"+line);
+    }
+
+    void flow(ExpressionTree expression, String target) {
+        if (expression == null || target == null) return;
+        new TreePathScanner<Void, Void>() {
+            public Void visitIdentifier(IdentifierTree node, Void ignored) {
+                if (trees.getElement(getCurrentPath()) instanceof VariableElement input)
+                    emit(node, value(input), "java_flows", target);
+                return null;
+            }
+            public Void visitMethodInvocation(MethodInvocationTree node, Void ignored) {
+                if (trees.getElement(getCurrentPath()) instanceof ExecutableElement fn) {
+                    String resolved = method(fn);
+                    if (resolved != null) emit(node, "return:" + resolved, "java_returns", target);
+                }
+                return null;
+            }
+            public Void visitLambdaExpression(LambdaExpressionTree node, Void ignored) { return null; }
+        }.scan(new TreePath(getCurrentPath(), expression), null);
+    }
+
+    public Void visitMethod(MethodTree node, Void ignored) {
+        ExecutableElement previous = current;
+        current = trees.getElement(getCurrentPath()) instanceof ExecutableElement e ? e : null;
+        super.visitMethod(node, ignored);
+        current = previous;
+        return null;
+    }
+
+    public Void visitMethodInvocation(MethodInvocationTree node, Void ignored) {
+        if (trees.getElement(getCurrentPath()) instanceof ExecutableElement target && method(target) != null) {
+            emit(node, method(current), "java_calls", method(target));
+            int count = Math.min(node.getArguments().size(), target.getParameters().size());
+            for (int i=0; i<count; i++)
+                flow(node.getArguments().get(i), value(target.getParameters().get(i)));
+        }
+        return super.visitMethodInvocation(node, ignored);
+    }
+
+    public Void visitVariable(VariableTree node, Void ignored) {
+        if (trees.getElement(getCurrentPath()) instanceof VariableElement local)
+            flow(node.getInitializer(), value(local));
+        return super.visitVariable(node, ignored);
+    }
+
+    public Void visitReturn(ReturnTree node, Void ignored) {
+        String caller = method(current);
+        if (caller != null) flow(node.getExpression(), "return:" + caller);
+        return super.visitReturn(node, ignored);
+    }
+
+    public static void main(String[] args) throws Exception {
+        var input = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
+        List<Source> files = new ArrayList<>();
+        Map<URI,String> names = new HashMap<>();
+        for (String row; (row = input.readLine()) != null;) {
+            String[] fields = row.split("\t", -1);
+            String name = decode(fields[0]);
+            Source src = new Source(name, decode(fields[1]));
+            names.put(src.toUri(), name);
+            files.add(src);
+        }
+        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
+        try (var manager = compiler.getStandardFileManager(null, Locale.ROOT, StandardCharsets.UTF_8)) {
+            manager.setLocation(StandardLocation.CLASS_PATH, List.of());
+            manager.setLocation(StandardLocation.SOURCE_PATH, List.of());
+            var task = (JavacTask) compiler.getTask(null, manager, diagnostic -> {},
+                List.of("-proc:none", "-implicit:none"), null, files);
+            var units = task.parse();
+            task.analyze();
+            var scanner = new AnalyzeJava(Trees.instance(task), names);
+            for (var unit : units) scanner.scan(unit, null);
+        }
+    }
+}

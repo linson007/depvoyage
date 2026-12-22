@@ -23,6 +23,7 @@ PROVENANCE = {
             "declares_type",
         )
     },
+    **{key: "compiler" for key in ("java_calls", "java_flows", "java_returns")},
     "implemented_by": "inferred",
     "mentions": "documented",
     "observed_call": "observed",

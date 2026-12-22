@@ -12,6 +12,7 @@ from pathlib import Path
 
 import git_sources
 import graph
+import java_analysis
 import semantic
 import ts_analysis
 from extractors import extract, supported
@@ -43,7 +44,7 @@ def sources(root):
                 yield Path(directory) / name
 
 
-def index(db, root, git_mode=False, *, runtime_update=None, typescript=False, embeddings=False):
+def index(db, root, git_mode=False, *, runtime_update=None, typescript=False, java=False, embeddings=False):
     db.executescript("""
         CREATE TABLE IF NOT EXISTS bindings(path TEXT, symbol TEXT, role TEXT, node TEXT, line INTEGER);
         CREATE INDEX IF NOT EXISTS binding_file ON bindings(path);
@@ -73,10 +74,17 @@ def index(db, root, git_mode=False, *, runtime_update=None, typescript=False, em
         db.execute("BEGIN IMMEDIATE")
         parsers = ("yaml", "tree_sitter", "tree_sitter_java", "tree_sitter_go", "tree_sitter_typescript")
         version = "9:" + "".join(str(int(find_spec(mod) is not None)) for mod in parsers)
+        compilers = {}
         if typescript:
             if not find_spec("tree_sitter") or not find_spec("tree_sitter_typescript"):
                 raise ValueError("Install requirements-languages.txt for --typescript")
             version += ":ts1"
+            compilers[".ts"] = ts_analysis.compile_files
+        if java:
+            if not find_spec("tree_sitter") or not find_spec("tree_sitter_java"):
+                raise ValueError("Install requirements-languages.txt for --java")
+            version += ":java1"
+            compilers[".java"] = java_analysis.compile_files
         if db.execute("SELECT value FROM metadata WHERE key='extractors'").fetchone() != (version,):
             for table in (
                 "revisions",
@@ -91,14 +99,14 @@ def index(db, root, git_mode=False, *, runtime_update=None, typescript=False, em
                 db.execute(f"DELETE FROM {table}")
             db.execute("INSERT OR REPLACE INTO metadata VALUES('extractors',?)", (version,))
         if git_mode:
-            changed, removed = refresh_git(db, root, typescript)
+            changed, removed = refresh_git(db, root, compilers)
             if runtime_update:
                 runtime_update()
             else:
                 clear(db, RUNTIME)
         else:
             db.execute("DELETE FROM revisions")
-            changed, removed = refresh_files(db, root, typescript)
+            changed, removed = refresh_files(db, root, compilers)
         model_key = semantic.REVISION if embeddings else "disabled"
         if db.execute("SELECT value FROM metadata WHERE key='model'").fetchone() != (model_key,):
             db.execute("UPDATE concepts SET vector=NULL WHERE vector IS NOT NULL")
@@ -109,10 +117,15 @@ def index(db, root, git_mode=False, *, runtime_update=None, typescript=False, em
     return {"reindexed": changed, "removed": removed, "errors": errors}
 
 
-def refresh_files(db, root, typescript):
+def compilation_unit(path):
+    """Keep languages and top-level access boundaries separate."""
+    return (Path(path).suffix, path.partition("/")[0] if "/" in path else "")
+
+
+def refresh_files(db, root, compilers):
     old = dict(db.execute("SELECT path,digest FROM files"))
     changed = 0
-    ts_units = {}
+    units = {}
     dirty = set()
     for file in sources(root):
         path = str(file.relative_to(root))
@@ -121,24 +134,24 @@ def refresh_files(db, root, typescript):
         data = file.read_bytes()
         digest = hashlib.sha256(data).hexdigest()
         modified = old.pop(path, None) != digest
-        if typescript and path.endswith(".ts"):
-            unit = ts_analysis.unit(path)
-            ts_units.setdefault(unit, {})[path] = data
+        if Path(path).suffix in compilers:
+            unit = compilation_unit(path)
+            units.setdefault(unit, {})[path] = data
             if modified:
                 dirty.add(unit)
         elif modified:
             store_file(db, path, data, digest)
             changed += 1
     for path in old:
-        if typescript and path.endswith(".ts"):
-            dirty.add(ts_analysis.unit(path))
+        if Path(path).suffix in compilers:
+            dirty.add(compilation_unit(path))
         clear(db, path)
     for unit in sorted(dirty):
-        changed += store_typescript(db, ts_units.get(unit, {}))
+        changed += store_compiled(db, units.get(unit, {}), compilers[unit[0]])
     return changed, len(old)
 
 
-def refresh_git(db, root, typescript):
+def refresh_git(db, root, compilers):
     repos = git_sources.repositories(root, SKIP)
     revisions = dict(db.execute("SELECT prefix,head FROM revisions"))
     # A filesystem index or a switch between single and multiple checkouts
@@ -168,25 +181,27 @@ def refresh_git(db, root, typescript):
             previous = None
             stale.update(path for (path,) in db.execute("SELECT path FROM files") if path.startswith(prefix))
         entries = git_sources.changes(repo, previous, head, SKIP)
-        if typescript:
+        if compilers:
             entries = list(entries)
-            dirty = {ts_analysis.unit(prefix + name) for name, _ in entries if name.endswith(".ts")}
+            dirty = {compilation_unit(prefix + name) for name, _ in entries if Path(name).suffix in compilers}
             # A deletion can invalidate facts whose evidence lives in an unchanged caller.
             if dirty:
                 snapshot = git_sources.changes(repo, None, head, SKIP) if previous else entries
                 selected = [
                     (name, oid)
                     for name, oid in snapshot
-                    if name.endswith(".ts") and oid and ts_analysis.unit(prefix + name) in dirty
+                    if Path(name).suffix in compilers and oid and compilation_unit(prefix + name) in dirty
                 ]
                 units = {}
                 for name, data in git_sources.blobs(repo, selected):
                     path = prefix + name
                     stale.discard(path)
-                    units.setdefault(ts_analysis.unit(path), {})[path] = data
-                for files in units.values():
-                    changed += store_typescript(db, files)
-                entries = [(name, oid) for name, oid in entries if not name.endswith(".ts") or not oid]
+                    units.setdefault(compilation_unit(path), {})[path] = data
+                for (suffix, _), files in units.items():
+                    changed += store_compiled(db, files, compilers[suffix])
+                entries = [
+                    (name, oid) for name, oid in entries if Path(name).suffix not in compilers or not oid
+                ]
         for name, data in git_sources.blobs(repo, entries):
             path = prefix + name
             stale.discard(path)
@@ -202,10 +217,10 @@ def refresh_git(db, root, typescript):
     return changed, removed + len(stale)
 
 
-def store_typescript(db, files):
-    facts = ts_analysis.compile_files(files)
+def store_compiled(db, files, analyze):
+    facts = analyze(files)
     for path, data in files.items():
-        store_file(db, path, data, hashlib.sha256(data).hexdigest(), facts.get(path, []))
+        store_file(db, path, data, hashlib.sha256(data).hexdigest(), list(dict.fromkeys(facts.get(path, []))))
     return len(files)
 
 
@@ -300,6 +315,7 @@ def main():
     actions = parser.add_subparsers(required=True, dest="action")
     indexing = actions.add_parser("index")
     indexing.add_argument("root", type=Path)
+    indexing.add_argument("--java", action="store_true", help="Resolve local methods with javac")
     indexing.add_argument("--semantic", action="store_true", help="Embed local capability labels")
     indexing.add_argument(
         "--typescript", action="store_true", help="Resolve calls with the TypeScript compiler"
@@ -329,7 +345,12 @@ def main():
             args.db.touch(mode=0o600, exist_ok=False)
         with sqlite3.connect(args.db) as db:
             result = index(
-                db, args.root.resolve(), args.git, typescript=args.typescript, embeddings=args.semantic
+                db,
+                args.root.resolve(),
+                args.git,
+                typescript=args.typescript,
+                java=args.java,
+                embeddings=args.semantic,
             )
     else:
         if not args.db.is_file():

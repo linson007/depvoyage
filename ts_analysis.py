@@ -8,10 +8,6 @@ from pathlib import Path
 SCRIPT = Path(__file__).with_name("compiler") / "analyze.cjs"
 
 
-def unit(path):
-    return path.partition("/")[0] if "/" in path else ""
-
-
 def compile_files(files):
     """Compile one scope in memory. Keep the source snapshot out of SQLite."""
     sources = {}

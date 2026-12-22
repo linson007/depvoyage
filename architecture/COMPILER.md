@@ -38,3 +38,15 @@ flowchart LR
 The join happens only when the relevant node is visited. Removing the definition removes the call from the next query even when the caller's Git blob is unchanged. The evidence includes a `definition` object for checking the other side with `get_evidence`. Folder filters apply to both rows.
 
 Use `python3 -m unittest test_py_links -v` to check aliases, parameter shadowing, changes to the definition, deleted functions and backward slices. The current resolver covers direct calls from a module or a top-level function, simple actual arguments and results used in plain assignments or returns. Dynamic imports, installed packages, arbitrary source roots, nested scopes and polymorphic dispatch remain unresolved. Analyze a parent of checkouts to group a Python package within one top-level folder.
+
+## Java method resolution
+
+Add `--java` to `engine.py index` or `sync.py` with a JDK 17+ installation available on PATH and the language dependencies installed. It can be combined with `--typescript`. Changing compiler flags rebuilds the extraction index.
+
+[The Java helper](../compiler/AnalyzeJava.java) calls javac's parse and analyze phases on a snapshot of one top-level folder. It uses an empty project classpath and source path with annotation processing disabled. It does not execute the project's build or generate bytecode. A user with access to an indexed folder can see method names and source references within that folder.
+
+- `java_calls` records a resolved local target. When a class declares multiple methods with the same name, the node includes parameter types to distinguish overloads.
+- `java_flows` represents simple arguments, locals and returned variables. `java_returns` connects a return value to a local variable or the caller's return.
+- On the pinned PetClinic server, the owner lookup controller links to the local ClinicService.findOwnerById declaration. Dynamic dispatch can still select another implementation at runtime.
+
+Missing third-party symbols, generated sources, incompatible language levels and unresolved dependencies can leave gaps. A successful run indicates completion of extraction, not compilation of the application. Compiler diagnostics are suppressed. Method names from syntax extraction can still be less specific than overloaded compiler identifiers. Run `.venv/bin/python -m unittest test_java -v` for the overload and invalidation checks.

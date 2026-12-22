@@ -45,7 +45,7 @@ class TraceDirectory:
         return b"".join(json.dumps(latest[key][1]).encode() + b"\n" for key in sorted(latest))
 
 
-def refresh(db, root, traces=None, now=None, *, typescript=False, embeddings=False):
+def refresh(db, root, traces=None, now=None, *, typescript=False, java=False, embeddings=False):
     data = traces.snapshot(time.time() if now is None else now) if traces else b""
     digest = hashlib.sha256(data).hexdigest()
 
@@ -59,7 +59,13 @@ def refresh(db, root, traces=None, now=None, *, typescript=False, embeddings=Fal
             engine.clear(db, engine.RUNTIME)
 
     result = engine.index(
-        db, root, git_mode=True, runtime_update=update, typescript=typescript, embeddings=embeddings
+        db,
+        root,
+        git_mode=True,
+        runtime_update=update,
+        typescript=typescript,
+        java=java,
+        embeddings=embeddings,
     )
     result["observations"] = data.count(b"\n")
     return result
@@ -74,6 +80,7 @@ def main():
     parser.add_argument("--max-age", type=int, default=86400, help="Observation lifetime in seconds")
     parser.add_argument("--interval", type=int, default=60, help="Seconds between refreshes")
     parser.add_argument("--semantic", action="store_true")
+    parser.add_argument("--java", action="store_true")
     parser.add_argument("--typescript", action="store_true")
     parser.add_argument("--once", action="store_true")
     args = parser.parse_args()
@@ -87,7 +94,12 @@ def main():
         while True:
             try:
                 result = refresh(
-                    db, args.root.resolve(), traces, typescript=args.typescript, embeddings=args.semantic
+                    db,
+                    args.root.resolve(),
+                    traces,
+                    typescript=args.typescript,
+                    java=args.java,
+                    embeddings=args.semantic,
                 )
             except (
                 OSError,

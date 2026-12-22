@@ -62,6 +62,8 @@ npm ci --prefix compiler --ignore-scripts
 
 Use the same `--typescript` flag on subsequent index or sync commands. See [compiler analysis](architecture/COMPILER.md) for scope, incremental cost and evidence labels.
 
+With JDK 17+ on PATH, add [`--java`](architecture/COMPILER.md#java-method-resolution) for compiler-resolved local calls and value flow. The compiler is optional.
+
 ## Connect a coding agent
 
 Set the paths in your MCP client's configuration to the interpreter, script and indexed database. Use a separate database for each source root.
