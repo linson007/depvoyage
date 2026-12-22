@@ -4,3 +4,7 @@ __pycache__/
 .DS_Store
 .env
 .env.*
+
+# Local Codex development workflows
+/.codex/agents/
+/.agents/skills/

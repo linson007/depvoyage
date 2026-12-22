@@ -59,6 +59,22 @@ python3 engine.py --db team.sqlite query "release inventory"
 
 Point the agent at the new database. Use one root per database. Each index run reconciles the entire root, including deletions. Rerun after updates. It reads eligible files to compute hashes, then replaces facts only for changed files. Delete the disposable index and rebuild after extractor or schema changes. Queries use a read-only database snapshot and never open source files.
 
+### Incremental Git indexing
+
+For committed code, pass a single Git checkout or a directory whose immediate children are Git checkouts. Use a dedicated database for each root.
+
+```sh
+python3 engine.py --db committed.sqlite index --git /absolute/path/to/checkouts
+python3 engine.py --db committed.sqlite query "release inventory"
+```
+
+Run the same index command after new commits. The first run reads regular Python and Markdown blobs from each HEAD. Subsequent runs skip unchanged commits and use Git tree differences to read changed blobs. Renames remove the previous path and add the new one. If a previous commit is unavailable, the affected checkout is rebuilt. SQLite commits revision markers and facts together.
+
+- This mode requires Git and at least one commit per checkout. Staged, unstaged and untracked files are excluded. Use the default filesystem mode for work in progress.
+- Only immediate child checkouts count when the root is a container. Loose documents, nested submodules and symlinks are excluded. Put partner guides in a tracked checkout to include them. Sparse checkouts can include committed files outside the visible worktree.
+- Removing a checkout from the container removes its facts on refresh. An empty container or failed Git read aborts the refresh. Check that all expected checkouts are present before indexing.
+- Evidence paths refer to indexed commits. Branch changes or local edits may shift line numbers. Rebuild the database after changing extraction logic.
+
 ## Coverage and limits
 
 - Python AST heuristics recognize literal app/router HTTP routes, requests/httpx/client calls, subscriber/subscribe topics and publish calls with topic= or a topic first in a two-argument call. Check library conventions manually. Dynamic targets may appear as unresolved or be missed.

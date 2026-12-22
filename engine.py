@@ -8,9 +8,11 @@ from pathlib import Path
 import re
 import sqlite3
 import sys
+import subprocess
+import git_sources
 from urllib.parse import urlsplit
 
-SKIP = {".git", ".venv", "node_modules", "__pycache__", "venv", "build", "dist"}
+SKIP = {".agents", ".codex", ".git", ".venv", "node_modules", "__pycache__", "venv", "build", "dist"}
 VERBS = {"post", "put", "delete", "get", "patch"}
 
 
@@ -97,8 +99,9 @@ def sources(root):
                 yield Path(directory) / name
 
 
-def index(db, root):
+def index(db, root, git_mode=False):
     db.executescript("""
+        CREATE TABLE IF NOT EXISTS revisions(prefix TEXT PRIMARY KEY, head TEXT);
         CREATE TABLE IF NOT EXISTS excerpts(path TEXT, line INTEGER, body TEXT, PRIMARY KEY(path,line));
         CREATE TABLE IF NOT EXISTS files(path TEXT PRIMARY KEY, digest TEXT, error TEXT);
         CREATE TABLE IF NOT EXISTS edges(path TEXT, src TEXT, rel TEXT, dst TEXT, line INTEGER);
@@ -110,39 +113,91 @@ def index(db, root):
     """)
     if not root.is_dir():
         raise ValueError("Expected a directory containing repositories")
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        if git_mode:
+            changed, removed = refresh_git(db, root)
+        else:
+            db.execute("DELETE FROM revisions")
+            changed, removed = refresh_files(db, root)
+        errors = db.execute("SELECT path,error FROM files WHERE error IS NOT NULL").fetchall()
+    return dict(reindexed=changed, removed=removed, errors=errors)
+
+
+def refresh_files(db, root):
     old = dict(db.execute("SELECT path,digest FROM files"))
     changed = 0
-    with db:
-        for file in sources(root):
-            path = file.relative_to(root)
-            if not file.is_file() or file.is_symlink() or root not in file.resolve().parents:
-                continue
-            data = file.read_bytes()
-            digest = hashlib.sha256(data).hexdigest()
-            path = str(path)
-            if old.pop(path, None) == digest:
-                continue
+    for file in sources(root):
+        path = str(file.relative_to(root))
+        if not file.is_file() or file.is_symlink() or root not in file.resolve().parents:
+            continue
+        data = file.read_bytes()
+        digest = hashlib.sha256(data).hexdigest()
+        if old.pop(path, None) != digest:
+            store_file(db, path, data, digest)
             changed += 1
-            clear(db, path)
-            error = None
-            try:
-                source = data.decode()
-                edges = extract(path, source)
-            except (UnicodeError, SyntaxError, RecursionError) as exc:
-                edges, error = [], type(exc).__name__
-            db.execute("INSERT INTO files VALUES(?,?,?)", (path, digest, error))
-            lines = source.splitlines() if edges and path.endswith(".md") else []
-            for src, rel, dst, line in edges:
-                if rel == "mentions":
-                    db.execute("INSERT OR IGNORE INTO excerpts VALUES(?,?,?)", (path, line, lines[line-1][:400]))
-                db.execute("INSERT INTO edges VALUES(?,?,?,?,?)", (path, src, rel, dst, line))
-                for node in (src, dst):
-                    db.executemany("INSERT OR IGNORE INTO words VALUES(?,?,?)",
-                                   ((path, t, node) for t in terms(node)))
-        for path in old:
-            clear(db, path)
-    return dict(reindexed=changed, removed=len(old), errors=db.execute(
-        "SELECT path,error FROM files WHERE error IS NOT NULL").fetchall())
+    for path in old:
+        clear(db, path)
+    return changed, len(old)
+
+
+def refresh_git(db, root):
+    repos = git_sources.repositories(root, SKIP)
+    revisions = dict(db.execute("SELECT prefix,head FROM revisions"))
+    # A filesystem index or a switch between single and multiple checkouts
+    # has a different path namespace. Reconcile all paths in that case.
+    reset = not revisions or ("" in revisions) != ("" in repos)
+    stale = set()
+    if reset or revisions.keys() - repos.keys():
+        stale = {path for path, in db.execute("SELECT path FROM files")
+                 if reset or path.partition("/")[0] + "/" not in repos}
+    changed = removed = 0
+    db.execute("DELETE FROM revisions")
+    for prefix, repo in repos.items():
+        head = git_sources.git(repo, "rev-parse", "--verify", "HEAD^{commit}").decode().strip()
+        previous = None if reset else revisions.get(prefix)
+        db.execute("INSERT INTO revisions VALUES(?,?)", (prefix, head))
+        if head == previous:
+            continue
+        if previous and subprocess.run(
+                ["git", "-C", str(repo), "cat-file", "-e", previous],
+                stderr=subprocess.DEVNULL).returncode:
+            previous = None
+            stale.update(path for path, in db.execute("SELECT path FROM files")
+                         if path.startswith(prefix))
+        entries = git_sources.changes(repo, previous, head, SKIP)
+        for name, data in git_sources.blobs(repo, entries):
+            path = prefix + name
+            stale.discard(path)
+            if data is None:
+                if db.execute("SELECT 1 FROM files WHERE path=?", (path,)).fetchone():
+                    clear(db, path)
+                    removed += 1
+            else:
+                store_file(db, path, data, hashlib.sha256(data).hexdigest())
+                changed += 1
+    for path in stale:
+        clear(db, path)
+    return changed, removed + len(stale)
+
+
+def store_file(db, path, data, digest):
+    clear(db, path)
+    error = None
+    try:
+        source = data.decode()
+        edges = extract(path, source)
+    except (UnicodeError, SyntaxError, RecursionError) as exc:
+        edges, error = [], type(exc).__name__
+    db.execute("INSERT INTO files VALUES(?,?,?)", (path, digest, error))
+    lines = source.splitlines() if edges and path.endswith(".md") else []
+    for src, rel, dst, line in edges:
+        if rel == "mentions":
+            db.execute("INSERT OR IGNORE INTO excerpts VALUES(?,?,?)", (path, line, lines[line-1][:400]))
+        db.execute("INSERT INTO edges VALUES(?,?,?,?,?)", (path, src, rel, dst, line))
+        for node in (src, dst):
+            db.executemany("INSERT OR IGNORE INTO words VALUES(?,?,?)",
+                           ((path, t, node) for t in terms(node)))
 
 
 def clear(db, path):
@@ -242,12 +297,14 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--db", type=Path, default=Path("dependencies.sqlite"))
     actions = parser.add_subparsers(required=True, dest="action")
-    actions.add_parser("index").add_argument("root", type=Path)
+    indexing = actions.add_parser("index")
+    indexing.add_argument("root", type=Path)
+    indexing.add_argument("--git", action="store_true", help="Index committed HEAD snapshots only")
     actions.add_parser("query").add_argument("intent")
     actions.add_parser("serve")
     args = parser.parse_args()
     if args.action == "index":
-        result = index(sqlite3.connect(args.db), args.root.resolve())
+        result = index(sqlite3.connect(args.db), args.root.resolve(), args.git)
     else:
         db = sqlite3.connect(args.db.resolve().as_uri() + "?mode=ro", uri=True)
         if args.action == "serve":
