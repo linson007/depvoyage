@@ -464,7 +464,16 @@ async def run(a, b):
             ("key, part", "pass", "alias = part or a", "if part: pass", False),
             ("key, part", "pass", "assert part", "alias = a and part", False),
             ("key, part", "pass", "assert part", "if bool(part): pass", False),
-            ("key, part", "pass", "assert part", "if part is None: pass", False),
+            ("key, part", "pass", "assert part", "if part is None: pass", True),
+            ("key, part", "pass", "flag = None is part", "assert part is not None", True),
+            ("key, part", "pass", "assert None is not part", "part = b; expose(part)", True),
+            ("key, part", "pass", "assert part is not None", "expose(part)", False),
+            ("key, part", "pass", "pass", "if None is not part and expose(part): pass", False),
+            ("key, part", "pass", "pass", "if part is None is a: pass", False),
+            ("key, part", "pass", "pass", "if None == part: pass", False),
+            ("key, part", "pass", "pass", "if part is a: pass", False),
+            ("key, part", "pass", "assert part is not None", "part.clear()", False),
+            ("key, part", "pass", "pass", "lambda: part is None", False),
             ("key, part", "pass", "assert part", "lambda: not part", False),
             ("key, part", "pass", "assert part", "if locals(): pass", False),
             ("key, part", "pass", "pass", "lambda part=part: part", False),
@@ -485,11 +494,17 @@ async def run(a, b):
                 self.check_named_read(positional, 7 + body.count("\n") + between.count("\n"))
 
     def test_nested_capture_guard_evidence(self):
-        self.file.write_text("""def run(a, b):
+        self.check_nested_guards("part", "not part")
+
+    def test_nested_identity_guard_evidence(self):
+        self.check_nested_guards("part is None", "None is not part")
+
+    def check_nested_guards(self, inside, between):
+        self.file.write_text(f"""def run(a, b):
     rows = [(a, [b])]
     for key, part in rows:
-        if part: pass
-    if not part: pass
+        if {inside}: pass
+    if {between}: pass
     for x, [y] in rows: pass
 """)
         self.check_named_read(True, 6)
@@ -499,9 +514,10 @@ async def run(a, b):
             guard = f"condition:python:shop/api.py.run:{line}:true"
             for direction, node in (("forward", source), ("backward", guard)):
                 edges = graph.run(self.db, "code_slice", node=node, direction=direction)["evidence"]
-                self.assertIn((source, "flows_to", guard, line), {
-                    (e["source"], e["relation"], e["target"], e["line"]) for e in edges
-                })
+                self.assertEqual({
+                    (e["source"], e["line"]) for e in edges
+                    if e["relation"] == "flows_to" and e["target"] == guard
+                }, {(source, line)})
 
     def test_unsafe_prior_iteration(self):
         for header, body in (("x, [y]", "rows.clear()"), ("x, [y]", "alias = rows"),

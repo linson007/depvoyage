@@ -861,6 +861,10 @@ async def refund(total, order):
     def test_truth_test_capture_refresh(self):
         self.check_nested_capture_refresh("if part: pass", "alias = part or order")
 
+    def test_identity_check_capture_refresh(self):
+        self.check_nested_capture_refresh("if None is not part: pass",
+                                          "if None is not part: expose(part)")
+
     def check_nested_capture_refresh(self, safe, unsafe):
         helper = """async def convert(value, *, rate):
     return value, rate

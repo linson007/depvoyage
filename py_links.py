@@ -308,14 +308,20 @@ def lambda_reads(node):
             yield child, child.id in params
 
 
-def mark_truth_tests(node, tests):
-    """Propagate truth context to individual operands before visiting children."""
+def mark_safe_tests(node, tests):
+    """Mark truth tests and direct None checks before visiting children."""
     if isinstance(node, (ast.If, ast.While, ast.IfExp, ast.Assert)):
         tests.add(node.test)
     elif isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
         tests.add(node.operand)
     elif isinstance(node, ast.BoolOp) and node in tests:
         tests.update(node.values)
+    elif (isinstance(node, ast.Compare) and len(node.ops) == 1
+          and isinstance(node.ops[0], (ast.Is, ast.IsNot))):
+        left, right = node.left, node.comparators[0]
+        for operand, other in ((left, right), (right, left)):
+            if isinstance(operand, ast.Name) and isinstance(other, ast.Constant) and other.value is None:
+                tests.add(operand)
 
 
 def reaching_literal(loop, start, offset, blocks, parents, writes, read_builtins,
@@ -338,19 +344,12 @@ def reaching_literal(loop, start, offset, blocks, parents, writes, read_builtins
                     return True
                 continue
             pending.extend(ast.iter_child_nodes(node))
-            mark_truth_tests(node, tests)
+            mark_safe_tests(node, tests)
             if (isinstance(node, ast.Call)
                     and isinstance(node.func, ast.Name) and node.func.id in read_builtins
                     and len(node.args) == 1 and not node.keywords
                     and isinstance(node.args[0], ast.Name)):
                 tests.add(node.args[0])
-            elif (isinstance(node, ast.Compare) and len(node.ops) == 1
-                  and isinstance(node.ops[0], (ast.Is, ast.IsNot))):
-                left, right = node.left, node.comparators[0]
-                if isinstance(right, ast.Constant) and right.value is None:
-                    tests.add(left)
-                if isinstance(left, ast.Constant) and left.value is None:
-                    tests.add(right)
             elif (isinstance(node, ast.Name) and node.id == name
                   and isinstance(node.ctx, ast.Load) and node not in tests):
                 return True
@@ -512,7 +511,7 @@ def local_versions(tree, unreachable=None, literals=None, module=None, nested_lo
                         named_loops.append((stmt, start, offset))
                     tests = set()
                     if expr is not stmt:
-                        mark_truth_tests(stmt, tests)
+                        mark_safe_tests(stmt, tests)
                     # Visit parents first so only truth-tested Boolean results
                     # propagate safety. Keep all reads for ordinary guard flow.
                     pending = [expr]
@@ -520,7 +519,7 @@ def local_versions(tree, unreachable=None, literals=None, module=None, nested_lo
                         node = pending.pop()
                         pending.extend(ast.iter_child_nodes(node))
                         if literals is not None:
-                            mark_truth_tests(node, tests)
+                            mark_safe_tests(node, tests)
                         if not isinstance(node, ast.Name) or not isinstance(node.ctx, ast.Load):
                             continue
                         if node in nested_locals or node in deferred:
