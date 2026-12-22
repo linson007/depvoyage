@@ -913,6 +913,11 @@ async def refund(total, order):
                 "    {len(part): n async for k in order.stream for n in (bool(part),)}")
         self.check_nested_capture_refresh(safe, safe.replace("for k in", "for bool in"))
 
+    def test_nested_async_capture_first_iterable_refresh(self):
+        safe = ("[[len async for len in order.scan(len(part))] async for i in order.stream]\n"
+                "    [[bool async for bool in order.scan(bool(part))] async for j in order.stream]")
+        self.check_nested_capture_refresh(safe, safe.replace("for j in", "for bool in"))
+
     def check_nested_capture_refresh(self, safe, unsafe):
         helper = """async def convert(value, *, rate):
     return value, rate

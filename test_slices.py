@@ -616,6 +616,19 @@ async def run(a, b):
                 self.check_named_read(True, 3, targets=("key", "part"))
                 self.check_named_read(positional, 6)
 
+    def test_nested_async_capture_first_iterable(self):
+        inside = "[[len async for len in scan(len(part))] async for i in stream]"
+        between = "[[bool async for bool in scan(bool(part))] async for j in stream]"
+        for shadow in (None, "len", "bool"):
+            with self.subTest(shadow=shadow):
+                body = inside.replace("for i in", "for len in") if shadow == "len" else inside
+                after = between.replace("for j in", "for bool in") if shadow == "bool" else between
+                self.check_nested_guards(body, after, {
+                    4: ("stream", "scan") if shadow == "len" else ("stream", "scan", "len"),
+                    5: ("stream", "scan") if shadow == "bool" else ("stream", "scan", "bool"),
+                }, asynchronous=True, positional=shadow is None)
+                self.check_named_read(True, 3, targets=("key", "part"))
+
     def test_mixed_async_generator_capture_fallback(self):
         self.file.write_text("""async def run(a, b):
     rows = [(a, [b])]
@@ -636,7 +649,8 @@ async def run(a, b):
     def test_nested_identity_guard_evidence(self):
         self.check_nested_guards("part is None", "None is not part")
 
-    def check_nested_guards(self, inside, between, extra_reads=None, *, asynchronous=False):
+    def check_nested_guards(self, inside, between, extra_reads=None, *, asynchronous=False,
+                            positional=True):
         header = "async def" if asynchronous else "def"
         self.file.write_text(f"""{header} run(a, b):
     rows = [(a, [b])]
@@ -645,7 +659,7 @@ async def run(a, b):
     if {between}: pass
     for x, [y] in rows: pass
 """)
-        self.check_named_read(True, 6)
+        self.check_named_read(positional, 6)
         prefix = "value:python:shop/api.py.run:"
         for name, line in (("part", 4), ("part", 5), ("rows", 6)):
             source = prefix + name
@@ -1127,7 +1141,13 @@ def run(a, secret, cb=lambda: send(a)):
     [({reads}) for item in items async for j in scan(({reads})) if {filters}]
     for {unpack} in rows: pass
 """
-        for code, second_line in ((captured, 11), (mixed, 6)):
+        nested_async = f"""async def run():
+    rows = [{nested}]
+    for {targets} in rows: pass
+    [[(len, bool) async for len, bool in scan(({reads}))] async for item in stream]
+    for {unpack} in rows: pass
+"""
+        for code, second_line in ((captured, 11), (mixed, 6), (nested_async, 5)):
             with self.subTest(second_line=second_line):
                 self.assertCountEqual(
                     [(src, dst, line) for src, rel, dst, line in extractors.python("api.py", code)
