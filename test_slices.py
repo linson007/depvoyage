@@ -165,12 +165,93 @@ class SliceTests(unittest.TestCase):
             if field in ("invalid", "refund"):
                 self.assertFalse(any("billing.example" in e["target"] for e in edges))
 
+    def check_loop_slices(self, source, reads, destinations):
+        self.file.write_text(source)
+        self.assertEqual(engine.index(self.db, self.root)["errors"], [])
+        prefix = "value:python:shop/api.py.run:"
+        url = "url:https://billing.example/"
+        digest = hashlib.sha256(source.encode()).hexdigest()
+        for endpoint, (line, writes) in reads.items():
+            edges = self.backward(endpoint)["evidence"]
+            self.assertEqual(
+                {e["source"] for e in edges if e["line"] == line and e["relation"] == "flows_to"},
+                {prefix + "price@" + site for site in writes}, endpoint,
+            )
+            self.assertEqual({(e["path"], e["digest"]) for e in edges}, {("shop/api.py", digest)})
+        for field, endpoints in destinations.items():
+            edges = graph.run(self.db, "code_slice", node=prefix + "order." + field,
+                              direction="forward")["evidence"]
+            self.assertEqual({e["target"] for e in edges if e["target"].startswith(url)},
+                             {url + endpoint for endpoint in endpoints}, field)
+            self.assertEqual({e["digest"] for e in edges}, {digest})
+        self.assertFalse(self.backward("dead")["evidence"])
+
+    def test_loop_exit_writes(self):
+        self.check_loop_slices("""def run(order):
+    price = order.base
+    while order.more:
+        requests.post("https://billing.example/head", json=price)
+        if order.retry:
+            price = order.next
+            continue
+            requests.post("https://billing.example/dead", json=price)
+        price = order.stop
+        break
+        price = order.dead
+    else:
+        requests.post("https://billing.example/exhausted", json=price)
+        price = order.final
+    requests.post("https://billing.example/after", json=price)
+""", {
+            "head": (4, {"2.4", "6.12"}),
+            "exhausted": (13, {"2.4", "6.12"}),
+            "after": (15, {"9.8", "14.8"}),
+        }, {
+            "base": {"head", "exhausted"}, "next": {"head", "exhausted"},
+            "stop": {"after"}, "final": {"after"},
+        })
+
+    def test_nested_loop_else_exits_target_outer_loop(self):
+        self.check_loop_slices("""def run(order):
+    price = order.base
+    while order.more:
+        requests.post("https://billing.example/outer", json=price)
+        while order.inner:
+            requests.post("https://billing.example/inner", json=price)
+            if order.retry:
+                price = order.retry_price
+                continue
+            price = order.inner_stop
+            break
+        else:
+            if order.done:
+                price = order.done_price
+                break
+            price = order.again
+            continue
+        requests.post("https://billing.example/tail", json=price)
+        break
+        requests.post("https://billing.example/dead", json=price)
+    else:
+        price = order.final
+    requests.post("https://billing.example/after", json=price)
+""", {
+            "outer": (4, {"2.4", "16.12"}),
+            "inner": (6, {"2.4", "16.12", "8.16"}),
+            "tail": (18, {"10.12"}),
+            "after": (23, {"10.12", "14.16", "22.8"}),
+        }, {
+            "base": {"outer", "inner"}, "again": {"outer", "inner"},
+            "retry_price": {"inner"}, "inner_stop": {"tail", "after"},
+            "done_price": {"after"}, "final": {"after"},
+        })
+
     def test_unsupported_loop_falls_back(self):
         self.file.write_text("""def run(order):
     price = order.base
     while order.more:
         price = order.next
-        break
+        price += 1
     requests.post("https://billing.example/all", json=price)
 """)
         engine.index(self.db, self.root)

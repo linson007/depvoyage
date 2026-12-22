@@ -52,16 +52,24 @@ def imported_name(expr, aliases, globals_, local):
     return ".".join(aliases[expr.id] + attrs[::-1])
 
 
-def successors(statements, following, edges):
+def successors(statements, following, edges, loop_test=None, loop_exit=None):
     """Wire a supported block backwards, returning its entry statement."""
     for stmt in reversed(statements):
         if isinstance(stmt, ast.If):
             edges[stmt] = (
-                successors(stmt.body, following, edges),
-                successors(stmt.orelse, following, edges),
+                successors(stmt.body, following, edges, loop_test, loop_exit),
+                successors(stmt.orelse, following, edges, loop_test, loop_exit),
             )
         elif isinstance(stmt, ast.While):
-            edges[stmt] = (successors(stmt.body, stmt, edges), following)
+            # Only the body binds new loop targets. Exits inside else
+            # still belong to the enclosing loop.
+            body = successors(stmt.body, stmt, edges, stmt, following)
+            exhausted = successors(stmt.orelse, following, edges, loop_test, loop_exit)
+            edges[stmt] = (body, exhausted)
+        elif isinstance(stmt, ast.Continue):
+            edges[stmt] = (loop_test,)
+        elif isinstance(stmt, ast.Break):
+            edges[stmt] = (loop_exit,)
         elif isinstance(stmt, (ast.Return, ast.Raise)):
             edges[stmt] = ()
         else:
@@ -141,12 +149,11 @@ def local_versions(tree, unreachable=None):
                 target = stmt.targets[0]
             elif isinstance(stmt, ast.AnnAssign) and stmt.value is not None:
                 target = stmt.target
-            elif isinstance(stmt, ast.While) and not stmt.orelse:
-                continue
             elif isinstance(stmt, (ast.NamedExpr, ast.Lambda, ast.comprehension)):
                 break
             elif isinstance(stmt, ast.stmt) and not isinstance(
-                stmt, (ast.If, ast.Expr, ast.Return, ast.Pass, ast.Raise, ast.Assert)
+                stmt, (ast.If, ast.While, ast.Break, ast.Continue, ast.Expr,
+                       ast.Return, ast.Pass, ast.Raise, ast.Assert)
             ):
                 break
             else:

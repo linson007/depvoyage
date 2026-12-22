@@ -49,6 +49,23 @@ class LocalVersions(unittest.TestCase):
                 versions[initial.targets[0]][0], versions[update.targets[0]][0]
             ])
 
+    def test_continue_reaches_test_and_break_skips_else(self):
+        tree = ast.parse("""def run(x):
+    while x:
+        if retry:
+            x = 1
+            continue
+        x = 2
+        break
+    else:
+        x = 3
+    return x
+""")
+        versions = py_links.local_versions(tree)
+        loop, result = tree.body[0].body
+        self.assertCountEqual(versions[loop.test], ["x", "x@4.12"])
+        self.assertCountEqual(versions[result.value], ["x@6.8", "x@9.8"])
+
     def test_entry_loop_stops_at_last_live_write(self):
         tree = ast.parse("""def run(x):
     while x:
@@ -234,12 +251,80 @@ def refund(total, order):
         check("shop", edited, {"total"})
         check("other", source, {"total", "total@11.8"})
         self.assertFalse(self.link(start, "value:" + TARGET + ":value")["path_found"])
+        self.assert_clean_rebuild()
+
+    def assert_clean_rebuild(self):
         clean = sqlite3.connect(":memory:")
         self.addCleanup(clean.close)
         self.assertEqual(engine.index(clean, self.root)["errors"], [])
         for table in ("files", "edges", "bindings", "regions", "excerpts", "words"):
             sql = f"SELECT * FROM {table}"
             self.assertEqual(sorted(self.db.execute(sql)), sorted(clean.execute(sql)), table)
+
+    def test_loop_exit_refresh_removes_dead_import(self):
+        source = """from .money import convert
+
+def refund(total, order):
+    while order.more:
+        if order.retry:
+            total = order.next
+            continue
+            convert(order.dead)
+        pass
+        amount = convert(total)
+        break
+        convert(order.dead)
+    else:
+        amount = order.default
+    return amount
+"""
+        self.api.write_text(source)
+        other = self.root / "other"
+        other.mkdir()
+        (other / "api.py").write_text(source)
+        (other / "money.py").write_text(HELPER)
+        self.assertEqual(self.refresh(), 3)
+
+        def evidence(folder):
+            caller = CALLER.replace("shop", folder)
+            return graph.run(self.db, "code_slice", node=caller, direction="backward")["evidence"]
+
+        def check_live(folder):
+            caller = CALLER.replace("shop", folder)
+            target = TARGET.replace("shop", folder)
+            prefix = "value:" + caller + ":"
+            edges = evidence(folder)
+            links = [e for e in edges if e["relation"].startswith("py_")]
+            self.assertEqual({(e["source"], e["target"]) for e in links}, {
+                (caller, target), (target, prefix + "amount@10.8"),
+                (prefix + "total", "value:" + target + ":value"),
+                (prefix + "total@6.12", "value:" + target + ":value"),
+            })
+            self.assertEqual({(e["path"], e["line"], e["digest"]) for e in links},
+                             {(folder + "/api.py", 10, hashlib.sha256(source.encode()).hexdigest())})
+            self.assertEqual({e["source"] for e in edges if e["line"] == 15},
+                             {prefix + "amount@10.8", prefix + "amount@14.8"})
+            return edges
+
+        check_live("shop")
+        unchanged = check_live("other")
+        self.assertCountEqual(self.db.execute(
+            "SELECT path, line FROM bindings WHERE role='py_calls'"
+        ), [("shop/api.py", 10), ("other/api.py", 10)])
+        edited = source.replace("        pass", "        continue")
+        self.api.write_text(edited)
+        self.assertEqual(self.refresh(), 1)
+        self.assertEqual(evidence("other"), unchanged)
+        edges = evidence("shop")
+        self.assertEqual({e["source"] for e in edges if e["line"] == 15},
+                         {"value:" + CALLER + ":amount@14.8"})
+        self.assertEqual({e["digest"] for e in edges}, {hashlib.sha256(edited.encode()).hexdigest()})
+        self.assertFalse(self.link("value:" + CALLER + ":total", "value:" + TARGET + ":value")["path_found"])
+        self.assertFalse(self.link(TARGET, "value:" + CALLER + ":amount@10.8")["path_found"])
+        self.assertEqual(list(self.db.execute(
+            "SELECT path, line FROM bindings WHERE role='py_calls'"
+        )), [("other/api.py", 10)])
+        self.assert_clean_rebuild()
 
     def test_loop_without_back_edge(self):
         self.api.write_text("""from .money import convert
