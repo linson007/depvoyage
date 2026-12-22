@@ -4,6 +4,7 @@ import ast
 from itertools import chain
 from pathlib import PurePosixPath
 
+FOR_LOOPS = (ast.For, ast.AsyncFor)
 FUNCTION = (ast.FunctionDef, ast.AsyncFunctionDef)
 EAGER_COMPS = (ast.ListComp, ast.SetComp, ast.DictComp)
 COMPREHENSIONS = (*EAGER_COMPS, ast.GeneratorExp)
@@ -147,7 +148,8 @@ def loop_sources(loop, literal=None):
     if targets is None:
         return None
     iterable = literal or loop.iter
-    if isinstance(loop.target, (ast.Tuple, ast.List)) and isinstance(iterable, (ast.Tuple, ast.List)):
+    if (isinstance(loop, ast.For) and isinstance(loop.target, (ast.Tuple, ast.List))
+            and isinstance(iterable, (ast.Tuple, ast.List))):
         sources = {target: [] for target in targets}
         if all(match_row(loop.target, row, sources) for row in iterable.elts):
             return sources
@@ -162,15 +164,15 @@ def successors(statements, following, edges, loop_test=None, loop_exit=None):
                 successors(stmt.body, following, edges, loop_test, loop_exit),
                 successors(stmt.orelse, following, edges, loop_test, loop_exit),
             )
-        elif isinstance(stmt, (ast.While, ast.For)):
+        elif isinstance(stmt, (ast.While, *FOR_LOOPS)):
             # A for header evaluates the iterable once. Back edges go
             # straight to the next-item check, which reads no locals.
-            check = ast.Pass() if isinstance(stmt, ast.For) else stmt
+            check = ast.Pass() if isinstance(stmt, FOR_LOOPS) else stmt
             # Only the body binds new loop targets. Exits inside else
             # still belong to the enclosing loop.
             body = successors(stmt.body, check, edges, check, following)
             exhausted = successors(stmt.orelse, following, edges, loop_test, loop_exit)
-            if isinstance(stmt, ast.For):
+            if isinstance(stmt, FOR_LOOPS):
                 edges[stmt] = (check,)
                 for target in reversed(loop_targets(stmt.target)):
                     edges[target] = (body,)
@@ -246,7 +248,7 @@ def incoming_versions(start, name, parents, last):
 def statement_expr(stmt):
     if isinstance(stmt, (ast.If, ast.While)):
         return stmt.test
-    if isinstance(stmt, ast.For):
+    if isinstance(stmt, FOR_LOOPS):
         return stmt.iter
     return stmt
 
@@ -411,7 +413,9 @@ def local_versions(tree, unreachable=None, literals=None, module=None, nested_lo
         for stmt in chain.from_iterable(map(ast.walk, fn.body)):
             if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
                 targets = stmt.targets
-            elif isinstance(stmt, ast.For):
+            elif isinstance(stmt, FOR_LOOPS):
+                if isinstance(stmt, ast.AsyncFor) and not isinstance(fn, ast.AsyncFunctionDef):
+                    break
                 targets = loop_targets(stmt.target)
             elif isinstance(stmt, ast.AnnAssign) and stmt.value is not None:
                 targets = [stmt.target]
@@ -438,7 +442,7 @@ def local_versions(tree, unreachable=None, literals=None, module=None, nested_lo
             if targets is None or not all(isinstance(t, ast.Name) for t in targets):
                 break
             for target in targets:
-                writes[target if isinstance(stmt, ast.For) else stmt] = target
+                writes[target if isinstance(stmt, FOR_LOOPS) else stmt] = target
                 if target.id in seen:
                     repeated.add(target.id)
                 seen.add(target.id)
@@ -499,7 +503,7 @@ def local_versions(tree, unreachable=None, literals=None, module=None, nested_lo
 
 def resolved_loops(tree, literals):
     return {node: loop_sources(node, literals.get(node))
-            for node in ast.walk(tree) if isinstance(node, ast.For)}
+            for node in ast.walk(tree) if isinstance(node, FOR_LOOPS)}
 
 
 def bindings(path, tree, versions, unreachable=(), loops=None, *, module,

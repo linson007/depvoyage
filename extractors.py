@@ -197,6 +197,8 @@ class PythonGraph(Extract):
             return self.generic_visit(node)
         self.visit_branches(node, node.iter, targets.items())
 
+    visit_AsyncFor = visit_For
+
     def visit_branches(self, node, expr, targets=()):
         self.visit(expr)
         for outcome, body in (("true", node.body), ("false", node.orelse)):

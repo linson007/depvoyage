@@ -101,13 +101,14 @@ for x, y in rows: pass
         self.assertCountEqual(versions[tree.body[0].body[0].value.body], ("a", "a@3.4"))
 
     def test_wide_loop(self):
-        for header in ("while active:", "for item in active:", "for a, [b, *rest] in active:"):
+        for header in ("while active:", "for item in active:", "for a, [b, *rest] in active:",
+                       "async for item in active:", "async for a, [b, *rest] in active:"):
             with self.subTest(header=header):
                 self.check_wide_loop(header)
 
     def check_wide_loop(self, header):
         count = 256
-        source = ["def run(active):"]
+        source = ["async def run(active):" if header.startswith("async ") else "def run(active):"]
         source.extend(f"    x{i} = 0" for i in range(count))
         source.append("    " + header)
         source.extend(f"        x{i} = x{i} + 1" for i in range(count))
@@ -129,6 +130,32 @@ for x, y in rows: pass
             self.assertCountEqual(versions[update.value.left], [
                 versions[initial.targets[0]][0], versions[update.targets[0]][0]
             ])
+
+    def test_async_for_rebinds_in_order_and_carries_awaited_writes(self):
+        tree = ast.parse("""async def run(rows, x, rest, total):
+    async for x, [x, *rest] in rows:
+        await use(x, rest, total)
+        rows = other
+        x = replacement
+        if retry:
+            total = await first()
+            continue
+        total = await second()
+    return rows, x, rest, total
+""")
+        versions = py_links.local_versions(tree)
+        loop, result = tree.body[0].body
+        self.assertNotIn(loop.iter, versions)
+        self.assertEqual(versions[loop.target.elts[0]], ("x@2.14",))
+        x, rest, total = loop.body[0].value.value.args
+        self.assertEqual(versions[x], ("x@2.18",))
+        self.assertEqual(versions[rest], ("rest@2.22",))
+        carried = ["total", "total@7.12", "total@9.8"]
+        self.assertCountEqual(versions[total], carried)
+        for read, expected in zip(result.value.elts, (
+            ["rows", "rows@4.8"], ["x", "x@5.8"], ["rest", "rest@2.22"], carried
+        )):
+            self.assertCountEqual(versions[read], expected)
 
     def test_for_target_and_carried_writes(self):
         tree = ast.parse("""def run(items, item, x):
@@ -190,7 +217,8 @@ for x, y in rows: pass
 
     def test_unsupported_for_falls_back_for_whole_function(self):
         for header in ("for a, [b, *obj.c] in xs", "for a, [xs[0]] in xs", "for obj.a in xs", "for xs[0] in xs",
-                       "async for a in xs", "async for a, b in xs", "for a in (ys := xs)",
+                       "async for a, [*obj.b] in xs", "async for a, xs[0] in xs",
+                       "async for a in (ys := xs)", "async for a in (x for x in xs)", "for a in (ys := xs)",
                        "for a in [x async for obj.x in xs]", "for a in (x async for x in xs)",
                        "for a in (lambda: [x for x in xs])()", "for a in [x for x in xs if (y := x)]"):
             with self.subTest(header=header):
@@ -698,6 +726,23 @@ def refund(total):
             ("py_result", prefix + "total@4.8", 4)])
         self.assertTrue(self.link(TARGET, prefix + "total@4.8")["path_found"])
 
+    def test_async_imported_iterable_binds_each_target(self):
+        self.api.write_text("""from .money import convert
+
+async def refund(total):
+    async for total, [fee, *rest] in convert(total):
+        await use(total, fee, rest)
+        continue
+    return total
+""")
+        self.assertEqual(self.refresh(), 1)
+        prefix = "value:" + CALLER + ":"
+        self.assertCountEqual(self.db.execute(
+            "SELECT role, node, line FROM bindings WHERE path='shop/api.py' AND role LIKE 'py_%'"
+        ), [("py_calls", CALLER, 4), ("py_argument", prefix + "total", 4),
+            ("py_result", prefix + "total@4.14", 4), ("py_result", prefix + "fee", 4),
+            ("py_result", prefix + "rest", 4)])
+
     def test_literal_unpack_import_refresh(self):
         source = """from .money import convert
 
@@ -911,10 +956,14 @@ def refund(total):
     def test_for_exit_refresh_removes_dead_import(self):
         self.check_exit_refresh("for item in order.items:")
 
+    def test_async_for_exit_refresh(self):
+        self.check_exit_refresh("async for item in order.items:")
+
     def check_exit_refresh(self, header):
+        modifier = "async " if header.startswith("async ") else ""
         source = f"""from .money import convert
 
-def refund(total, order):
+{modifier}def refund(total, order):
     {header}
         if order.retry:
             total = order.next
@@ -945,10 +994,10 @@ def refund(total, order):
             prefix = "value:" + caller + ":"
             edges = evidence(folder)
             links = [e for e in edges if e["relation"].startswith("py_")]
-            self.assertEqual({(e["source"], e["target"]) for e in links}, {
-                (caller, target), (target, prefix + "amount@10.8"),
-                (prefix + "total", "value:" + target + ":value"),
-                (prefix + "total@6.12", "value:" + target + ":value"),
+            self.assertEqual({(e["relation"], e["source"], e["target"]) for e in links}, {
+                ("py_calls", caller, target), ("py_result", target, prefix + "amount@10.8"),
+                ("py_argument", prefix + "total", "value:" + target + ":value"),
+                ("py_argument", prefix + "total@6.12", "value:" + target + ":value"),
             })
             self.assertEqual({(e["path"], e["line"], e["digest"]) for e in links},
                              {(folder + "/api.py", 10, hashlib.sha256(source.encode()).hexdigest())})
@@ -956,15 +1005,21 @@ def refund(total, order):
                              {prefix + "amount@10.8", prefix + "amount@14.8"})
             return edges
 
-        check_live("shop")
+        def edit_caller(code):
+            self.api.write_text(code)
+            with patch.object(engine, "extract", wraps=engine.extract) as extract:
+                self.assertEqual(self.refresh(), 1)
+                self.assertEqual([c.args[0] for c in extract.call_args_list], ["shop/api.py"])
+            self.assertEqual(evidence("other"), unchanged)
+            self.assert_clean_rebuild()
+
+        original = check_live("shop")
         unchanged = check_live("other")
         self.assertCountEqual(self.db.execute(
             "SELECT path, line FROM bindings WHERE role='py_calls'"
         ), [("shop/api.py", 10), ("other/api.py", 10)])
         edited = source.replace("        pass", "        continue")
-        self.api.write_text(edited)
-        self.assertEqual(self.refresh(), 1)
-        self.assertEqual(evidence("other"), unchanged)
+        edit_caller(edited)
         self.assertEqual(list(self.db.execute(
             "SELECT role FROM bindings WHERE path='shop/api.py' AND role LIKE 'py_%'"
         )), [])
@@ -977,7 +1032,9 @@ def refund(total, order):
         self.assertEqual(list(self.db.execute(
             "SELECT path, line FROM bindings WHERE role='py_calls'"
         )), [("other/api.py", 10)])
-        self.assert_clean_rebuild()
+
+        edit_caller(source)
+        self.assertEqual(check_live("shop"), original)
 
     def test_loop_without_back_edge(self):
         self.api.write_text("""from .money import convert

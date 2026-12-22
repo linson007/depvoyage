@@ -219,8 +219,12 @@ class SliceTests(unittest.TestCase):
     def test_nested_for_else_exits_target_outer_loop(self):
         self.check_nested_exits("for item in order.items:", "for part in item.parts:")
 
+    def test_nested_async_for_else_exits_target_outer_loop(self):
+        self.check_nested_exits("async for item in order.items:", "async for part in item.parts:")
+
     def check_nested_exits(self, outer, inner):
-        self.check_loop_slices(f"""def run(order):
+        modifier = "async " if outer.startswith("async ") else ""
+        self.check_loop_slices(f"""{modifier}def run(order):
     price = order.base
     {outer}
         requests.post("https://billing.example/outer", json=price)
@@ -277,6 +281,33 @@ class SliceTests(unittest.TestCase):
         edges = self.backward("head")["evidence"]
         self.assertEqual({e["source"] for e in edges if e["target"] == prefix + "price@4.8"
                           and e["relation"] == "flows_to"}, {prefix + "items@3.4"})
+
+    def test_async_for_target_reset_and_exhaustion(self):
+        self.check_loop_slices("""async def run(order):
+    price = order.base
+    items = order.items
+    async for key, [price, *tail] in items:
+        await client.post("https://billing.example/head", json=price)
+        items = order.other
+        price = await update(order.next)
+        continue
+    else:
+        await client.post("https://billing.example/exhausted", json=price)
+    await client.post("https://billing.example/after", json=price)
+""", {
+            "head": (5, {"4.20"}),
+            "exhausted": (10, {"2.4", "7.8"}),
+            "after": (11, {"2.4", "7.8"}),
+        }, {
+            "base": {"exhausted", "after"}, "next": {"exhausted", "after"},
+            "items": {"head", "exhausted", "after"}, "other": set(),
+        })
+        prefix = "value:python:shop/api.py.run:"
+        edges = graph.run(self.db, "code_slice", node=prefix + "items@3.4",
+                          direction="forward")["evidence"]
+        self.assertEqual({e["target"] for e in edges if e["line"] == 4
+                          and e["relation"] == "flows_to" and e["target"].startswith(prefix)},
+                         {prefix + name for name in ("key", "price@4.20", "tail")})
 
     def test_literal_unpack_data_and_shared_guard(self):
         self.file.write_text("""def rate():
@@ -710,9 +741,15 @@ def run(a, secret, cb=lambda: send(a)):
                               and e["relation"] == "flows_to"}, {prefix + n for n in names})
 
     def test_for_terminal_paths(self):
-        self.check_loop_slices("""def run(order):
+        self.check_for_terminal_paths("")
+
+    def test_async_for_terminal_paths(self):
+        self.check_for_terminal_paths("async ")
+
+    def check_for_terminal_paths(self, modifier):
+        self.check_loop_slices(f"""{modifier}def run(order):
     price = order.base
-    for price in order.items:
+    {modifier}for price in order.items:
         if price:
             return price
         raise ValueError(price)
