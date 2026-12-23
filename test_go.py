@@ -925,11 +925,209 @@ func replaced(input int, flag bool) int {
             ("n", "x", 59), ("x", "return", 60),
         ])
 
+    def test_tuple_initializer(self):
+        source = b"""package rates
+func pair(flag bool, input int) (bool, int) {
+    return flag,
+        input
+}
+func guard(ok bool, prior int) bool { return ok }
+func tuple(input int, flag bool) int {
+    x := input
+    y := input
+    if ok, input := pair(flag, input); guard(ok, y) {
+        x = input
+        y = 1
+    } else {
+        x = 3
+        y = 2
+    }
+    return x + y
+}
+"""
+        caller, pair, guard = ("go:api.go." + name for name in ("tuple", "pair", "guard"))
+        c, p, g = (f"value:{fn}:" for fn in (caller, pair, guard))
+        inner = c + f"input@{source.index(b'input :=')}"
+        joined = c + f"y@{source.index(b'if ok')}"
+        self.assertCountEqual(go_analysis.compile_files({"api.go": source})["api.go"], [
+            (p + "flag", "go_flows", f"return:{pair}:0", 3),
+            (p + "input", "go_flows", f"return:{pair}:1", 4),
+            (g + "ok", "go_flows", "return:" + guard, 6),
+            (c + "input", "go_flows", c + "y", 9),
+            (caller, "go_calls", pair, 10),
+            (c + "flag", "go_flows", p + "flag", 10),
+            (c + "input", "go_flows", p + "input", 10),
+            (f"return:{pair}:0", "go_returns", c + "ok", 10),
+            (f"return:{pair}:1", "go_returns", inner, 10),
+            (caller, "go_calls", guard, 10),
+            (c + "ok", "go_flows", g + "ok", 10),
+            (c + "y", "go_flows", g + "prior", 10),
+            (inner, "go_flows", c + "x", 11),
+            (c + "x", "go_flows", "return:" + caller, 17),
+            (joined, "go_flows", "return:" + caller, 17),
+        ])
+
+    def test_pair_return_alternatives(self):
+        source = b"""package rates
+func copyValue(v int) int { return v }
+func pair(a, b int) (int, int) {
+    _ = func() int { return b }
+    if a > 0 { return copyValue(a), 0 }
+    return 0, b
+}
+func use(a, b int) int {
+    if left, right := pair(a, b); left > 0 { return left } else { return right }
+}
+"""
+        edges = go_analysis.compile_files({"api.go": source})["api.go"]
+        pair = "go:api.go.pair"
+        first, second = (f"return:{pair}:{i}" for i in range(2))
+        self.assertCountEqual([e for e in edges if e[0].startswith("return:") or
+                               e[2].startswith("return:" + pair)], [
+            ("return:go:api.go.copyValue", "go_returns", first, 5),
+            (f"value:{pair}:b", "go_flows", second, 6),
+            (first, "go_returns", "value:go:api.go.use:left", 9),
+            (second, "go_returns", "value:go:api.go.use:right", 9),
+        ])
+
+    def test_pair_return_swap(self):
+        self.check_pair_return_swap(imported=False)
+
+    def test_imported_pair_return_swap(self):
+        self.check_pair_return_swap(imported=True)
+
+    def check_pair_return_swap(self, *, imported):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repos"
+            shop = root / "shop"
+            shop.mkdir(parents=True)
+            (root / "sibling").mkdir()
+            api = "shop/api.go"
+            helper = "shop/pricing/pair.go" if imported else "shop/pair.go"
+            batch = {api, helper}
+            header, prefix = "package rates", ""
+            if imported:
+                (shop / "pricing").mkdir()
+                (shop / "go.mod").write_text("module example.local/shop\n")
+                batch.add("shop/go.mod")
+                header += '\nimport "example.local/shop/pricing"'
+                prefix = "pricing."
+            caller = header + f"""
+func Use(items map[int]int) int {{
+    selected := items
+    if chosen, spare := {prefix}Pair(items); spare == nil {{
+        selected = chosen
+    }} else {{
+        selected = nil
+    }}
+    for _, local := range selected {{
+        return local
+    }}
+    Missing()
+    return 0
+}}
+"""
+            (root / api).write_text(caller)
+            sibling_api = "sibling/api.go"
+            (root / sibling_api).write_text(
+                "package rates\nfunc Use() { Pair() }\nfunc Other() { Missing() }\n"
+            )
+            database = Path(tmp) / "index.db"
+            db = sqlite3.connect(database)
+            self.addCleanup(db.close)
+            fn, pair = "go:" + api + ".Use", "go:" + helper + ".Pair"
+            c = "value:" + fn + ":"
+            arg = "value:" + pair + ":input"
+            returns = [f"return:{pair}:{i}" for i in range(2)]
+            bindings = [c + "chosen", c + "spare"]
+            line = 4 + int(imported)
+            for step, pos in enumerate((0, 1, 0)):
+                package = "pricing" if imported else "rates"
+                expressions = ("input, nil", "nil, input")[pos]
+                (root / helper).write_text(f"""package {package}
+func Pair(input map[int]int) (map[int]int, map[int]int) {{
+    return {expressions}
+}}
+""")
+                with patch.object(go_analysis, "compile_files", wraps=go_analysis.compile_files) as compile_go:
+                    result = engine.index(db, root, go=True)
+                self.assertEqual(result["errors"], [])
+                batches = [batch] if step else [batch, {sibling_api}]
+                self.assertCountEqual([set(call.args[0]) for call in compile_go.call_args_list], batches)
+                self.assertEqual(result["reindexed"], sum(map(len, batches)))
+                if not step:
+                    view = self.scoped(database, "shop")
+                    sibling = self.scoped(database, "sibling")
+                    baseline = self.snapshot(sibling)
+                self.assertEqual(self.snapshot(sibling), baseline)
+                digests = {path: hashlib.sha256((root / path).read_bytes()).hexdigest()
+                           for path in (api, helper, sibling_api)}
+                sibling_ref = dict(path=sibling_api, digest=digests[sibling_api])
+                self.assertEqual(graph.run(sibling, "index_status")["go_unresolved_calls"], dict(
+                    count=2, truncated=False, samples=[
+                        dict(sibling_ref, line=2, column=14, name="Pair", reason="no_declaration"),
+                        dict(sibling_ref, line=3, column=16, name="Missing", reason="no_declaration"),
+                    ]))
+                self.assertEqual(graph.run(sibling, "get_evidence", **sibling_ref, line=2)["untrusted_excerpt"],
+                                 "func Use() { Pair() }")
+                if step:
+                    with self.assertRaises(ValueError):
+                        graph.run(view, "get_evidence", path=helper, line=3, digest=previous)
+                previous = digests[helper]
+                for other, path in ((view, sibling_api), (sibling, api), (sibling, helper)):
+                    with self.assertRaises(ValueError):
+                        graph.run(other, "get_evidence", path=path, line=3, digest=digests[path])
+                self.assertEqual(graph.run(view, "index_status")["go_unresolved_calls"], dict(
+                    count=1, truncated=False, samples=[dict(path=api, line=line + 8, column=5,
+                        digest=digests[api], name="Missing", reason="no_declaration")]))
+                chain = [
+                    (c + "items", "go_flows", arg, api, line),
+                    (arg, "go_flows", returns[pos], helper, 3),
+                    (returns[pos], "go_returns", bindings[pos], api, line),
+                ]
+                tail = [
+                    (bindings[0], "go_flows", c + "selected", api, line + 1),
+                    (c + "selected", "go_flows", c + "local", api, line + 5),
+                ]
+                expected = chain + tail + [
+                    (returns[1 - pos], "go_returns", bindings[1 - pos], api, line),
+                    (fn, "go_calls", pair, api, line),
+                    (c + "local", "go_flows", "return:" + fn, api, line + 6),
+                ]
+                self.assertCountEqual(view.execute(
+                    "SELECT src, rel, dst, path, line FROM edges WHERE rel GLOB 'go_*'"), expected)
+                for path, number in {(e[3], e[4]) for e in expected} | {(api, line + 8)}:
+                    excerpt = graph.run(view, "get_evidence", path=path, line=number, digest=digests[path])
+                    self.assertEqual(excerpt["untrusted_excerpt"], (root / path).read_text().splitlines()[number - 1])
+                for i in range(2):
+                    self.check_paths(view, {}, returns[i], bindings[1 - i], [])
+                self.check_paths(view, {}, c + "items", bindings[1 - pos], [])
+                for dest, hops in ((bindings[pos], chain), (c + "local", chain + tail if pos == 0 else [])):
+                    for direction in ("forward", "backward"):
+                        start, end = c + "items", dest
+                        if direction == "backward":
+                            start, end = end, start
+                            hops = hops[::-1]
+                        path = graph.run(view, "find_path", node=start, end=end, direction=direction)
+                        self.assertEqual(path["path_found"], bool(hops))
+                        self.assertEqual([
+                            (e["source"], e["relation"], e["target"], e["path"], e["line"], e["digest"])
+                            for e in path["evidence"]
+                        ], [(*e, digests[e[3]]) for e in hops])
+                self.check_rebuild(db, root)
+
     def test_conservative_local_branches(self):
         cases = {
             "oneArm": "if ok, n := flag, input; ok { x = n } else { x := 3; _ = x }",
             "blank": "if ok, _ := flag, input; ok { x = 1 } else { x = 3 }",
-            "tuple": "if ok, n := pair(flag, input); ok { x = n } else { x = 3 }",
+            "three": "if ok, n, m := triple(); ok { x = n } else { x = m }",
+            "blankPair": "if ok, _ := pair(flag, input); ok { x = 1 } else { x = 3 }",
+            "indirect": "f := pair; if ok, n := f(flag, input); ok { x = n } else { x = 3 }",
+            "unknown": "if ok, n := missing(); ok { x = n } else { x = 3 }",
+            "bodyless": "if ok, n := external(); ok { x = n } else { x = 3 }",
+            "forward": "if ok, n := forwarded(); ok { x = n } else { x = 3 }",
+            "bare": "if ok, n := named(); ok { x = n } else { x = 3 }",
+            "lookup": "if n, ok := map[int]int{}[input]; ok { x = n } else { x = 3 }",
             "assign": "if flag = !flag; flag { x = 1 } else { x = 2 }",
             "increment": "if input++; flag { x = 1 } else { x = 2 }",
             "incomplete": "if ok := flag; ok { x = 1 } else { _ = input }",
@@ -952,9 +1150,16 @@ func replaced(input int, flag bool) int {
             f"func {name}(input int, flag bool) int {{\n    x := input\n    {branch}\n    return x\n}}\n"
             for name, branch in cases.items()
         )
-        source += "func pair(flag bool, input int) (bool, int) { return flag, input }\n"
+        source += """func pair(flag bool, input int) (bool, int) { return flag, input }
+func triple() (bool, int, int) { return true, 1, 2 }
+func external() (bool, int)
+func forwarded() (bool, int) { return external() }
+func named() (ok bool, n int) { return }
+"""
         edges = go_analysis.compile_files({"api.go": source.encode()})["api.go"]
         self.assertFalse(any(src == "return:go:api.go.pair" for src, _, _, _ in edges))
+        self.assertFalse(any(rel == "go_returns" and dst.startswith("value:")
+                             for _, rel, dst, _ in edges))
         for index, name in enumerate(cases):
             with self.subTest(name=name):
                 scope = f"go:api.go.{name}"

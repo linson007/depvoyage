@@ -23,7 +23,8 @@ type gaps struct {
 type workspace struct {
 	locals     map[*ast.Ident]string
 	armUses    map[*ast.Ident]string
-	bodies     map[token.Pos]bool
+	bodies     map[token.Pos]*ast.BlockStmt
+	pairs      map[string]bool
 	sources    map[string]string
 	bareCR     map[string][]int
 	unresolved map[string]*gaps
@@ -57,7 +58,7 @@ func (w *workspace) Import(name string) (*types.Package, error) {
 
 func (w *workspace) fn(obj types.Object) string {
 	fn, ok := obj.(*types.Func)
-	if !ok || !w.bodies[fn.Pos()] {
+	if !ok || w.bodies[fn.Pos()] == nil {
 		return ""
 	}
 	pos := w.fset.PositionFor(fn.Pos(), false)
@@ -162,26 +163,66 @@ type definition struct {
 	reads []*ast.Ident
 }
 
-// Require a fresh variable per expression. In particular, a tuple-returning
-// call cannot be split into positional dependencies by flow.
-func (w *workspace) shortInitializer(stmt ast.Stmt) *ast.AssignStmt {
+// A bare return or forwarded tuple would leave a position unaccounted for.
+// Ignore returns belonging to nested functions.
+func explicitPair(body *ast.BlockStmt) bool {
+	found, valid := false, true
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch v := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.ReturnStmt:
+			found = true
+			valid = valid && len(v.Results) == 2
+			return false
+		}
+		return valid
+	})
+	return found && valid
+}
+
+func pairResult(scope string, index int) string {
+	return fmt.Sprintf("return:%s:%d", scope, index)
+}
+
+// The optional callee distinguishes a single pair call from parallel expressions.
+func (w *workspace) shortInitializer(stmt ast.Stmt) (*ast.AssignStmt, string) {
 	init, ok := stmt.(*ast.AssignStmt)
-	if !ok || init.Tok != token.DEFINE || len(init.Lhs) == 0 || len(init.Lhs) != len(init.Rhs) {
-		return nil
+	if !ok || init.Tok != token.DEFINE || len(init.Lhs) == 0 {
+		return nil, ""
 	}
-	for i, lhs := range init.Lhs {
+	for _, lhs := range init.Lhs {
 		id, ok := lhs.(*ast.Ident)
 		if !ok || id.Name == "_" {
-			return nil
+			return nil, ""
 		}
 		if _, ok := w.info.Defs[id].(*types.Var); !ok {
-			return nil
-		}
-		if _, tuple := w.info.TypeOf(init.Rhs[i]).(*types.Tuple); tuple {
-			return nil
+			return nil, ""
 		}
 	}
-	return init
+	if len(init.Lhs) == 2 && len(init.Rhs) == 1 {
+		if call, ok := unparen(init.Rhs[0]).(*ast.CallExpr); ok {
+			fn := w.call(call)
+			if fn == nil {
+				return nil, ""
+			}
+			target := w.fn(fn)
+			results, _ := w.info.TypeOf(call).(*types.Tuple)
+			if w.pairs[target] && results != nil && results.Len() == 2 {
+				return init, target
+			}
+		}
+		return nil, ""
+	}
+	if len(init.Lhs) != len(init.Rhs) {
+		return nil, ""
+	}
+	for _, rhs := range init.Rhs {
+		if _, tuple := w.info.TypeOf(rhs).(*types.Tuple); tuple {
+			return nil, ""
+		}
+	}
+	return init, ""
 }
 
 // Group reads with the most recent write in each straight-line arm. Reads
@@ -195,7 +236,7 @@ func (w *workspace) writeTargets(stmt ast.Stmt) map[*types.Var][][]definition {
 		}
 		// A fresh binding cannot overwrite an incoming local. Leave the
 		// initializer and condition to localWrites' pre-join traversal.
-		if branch.Init != nil && w.shortInitializer(branch.Init) == nil {
+		if init, _ := w.shortInitializer(branch.Init); branch.Init != nil && init == nil {
 			return nil
 		}
 		blocks = [][]ast.Stmt{branch.Body.List, other.List}
@@ -456,13 +497,21 @@ func (w *workspace) initializerFlows(body *ast.BlockStmt, scope string) {
 		if !ok || branch.Else == nil {
 			continue
 		}
-		init := w.shortInitializer(branch.Init)
+		init, pair := w.shortInitializer(branch.Init)
 		if init == nil || len(init.Lhs) == 1 {
+			continue
+		}
+		if _, block := branch.Else.(*ast.BlockStmt); pair != "" && !block {
 			continue
 		}
 		for i, lhs := range init.Lhs {
 			name := w.localName(lhs.(*ast.Ident))
-			w.flow(init.Rhs[i], scope, "value:"+scope+":"+name)
+			dest := "value:" + scope + ":" + name
+			if pair != "" {
+				w.emit(unparen(init.Rhs[0]), pairResult(pair, i), "go_returns", dest)
+			} else {
+				w.flow(init.Rhs[i], scope, dest)
+			}
 		}
 	}
 }
@@ -544,6 +593,10 @@ func (w *workspace) visit(root ast.Node, scope string) {
 		case *ast.ReturnStmt:
 			if scope != "" && len(v.Results) == 1 {
 				w.flow(v.Results[0], scope, "return:"+scope)
+			} else if scope != "" && len(v.Results) == 2 && w.pairs[scope] {
+				for i, result := range v.Results {
+					w.flow(result, scope, pairResult(scope, i))
+				}
 			}
 		}
 		return true
@@ -561,7 +614,8 @@ func main() {
 		packages:   map[string]*types.Package{},
 		sources:    input,
 		bareCR:     map[string][]int{},
-		bodies:     map[token.Pos]bool{},
+		bodies:     map[token.Pos]*ast.BlockStmt{},
+		pairs:      map[string]bool{},
 		unresolved: map[string]*gaps{},
 		output:     [][]any{},
 		info: &types.Info{
@@ -616,7 +670,7 @@ func main() {
 		}
 		for _, decl := range file.Decls {
 			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != nil {
-				w.bodies[fn.Name.Pos()] = true
+				w.bodies[fn.Name.Pos()] = fn.Body
 			}
 		}
 		w.files[pkg] = append(w.files[pkg], file)
@@ -628,6 +682,14 @@ func main() {
 	sort.Strings(keys)
 	for _, pkg := range keys {
 		w.Import(pkg)
+	}
+	// Classify helpers before visiting callers, independent of package order.
+	for id, obj := range w.info.Defs {
+		if fn, ok := obj.(*types.Func); ok && fn.Type().(*types.Signature).Results().Len() == 2 {
+			if body := w.bodies[id.Pos()]; body != nil {
+				w.pairs[w.fn(fn)] = explicitPair(body)
+			}
+		}
 	}
 	for _, pkg := range keys {
 		for _, file := range w.files[pkg] {
