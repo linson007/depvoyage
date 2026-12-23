@@ -990,13 +990,80 @@ func use(a, b int) int {
             (second, "go_returns", "value:go:api.go.use:right", 9),
         ])
 
+    def test_pair_forwarding_chain_and_mixed_returns(self):
+        source = b"""package rates
+func use(v int) int {
+    if a, b := outer(v); a > 0 { return a } else { return b }
+}
+func outer(x int) (int, int) { return middle(x) }
+func middle(y int) (int, int) {
+    _ = func() (a, b int) { return }
+    if y < 0 { return 0, y }
+    return (
+        leaf(y))
+}
+func leaf(z int) (int, int) { return z, 0 }
+"""
+        edges = go_analysis.compile_files({"api.go": source})["api.go"]
+        use, outer, middle, leaf = ("go:api.go." + n for n in ("use", "outer", "middle", "leaf"))
+        expected = [
+            (f"value:{leaf}:z", "go_flows", f"return:{leaf}:0", 12),
+            (f"value:{middle}:y", "go_flows", f"return:{middle}:1", 8),
+        ]
+        for i, binding in enumerate(("a", "b")):
+            expected.extend([
+                (f"return:{leaf}:{i}", "go_returns", f"return:{middle}:{i}", 10),
+                (f"return:{middle}:{i}", "go_returns", f"return:{outer}:{i}", 5),
+                (f"return:{outer}:{i}", "go_returns", f"value:{use}:{binding}", 3),
+            ])
+        self.assertCountEqual([e for e in edges if e[1] == "go_returns" or
+                               (e[2].startswith("return:") and e[2] != "return:" + use)], expected)
+
+    def test_invalid_pair_forwarding_alternatives(self):
+        source = """package rates
+func external() (int, int)
+func bare() (a, b int) { return }
+func empty() (int, int) { panic(0) }
+func valid() (int, int) { return 1, 2 }
+func triple() (int, int, int) { return 0, 0, 0 }
+func cycle() (int, int) { return mutual(1) }
+"""
+        cases = dict(mutual="return cycle()", recursive="return recursive(x)",
+                     unknown="return missing()", indirect="f := valid; return f()",
+                     bodyless="return external()", named="return bare()", noReturns="return empty()",
+                     wrong="return triple()", lookup="return map[int]int{}[x]", naked="return")
+        for name, alternative in cases.items():
+            source += f"""func {name}(x int) (a, b int) {{
+    if x > 0 {{ return x, 0 }}
+    if x < 0 {{ return valid() }}
+    {alternative}
+}}
+func use{name}(input int) int {{
+    x := input
+    if a, b := {name}(input); b > 0 {{ x = a }} else {{ x = 0 }}
+    return x
+}}
+"""
+        edges = go_analysis.compile_files({"api.go": source.encode()})["api.go"]
+        self.assertEqual([e for e in edges if e[1] == "go_returns" or
+                          (e[2].startswith("return:") and not e[2].startswith("return:go:api.go.use"))], [])
+        for name in cases:
+            caller = f"value:go:api.go.use{name}:"
+            self.assertIn((caller + "input", "go_flows", caller + "x"), [e[:3] for e in edges])
+
     def test_pair_return_swap(self):
         self.check_pair_return_swap(imported=False)
 
     def test_imported_pair_return_swap(self):
         self.check_pair_return_swap(imported=True)
 
-    def check_pair_return_swap(self, *, imported):
+    def test_forwarded_pair_return_swap(self):
+        self.check_pair_return_swap(imported=False, forwarded=True)
+
+    def test_imported_forwarded_pair_return_swap(self):
+        self.check_pair_return_swap(imported=True, forwarded=True)
+
+    def check_pair_return_swap(self, *, imported, forwarded=False):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "repos"
             shop = root / "shop"
@@ -1012,10 +1079,11 @@ func use(a, b int) int {
                 batch.add("shop/go.mod")
                 header += '\nimport "example.local/shop/pricing"'
                 prefix = "pricing."
+            callee = "Wrap" if forwarded else prefix + "Pair"
             caller = header + f"""
 func Use(items map[int]int) int {{
     selected := items
-    if chosen, spare := {prefix}Pair(items); spare == nil {{
+    if chosen, spare := {callee}(items); spare == nil {{
         selected = chosen
     }} else {{
         selected = nil
@@ -1025,6 +1093,11 @@ func Use(items map[int]int) int {{
     }}
     Missing()
     return 0
+}}
+"""
+            if forwarded:
+                caller += f"""func Wrap(input map[int]int) (map[int]int, map[int]int) {{
+    return {prefix}Pair(input)
 }}
 """
             (root / api).write_text(caller)
@@ -1080,18 +1153,27 @@ func Pair(input map[int]int) (map[int]int, map[int]int) {{
                 self.assertEqual(graph.run(view, "index_status")["go_unresolved_calls"], dict(
                     count=1, truncated=False, samples=[dict(path=api, line=line + 8, column=5,
                         digest=digests[api], name="Missing", reason="no_declaration")]))
-                chain = [
-                    (c + "items", "go_flows", arg, api, line),
-                    (arg, "go_flows", returns[pos], helper, 3),
-                    (returns[pos], "go_returns", bindings[pos], api, line),
-                ]
+                target = "go:" + api + ".Wrap" if forwarded else pair
+                param = "value:" + target + ":input"
+                calls = [(fn, "go_calls", target, api, line)]
+                chain = [(c + "items", "go_flows", param, api, line)]
+                boundaries = [[], []]
+                if forwarded:
+                    forward_line = line + 12
+                    calls.append((target, "go_calls", pair, api, forward_line))
+                    chain.append((param, "go_flows", arg, api, forward_line))
+                for i in range(2):
+                    result = f"return:{target}:{i}"
+                    if forwarded:
+                        boundaries[i].append((returns[i], "go_returns", result, api, forward_line))
+                    boundaries[i].append((result, "go_returns", bindings[i], api, line))
+                chain.append((arg, "go_flows", returns[pos], helper, 3))
+                chain.extend(boundaries[pos])
                 tail = [
                     (bindings[0], "go_flows", c + "selected", api, line + 1),
                     (c + "selected", "go_flows", c + "local", api, line + 5),
                 ]
-                expected = chain + tail + [
-                    (returns[1 - pos], "go_returns", bindings[1 - pos], api, line),
-                    (fn, "go_calls", pair, api, line),
+                expected = calls + chain + boundaries[1 - pos] + tail + [
                     (c + "local", "go_flows", "return:" + fn, api, line + 6),
                 ]
                 self.assertCountEqual(view.execute(
@@ -1102,9 +1184,16 @@ func Pair(input map[int]int) (map[int]int, map[int]int) {{
                 for i in range(2):
                     self.check_paths(view, {}, returns[i], bindings[1 - i], [])
                 self.check_paths(view, {}, c + "items", bindings[1 - pos], [])
-                for dest, hops in ((bindings[pos], chain), (c + "local", chain + tail if pos == 0 else [])):
+                self.check_paths(view, {}, returns[1], c + "local", [])
+                for origin, dest, hops in (
+                    (returns[0], bindings[0], boundaries[0]),
+                    (returns[1], bindings[1], boundaries[1]),
+                    (returns[0], c + "local", boundaries[0] + tail),
+                    (c + "items", bindings[pos], chain),
+                    (c + "items", c + "local", chain + tail if pos == 0 else []),
+                ):
                     for direction in ("forward", "backward"):
-                        start, end = c + "items", dest
+                        start, end = origin, dest
                         if direction == "backward":
                             start, end = end, start
                             hops = hops[::-1]

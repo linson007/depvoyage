@@ -163,22 +163,49 @@ type definition struct {
 	reads []*ast.Ident
 }
 
-// A bare return or forwarded tuple would leave a position unaccounted for.
-// Ignore returns belonging to nested functions.
-func explicitPair(body *ast.BlockStmt) bool {
+// Cache false before descending. A back edge rejects the entire forwarding
+// cycle, even when another branch supplies two explicit results.
+func (w *workspace) resolvePair(fn *types.Func) bool {
+	if fn.Type().(*types.Signature).Results().Len() != 2 {
+		return false
+	}
+	scope := w.fn(fn)
+	if scope == "" {
+		return false
+	}
+	if eligible, seen := w.pairs[scope]; seen {
+		return eligible
+	}
+	w.pairs[scope] = false
 	found, valid := false, true
-	ast.Inspect(body, func(n ast.Node) bool {
+	ast.Inspect(w.bodies[fn.Pos()], func(n ast.Node) bool {
+		if !valid {
+			return false
+		}
 		switch v := n.(type) {
 		case *ast.FuncLit:
 			return false
 		case *ast.ReturnStmt:
 			found = true
-			valid = valid && len(v.Results) == 2
+			valid = len(v.Results) == 2 || (len(v.Results) == 1 && w.pairCall(v.Results[0]) != "")
 			return false
 		}
-		return valid
+		return true
 	})
-	return found && valid
+	w.pairs[scope] = found && valid
+	return w.pairs[scope]
+}
+
+func (w *workspace) pairCall(expr ast.Expr) string {
+	call, ok := unparen(expr).(*ast.CallExpr)
+	if !ok {
+		return ""
+	}
+	results, _ := w.info.TypeOf(call).(*types.Tuple)
+	if fn := w.call(call); fn != nil && results != nil && results.Len() == 2 && w.resolvePair(fn) {
+		return w.fn(fn)
+	}
+	return ""
 }
 
 func pairResult(scope string, index int) string {
@@ -201,16 +228,8 @@ func (w *workspace) shortInitializer(stmt ast.Stmt) (*ast.AssignStmt, string) {
 		}
 	}
 	if len(init.Lhs) == 2 && len(init.Rhs) == 1 {
-		if call, ok := unparen(init.Rhs[0]).(*ast.CallExpr); ok {
-			fn := w.call(call)
-			if fn == nil {
-				return nil, ""
-			}
-			target := w.fn(fn)
-			results, _ := w.info.TypeOf(call).(*types.Tuple)
-			if w.pairs[target] && results != nil && results.Len() == 2 {
-				return init, target
-			}
+		if target := w.pairCall(init.Rhs[0]); target != "" {
+			return init, target
 		}
 		return nil, ""
 	}
@@ -591,9 +610,16 @@ func (w *workspace) visit(root ast.Node, scope string) {
 				}
 			}
 		case *ast.ReturnStmt:
-			if scope != "" && len(v.Results) == 1 {
+			eligible, pair := w.pairs[scope]
+			if scope != "" && !pair && len(v.Results) == 1 {
 				w.flow(v.Results[0], scope, "return:"+scope)
-			} else if scope != "" && len(v.Results) == 2 && w.pairs[scope] {
+			} else if eligible && len(v.Results) == 1 {
+				call := unparen(v.Results[0])
+				target := w.pairCall(call)
+				for i := 0; i < 2; i++ {
+					w.emit(call, pairResult(target, i), "go_returns", pairResult(scope, i))
+				}
+			} else if eligible {
 				for i, result := range v.Results {
 					w.flow(result, scope, pairResult(scope, i))
 				}
@@ -684,11 +710,9 @@ func main() {
 		w.Import(pkg)
 	}
 	// Classify helpers before visiting callers, independent of package order.
-	for id, obj := range w.info.Defs {
-		if fn, ok := obj.(*types.Func); ok && fn.Type().(*types.Signature).Results().Len() == 2 {
-			if body := w.bodies[id.Pos()]; body != nil {
-				w.pairs[w.fn(fn)] = explicitPair(body)
-			}
+	for _, obj := range w.info.Defs {
+		if fn, ok := obj.(*types.Func); ok {
+			w.resolvePair(fn)
 		}
 	}
 	for _, pkg := range keys {
