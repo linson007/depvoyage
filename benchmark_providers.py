@@ -98,9 +98,9 @@ def compare(db, mode):
     }
 
 
-def benchmark(out, graphify, repowise, raw=False):
+def benchmark(out, graphify, repowise, raw=False, typescript=False):
     workspace, env = fixture(out, raw)
-    stats = {"fixture": "raw" if raw else "curated", "imports": {}, "modes": {}}
+    stats = {"typescript": typescript, "fixture": "raw" if raw else "curated", "imports": {}, "modes": {}}
     db = sqlite3.connect(out / "index.sqlite")
     try:
         for name, exe, cmd in [
@@ -120,7 +120,7 @@ def benchmark(out, graphify, repowise, raw=False):
                     check=True,
                 )
             stats[name + "_elapsed_s"] = round(time.perf_counter() - start, 3)
-        stats["native"] = engine.index(db, workspace, git_mode=True)
+        stats["native"] = engine.index(db, workspace, git_mode=True, typescript=typescript)
         if stats["native"]["errors"]:
             raise RuntimeError(stats["native"])
         for name, path in [
@@ -147,9 +147,19 @@ if __name__ == "__main__":
     parser.add_argument(
         "--raw", action="store_true", help="Omit the native aliases, partner policies and observations"
     )
+    parser.add_argument(
+        "--typescript", action="store_true", help="Use the optional TypeScript compiler baseline"
+    )
     options = parser.parse_args()
     print(
         json.dumps(
-            benchmark(options.directory.resolve(), options.graphify, options.repowise, options.raw), indent=2
+            benchmark(
+                options.directory.resolve(),
+                options.graphify,
+                options.repowise,
+                options.raw,
+                options.typescript,
+            ),
+            indent=2,
         )
     )

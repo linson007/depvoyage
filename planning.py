@@ -115,6 +115,9 @@ def explore(db, seeds, mode, depth, direction, workflow=False):
                 limited = True
                 break
             src, rel, dst = (f[key] for key in ("source", "relation", "target"))
+            # Normalize the effect only. Preserve compiler-specific labels in citations.
+            if rel in {"ts_calls", "go_calls", "java_calls", "py_calls"}:
+                rel = "calls"
             a, b = (dst, src) if rel in REVERSE else (src, dst)
             if workflow and (rel.startswith("graphify:") or rel == "contract_candidate"):
                 continue

@@ -159,4 +159,15 @@ On the included five fictional repositories, six selected direct relationships a
 
 No view returned either negative control. The raw case produced no declared blocker. The curated native-enabled cases identified the WMS restriction. Graphify added the missing TypeScript call in this default configuration. Repowise corroborated three probes. The live smoke test separately retrieved cancellation context from both servers. Neither external projection contained the full route-to-consumer path.
 
-These are adapter regression checks selected during development. They measure the subset imported by DepVoyage, not vendor-wide accuracy. The projections share native normalization, curated policies are native inputs, and the optional TypeScript compiler was off. The combined response was larger and slower than native alone. No general accuracy, token savings, or enterprise scale claim follows. Compare on independently labeled workloads before enabling both providers by default.
+### Check the compiler baseline
+
+Install the [TypeScript helper](COMPILER.md) with `npm ci --prefix compiler --ignore-scripts`. Repeat the two benchmark commands above with new directories and `--typescript`. The optional compiler found the cross-file call independently. The same effect is labeled `ts_calls` by the compiler and `calls` in Graphify. The combined traversal now groups those as one call and retains both original labels in the evidence. This also applies to Java, Go and Python call labels.
+
+| Compiler enabled | Links in both runs | Raw endpoints | Curated endpoints | Curated median ms |
+| --- | ---: | ---: | ---: | ---: |
+| Native | 6/6 | 3 | 4 | 0.300 |
+| Combined | 6/6 | 3 | 4 | 0.519 |
+
+Neither view hit a negative control. On this fixture, enable the native compiler alone for the smallest deployment that reaches all four endpoints. Add providers when independent citations, broader coverage or an existing external index justify the cost.
+
+These are adapter regression checks selected during development. They measure the subset imported by DepVoyage, not vendor-wide accuracy. The projections share native normalization, curated policies are native inputs, and the first comparison had the optional TypeScript compiler off. The combined response was larger and slower than native alone. No general accuracy, token savings, or enterprise scale claim follows. Compare on independently labeled workloads before enabling both providers by default.

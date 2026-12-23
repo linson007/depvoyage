@@ -308,3 +308,17 @@ class ProviderTests(unittest.TestCase):
         self.assertNotIn(WMS, self.plan()["unknowns"])
         links = providers.KnowledgeProvider(self.db).search(CALLER)["relationships"]
         self.assertTrue(any(e["relation"] == "contract_candidate" for e in links))
+
+    def test_call_labels_merge_without_losing_compiler_evidence(self):
+        self.load()
+        with self.db:
+            self.db.execute(
+                "INSERT INTO edges VALUES(?,?,?,?,?)", ("orders/app.py", CALLER, "py_calls", CALLEE, 2)
+            )
+        result = graph.run(self.db, "explore_dependencies", query=CALLER, direction="forward", depth=1)
+        calls = [e for e in result["relationships"] if e["target"] == CALLEE]
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0]["relation"], "calls")
+        citations = [result["evidence"][i] for i in calls[0]["citations"]]
+        self.assertCountEqual([f["relation"] for f in citations], ["py_calls", "calls"])
+        self.assertCountEqual([f["provider"] for f in citations], ["native", "graphify"])
