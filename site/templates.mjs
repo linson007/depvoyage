@@ -29,18 +29,18 @@ export function home({ repo, esc }, count, latest, comparison) {
   return `<main id="main">
   <div class="hero wrap">
     <div class="pitch">
-      <div class="eyebrow"><span class="dot"></span> Already using Graphify or Repowise?</div>
-      <h1>Still struggling to trace <em>changes and failures?</em></h1>
-      <p>Bring your exports into DepVoyage. Follow a change across repositories to the partner rule that blocks it. Or start with a failed request and work back to the code that may have triggered it.</p>
-      <div class="actions"><a class="cta" href="docs.html#quick-start">Get started ${arrow}</a><a class="secondary" href="#integrations">Compare inputs ${arrow}</a></div>
+      <div class="eyebrow"><span class="dot"></span> Your AI agent understands your code.</div>
+      <h1>Does it know what your change <em>could break?</em></h1>
+      <p>Before your agent writes code, give it a way to trace dependencies across repositories, check partner rules and find the teams that need to know.</p>
+      <div class="actions"><a class="cta" href="docs.html#quick-start">Get started ${arrow}</a><a class="secondary" href="#integrations">See the example ${arrow}</a></div>
     </div>
     ${network}
   </div>
   <div class="news"><div class="wrap"><strong>Latest update</strong><a href="changelog.html#${latest.id}">${esc(latest.label)} ${arrow}</a></div></div>
   <section class="wrap integrations" id="integrations" aria-labelledby="compare-title">
-    <div class="eyebrow">Integrations · Five-repository example</div>
-    <h2 id="compare-title">Build on Graphify, Repowise or both.</h2>
-    <p>Can we cancel one item after payment, before dispatch? Switch the exports on or off to compare recorded results for the same fictional order.</p>
+    <div class="eyebrow">Already using Graphify or Repowise?</div>
+    <h2 id="compare-title">You’ve mapped your code. Now map the consequences.</h2>
+    <p>Can a customer cancel one item after payment? Use exports from either tool or both. Toggle each source to see what it reveals about the warehouse and carrier in this five-repository demo.</p>
     <div class="compare">
       <div class="inputs">
         <div class="source"><span class="fixed">Always on</span><strong>DepVoyage</strong><p>Follows the order event to shipping and warehouse code, then checks the partner policy and team ownership.</p></div>
@@ -115,7 +115,7 @@ export function layout({ catalog, repo, rev, esc, groups }, page, landing) {
   const link = (url, label) => `<a ${current(url)} href="${url}">${esc(label)}</a>`;
   const brand =
     '<a class="brand" href="index.html"><img src="mark.svg" width="33" height="33" alt="">DepVoyage</a>';
-  const title = page ? esc(page.title) + " · DepVoyage" : "DepVoyage · Trace changes and failures across repositories";
+  const title = page ? esc(page.title) + " · DepVoyage" : "DepVoyage · Know what breaks before you build";
   const nav = groups
     .map(
       (name) =>
@@ -127,7 +127,7 @@ export function layout({ catalog, repo, rev, esc, groups }, page, landing) {
     .join("");
   const description = page
     ? esc(page.label) + " · DepVoyage documentation for developers and coding agents."
-    : "Already using Graphify or Repowise? Trace changes and failures across repositories, services and external partners with DepVoyage.";
+    : "Help AI coding agents trace changes and investigate failures across repositories and partner APIs through MCP. Works with Graphify and Repowise.";
   return `<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">

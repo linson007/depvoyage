@@ -1167,3 +1167,7 @@ label.source:hover,
   text-transform: none;
   letter-spacing: -0.02em;
 }
+
+.pitch h1 em {
+  white-space: nowrap;
+}

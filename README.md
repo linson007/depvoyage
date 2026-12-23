@@ -1,8 +1,14 @@
 # DepVoyage
 
+**Your AI agent understands your code. Does it know what your change could break?**
+
+DepVoyage gives coding agents a way to trace dependencies across repositories and partner APIs through MCP. Before writing code, your agent can flag business rules that block a change, identify affected teams and show the evidence behind each finding.
+
 [Project site](https://linson007.github.io/depvoyage/) · [Documentation](https://linson007.github.io/depvoyage/docs.html#quick-start) · [Project updates](CHANGELOG.md)
 
-**Already using [Graphify](https://github.com/Graphify-Labs/graphify) or [Repowise](https://github.com/repowise-dev/repowise), but still struggling to trace a change or investigate a failure across repositories?** DepVoyage builds on exports from either tool or both. It connects code and contracts to runtime evidence, team ownership and reviewed partner rules.
+**Already using [Graphify](https://github.com/Graphify-Labs/graphify) or [Repowise](https://github.com/repowise-dev/repowise)?**
+
+**You’ve mapped your code. Now map the consequences.** Bring exports from either tool or both. DepVoyage connects code and contracts to runtime evidence, team ownership and reviewed partner rules.
 
 - **Before you change code**, ask whether a paid order can be partially cancelled. Follow the order event to the warehouse rule that blocks release and see which carrier calls still need review.
 - **When a request fails**, [trace a warehouse timeout back to the order API](architecture/PROVIDERS.md#trace-a-failure-back-to-the-order-api). See which calls the trace recorded and which paths the code suggests.
