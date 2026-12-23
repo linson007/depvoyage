@@ -262,83 +262,103 @@ func (w *workspace) positionalInitializer(names []*ast.Ident, values []ast.Expr)
 
 func (w *workspace) bindInitializer(init *initializer, scope string) {
 	for i, id := range init.names {
-		name := w.localName(id)
-		if name == "" {
-			continue // Superseded before any read.
-		}
-		dest := "value:" + scope + ":" + name
-		if init.pair != "" {
-			w.emit(unparen(init.values[0]), pairResult(init.pair, i), "go_returns", dest)
-		} else {
-			w.flow(init.values[i], scope, dest)
+		for _, name := range []string{w.localName(id), w.armUses[id]} {
+			if name == "" {
+				continue // Superseded before any read.
+			}
+			dest := "value:" + scope + ":" + name
+			if init.pair != "" {
+				w.emit(unparen(init.values[0]), pairResult(init.pair, i), "go_returns", dest)
+			} else {
+				w.flow(init.values[i], scope, dest)
+			}
 		}
 	}
 }
 
 // Group reads with the most recent write in each straight-line arm. Reads
 // without a preceding arm write (including the guard) stay on the incoming value.
-func (w *workspace) writeTargets(stmt ast.Stmt) map[*types.Var][][]definition {
+func (w *workspace) writeTargets(stmt ast.Stmt, reassignment func(*ast.AssignStmt) *initializer) (map[*types.Var][][]definition, []*initializer) {
+	var pairs []*initializer
 	blocks := [][]ast.Stmt{{stmt}}
 	if branch, ok := stmt.(*ast.IfStmt); ok {
 		other, ok := branch.Else.(*ast.BlockStmt)
 		if !ok {
-			return nil
+			return nil, nil
 		}
 		// A fresh binding cannot overwrite an incoming local. Leave the
 		// initializer and condition to localWrites' pre-join traversal.
 		if branch.Init != nil && w.shortInitializer(branch.Init) == nil {
-			return nil
+			return nil, nil
 		}
 		blocks = [][]ast.Stmt{branch.Body.List, other.List}
 	}
 	targets := make(map[*types.Var][][]definition)
 	for arm, block := range blocks {
 		for _, st := range block {
-			var id *ast.Ident
-			var rhs ast.Expr
+			var ids []*ast.Ident
+			var rhs []ast.Expr
 			switch a := st.(type) {
 			case *ast.AssignStmt:
+				rhs = a.Rhs
+				if len(a.Lhs) == 2 {
+					init := reassignment(a)
+					if init == nil {
+						return nil, nil
+					}
+					pairs = append(pairs, init)
+					ids = init.names
+					break
+				}
 				if len(a.Lhs) != 1 || len(a.Rhs) != 1 || (a.Tok != token.ASSIGN && a.Tok != token.DEFINE) {
-					return nil
+					return nil, nil
 				}
-				id, _ = a.Lhs[0].(*ast.Ident)
+				id, _ := a.Lhs[0].(*ast.Ident)
 				if id == nil {
-					return nil
+					return nil, nil
 				}
-				rhs = a.Rhs[0]
+				ids = []*ast.Ident{id}
 			case *ast.ExprStmt:
 				if len(blocks) == 1 {
-					return nil
+					return nil, nil
 				}
-				rhs = a.X
+				rhs = []ast.Expr{a.X}
 			default:
-				return nil
+				return nil, nil
 			}
-			var target *types.Var
-			if id != nil && id.Name != "_" {
-				target, _ = w.info.ObjectOf(id).(*types.Var)
+			// Single-name self-dependencies still disable pruning. Parallel
+			// assignments read every operand before recording either write.
+			var single *types.Var
+			if len(ids) == 1 {
+				single, _ = w.info.ObjectOf(ids[0]).(*types.Var)
 			}
 			safe := true
-			ast.Inspect(rhs, func(n ast.Node) bool {
-				if _, closure := n.(*ast.FuncLit); closure && len(blocks) > 1 {
-					safe = false
-				}
-				if read, ok := n.(*ast.Ident); ok {
-					sym, _ := w.info.Uses[read].(*types.Var)
-					if sym != nil && sym == target {
+			for _, expr := range rhs {
+				ast.Inspect(expr, func(n ast.Node) bool {
+					if _, closure := n.(*ast.FuncLit); closure && len(blocks) > 1 {
 						safe = false
 					}
-					if arms := targets[sym]; arms != nil && len(arms[arm]) > 0 {
-						last := &arms[arm][len(arms[arm])-1]
-						last.reads = append(last.reads, read)
+					if read, ok := n.(*ast.Ident); ok {
+						sym, _ := w.info.Uses[read].(*types.Var)
+						if sym != nil && sym == single {
+							safe = false
+						}
+						if arms := targets[sym]; arms != nil && len(arms[arm]) > 0 {
+							last := &arms[arm][len(arms[arm])-1]
+							last.reads = append(last.reads, read)
+						}
 					}
+					return safe
+				})
+				if !safe {
+					return nil, nil
 				}
-				return safe
-			})
-			if !safe {
-				return nil
 			}
-			if target != nil {
+			for _, id := range ids {
+				target, _ := w.info.ObjectOf(id).(*types.Var)
+				if target == nil || id.Name == "_" {
+					continue
+				}
 				if targets[target] == nil {
 					targets[target] = make([][]definition, len(blocks))
 				}
@@ -347,14 +367,7 @@ func (w *workspace) writeTargets(stmt ast.Stmt) map[*types.Var][][]definition {
 			}
 		}
 	}
-	for sym, arms := range targets {
-		for _, writes := range arms {
-			if len(writes) == 0 {
-				delete(targets, sym)
-			}
-		}
-	}
-	return targets
+	return targets, pairs
 }
 
 // Reuse the name if the prior write was unread. If the old value was
@@ -396,11 +409,9 @@ func (w *workspace) localWrites(body *ast.BlockStmt) (map[*ast.Ident]string, []*
 	distinct := func(id *ast.Ident) string {
 		return fmt.Sprintf("%s@%d", id.Name, w.fset.PositionFor(id.Pos(), false).Offset)
 	}
-	// Only direct statements can kill an incoming value. Reserve both LHS
-	// identifiers as writes so the traversal below sees only incoming RHS reads.
-	reassignment := func(stmt ast.Stmt) *initializer {
-		a, ok := stmt.(*ast.AssignStmt)
-		if !ok || a.Tok != token.ASSIGN || len(a.Lhs) != 2 {
+	// A local declared in the branch itself may shadow an incoming local.
+	reassignment := func(a *ast.AssignStmt) *initializer {
+		if a.Tok != token.ASSIGN {
 			return nil
 		}
 		left, _ := a.Lhs[0].(*ast.Ident)
@@ -410,7 +421,11 @@ func (w *workspace) localWrites(body *ast.BlockStmt) (map[*ast.Ident]string, []*
 		}
 		x, _ := w.info.Uses[left].(*types.Var)
 		y, _ := w.info.Uses[right].(*types.Var)
-		if x == y || values[x] == nil || values[y] == nil || captured[x] || captured[y] {
+		valid := func(sym *types.Var) bool {
+			return sym != nil && !captured[sym] && (values[sym] != nil ||
+				(body.Pos() < sym.Pos() && sym.Pos() < a.Pos()))
+		}
+		if x == y || !valid(x) || !valid(y) {
 			return nil
 		}
 		return w.positionalInitializer([]*ast.Ident{left, right}, a.Rhs)
@@ -426,22 +441,42 @@ func (w *workspace) localWrites(body *ast.BlockStmt) (map[*ast.Ident]string, []*
 			return
 		}
 		var targets map[*types.Var][][]definition
-		if !unsafeJump {
-			if init := reassignment(stmt); init != nil {
-				assignments = append(assignments, init)
-				targets = make(map[*types.Var][][]definition)
-				for _, id := range init.names {
-					sym := w.info.Uses[id].(*types.Var)
-					targets[sym] = [][]definition{{{id: id}}}
-				}
-			} else if _, branch := stmt.(*ast.IfStmt); !nested || !branch {
-				targets = w.writeTargets(stmt)
-			}
+		var pairs []*initializer
+		branch, _ := stmt.(*ast.IfStmt)
+		if !unsafeJump && (!nested || branch == nil) {
+			targets, pairs = w.writeTargets(stmt, reassignment)
+			assignments = append(assignments, pairs...)
 		}
 		// Reserve arm-local identifiers before visiting incoming reads.
 		for sym, arms := range targets {
-			if captured[sym] || (values[sym] == nil && w.info.Defs[arms[0][0].id] == nil) {
-				delete(targets, sym) // Captured local, parameter or package variable.
+			if captured[sym] {
+				delete(targets, sym)
+				continue
+			}
+			// Initializer locals end with the if. Their writes never join,
+			// even when both arms assign the same variable.
+			header := branch != nil && branch.Init != nil &&
+				branch.Init.Pos() <= sym.Pos() && sym.Pos() < branch.Init.End()
+			if header || (len(arms) == 2 && (len(arms[0]) == 0 || len(arms[1]) == 0)) {
+				for _, writes := range arms {
+					// Keep one-sided outer writes conservative. An arm-local
+					// declaration only needs versions when reassigned.
+					if len(pairs) == 0 || (!header && (len(writes) < 2 || w.info.Defs[writes[0].id] != sym)) {
+						continue
+					}
+					for _, def := range writes {
+						name := distinct(def.id)
+						names[def.id] = name
+						for _, read := range def.reads {
+							names[read] = name
+						}
+					}
+				}
+				delete(targets, sym)
+				continue
+			}
+			if values[sym] == nil && w.info.Defs[arms[0][0].id] == nil {
+				delete(targets, sym) // Parameter or package variable.
 				continue
 			}
 			for _, writes := range arms {
@@ -502,7 +537,7 @@ func (w *workspace) localWrites(body *ast.BlockStmt) (map[*ast.Ident]string, []*
 					values[sym] = &local{name: name}
 				}
 				if value := values[sym]; value != nil {
-					if _, handled := names[id]; !handled || targets[sym] == nil {
+					if _, handled := names[id]; !handled {
 						names[id] = value.name
 						value.pending = nil
 						if fresh != nil && (id == fresh.names[0] || id == fresh.names[1]) {

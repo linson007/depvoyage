@@ -16,6 +16,29 @@ INSTALLED = shutil.which("go") and importlib.util.find_spec("tree_sitter_go")
 
 @unittest.skipUnless(INSTALLED, "Requires Go and optional grammars")
 class GoTests(unittest.TestCase):
+    def test_refresh_previous_go_analyzer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "api.go").write_text("""package shop
+func Choose(x, y int, flag bool) int {
+    a, b := x, y
+    if flag { a, b = x, y } else { a, b = y, x }
+    _ = b
+    return a
+}
+""")
+            db = sqlite3.connect(":memory:")
+            self.addCleanup(db.close)
+            self.assertFalse(engine.index(db, root, go=True)["errors"])
+            # Simulate an older snapshot with no branch facts and unchanged source.
+            with db:
+                db.execute("UPDATE metadata SET value=substr(value, 1, instr(value, ':go')) || 'go4' "
+                           "WHERE key='extractors'")
+                db.execute("DELETE FROM edges WHERE rel='go_flows'")
+            self.assertEqual(engine.index(db, root, go=True)["reindexed"], 1)
+            self.assertTrue(db.execute("SELECT 1 FROM edges WHERE rel='go_flows' AND line=4").fetchone())
+            self.assertEqual(engine.index(db, root, go=True)["reindexed"], 0)
+
     def test_cross_package_resolution(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -1249,6 +1272,149 @@ func use(x, y, z int) (int, int) {
                              ["go_flows"] * 3 + ["go_returns", "go_flows"] if name == "y" else [])
             self.check_paths(db, {}, c + name, f"return:{fn}:1", ["go_flows"] * 2 if name == "z" else [])
 
+    def test_branch_parallel_reads(self):
+        for second in ("a", "b"):
+            with self.subTest(second=second):
+                source = f"""package rates
+func use(x, y, z int) (int, int) {{
+    a, b := x, y
+    if a > 0 {{
+        a, b = b,
+            {second}
+    }} else {{
+        a, b = z, z
+    }}
+    return a, b
+}}
+"""
+                offset = source.index("if a")
+                a, b = (f"{name}@{offset}" for name in "ab")
+                self.check_branch_edges(source, [
+                    ("x", "a", 3), ("y", "b", 3),
+                    ("b", a, 5), (second, b, 6),
+                    ("z", a, 8), ("z", b, 8),
+                    (a, "return:0", 10), (b, "return:1", 10),
+                ])
+
+    def test_branch_parallel_intermediate_writes(self):
+        source = """package rates
+func use(x, y, z int) (int, int) {
+    a, b := x, y
+    if z > 0 {
+        a, b = y, x
+        a, b = b, a
+        saved := a
+        _ = saved
+    } else {
+        a, b = x, z
+    }
+    a = z
+    return a, b
+}
+"""
+        first = source.index("a, b = y")
+        left, right = f"a@{first}", f"b@{first + 3}"
+        saved = f"a@{source.index('a, b = b')}"
+        self.check_branch_edges(source, [
+            ("y", left, 5), ("x", right, 5),
+            (right, saved, 6), (left, "b", 6), (saved, "saved", 7),
+            ("z", "b", 10), ("z", "a", 12),
+            ("a", "return:0", 13), ("b", "return:1", 13),
+        ])
+
+    def test_branch_parallel_call(self):
+        source = """package rates
+func pair(input int) (int, int) { return input, 0 }
+func use(x, y, z int) (int, int) {
+    a, b := x, y
+    if a > 0 {
+        a, b = (
+            pair(b))
+        saved := a
+        _ = saved
+    } else {
+        a, b = y, z
+    }
+    a = z
+    return a, b
+}
+"""
+        fn, pair = "go:api.go.use", "go:api.go.pair"
+        c = f"value:{fn}:"
+        arg = f"value:{pair}:input"
+        inside = c + f"a@{source.index('a, b = (')}"
+        joined = c + f"b@{source.index('if a')}"
+        replaced = c + f"a@{source.index('if a')}"
+        self.assertCountEqual(go_analysis.compile_files({"api.go": source.encode()})["api.go"], [
+            (arg, "go_flows", f"return:{pair}:0", 2),
+            (c + "x", "go_flows", c + "a", 4), (c + "y", "go_flows", c + "b", 4),
+            (fn, "go_calls", pair, 7), (c + "b", "go_flows", arg, 7),
+            (f"return:{pair}:0", "go_returns", inside, 7),
+            (f"return:{pair}:1", "go_returns", joined, 7),
+            (inside, "go_flows", c + "saved", 8), (c + "z", "go_flows", joined, 11),
+            (c + "z", "go_flows", replaced, 13),
+            (replaced, "go_flows", f"return:{fn}:0", 14),
+            (joined, "go_flows", f"return:{fn}:1", 14),
+        ])
+
+    def test_branch_parallel_initializer_local(self):
+        for both in (True, False):
+            with self.subTest(both=both):
+                source = f"""package rates
+func use(x, y, z int, cond bool) (int, int) {{
+    a, b := x, x
+    if t := x; cond {{
+        t, a = y, z
+        b = t
+    }} else {{
+        {"t, a = z, y" if both else "a = y"}
+        b = t
+    }}
+    return a, b
+}}
+"""
+                left = f"t@{source.index('t, a = y')}"
+                right = f"t@{source.index('t, a = z')}" if both else "t"
+                self.check_branch_edges(source, [
+                    ("x", "t", 4),
+                    ("y", left, 5), ("z", "a", 5), (left, "b", 6),
+                    *([("z", right, 8)] if both else []),
+                    ("y", "a", 8), (right, "b", 9),
+                    ("a", "return:0", 11), ("b", "return:1", 11),
+                ])
+
+    def test_branch_parallel_shadow(self):
+        source = """package rates
+func use(x, y, z int) (int, int) {
+    a, b := x, y
+    if z > 0 {
+        a := z
+        a, b = y, a
+        _ = a
+    } else {
+        a, b = z, x
+    }
+    return a, b
+}
+"""
+        shadow = f"a@{source.index('a := z')}"
+        self.check_branch_edges(source, [
+            ("x", "a", 3), ("z", shadow, 5), ("y", f"a@{source.index('a, b = y')}", 6),
+            (shadow, "b", 6), ("z", "a", 9), ("x", "b", 9),
+            ("a", "return:0", 11), ("b", "return:1", 11),
+        ])
+
+    def check_branch_edges(self, source, expected):
+        fn = "go:api.go.use"
+
+        def node(name):
+            if name.startswith("return:"):
+                return f"return:{fn}:{name[-1]}"
+            return f"value:{fn}:{name}"
+
+        self.assertCountEqual(go_analysis.compile_files({"api.go": source.encode()})["api.go"],
+                              [(node(src), "go_flows", node(dst), line) for src, dst, line in expected])
+
     def test_parallel_assignment_exclusions(self):
         cases = [
             "a, a = y, x", "a, _ = y, x", "a, global = y, x", "a, x = y, x",
@@ -1258,6 +1424,13 @@ func use(x, y, z int) (int, int) {
         ]
         cases.extend(["for x > 0 { { a, b = y, x } }", "switch x { default: { a, b = y, x } }",
                       "select { default: { a, b = y, x } }", "_ = func() { a, b = y, x }"])
+        branch = "if x > 0 { a, b = y, x } else { a, b = x, y }"
+        cases.extend([branch + "; _ = func() int { return b }", "goto end; " + branch + "; end:",
+                      "if x > 0 { " + branch + " } else { a, b = x, y }",
+                      branch.replace("a, b = x, y", "a, b = indirect(x)"),
+                      branch.replace("a, b = x, y", "a, b = x, y; for x > 0 { break }")])
+        cases.extend(branch.replace("a, b = x, y", lhs + " = x, y")
+                     for lhs in ("a, a", "a, _", "a, global", "a, x", "a, m[x]"))
         cases += ["{ " + statement + " }" for statement in cases]
         source = "package rates\nvar global int\n"
         for i, statement in enumerate(cases):
@@ -1685,8 +1858,14 @@ func use(x int, m map[int]int, ch chan int, v any, f func(int) (int, int)) {
                     self.check_pair_return_swap(imported=imported, forwarded=forwarded,
                                                 nested=True, reassigned=True)
 
+    def test_branch_pair_return_swap(self):
+        for imported in (False, True):
+            for forwarded in (False, True):
+                with self.subTest(imported=imported, forwarded=forwarded):
+                    self.check_pair_return_swap(imported=imported, forwarded=forwarded, branch=True)
+
     def check_pair_return_swap(self, *, imported, forwarded=False, ordinary=False, nested=False,
-                               clause=None, local_var=False, reassigned=False):
+                               clause=None, local_var=False, reassigned=False, branch=False):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "repos"
             shop = root / "shop"
@@ -1703,7 +1882,18 @@ func use(x int, m map[int]int, ch chan int, v any, f func(int) (int, int)) {
                 header += '\nimport "example.local/shop/pricing"'
                 prefix = "pricing."
             callee = "Wrap" if forwarded else prefix + "Pair"
-            if nested and reassigned:
+            if branch:
+                call_line, range_line = 6, 12
+                selection = f"""    chosen, spare := items, items
+    if items != nil {{
+        chosen, spare = (
+            {callee}(items))
+    }} else {{
+        chosen, spare = nil, nil
+    }}
+    selected := chosen
+    _ = spare"""
+            elif nested and reassigned:
                 call_line, range_line = 6, 10
                 selection = f"""    chosen, spare := items, items
     {{
@@ -1837,7 +2027,7 @@ func Pair(input map[int]int) (map[int]int, map[int]int) {{
                 selected = c + "selected"
                 if nested and not reassigned:
                     selected += f"@{caller.index('selected = chosen')}"
-                selection_line = line + (2 if nested and reassigned else 1)
+                selection_line = line + (4 if branch else 2 if nested and reassigned else 1)
                 tail = [
                     (bindings[0], "go_flows", selected, api, selection_line),
                     (selected, "go_flows", c + "local", api, loop_line),
