@@ -508,13 +508,13 @@ func (w *workspace) gap(call *ast.CallExpr, callee *types.Func) {
 	})
 }
 
-// Handle two-name body declarations and multi-name if initializers.
+// Handle ordinary pairs in each block, but only function-level if initializers.
 // Single bindings already flow through the AssignStmt visitor.
-func (w *workspace) initializerFlows(body *ast.BlockStmt, scope string) {
+func (w *workspace) initializerFlows(body *ast.BlockStmt, scope string, functionBody bool) {
 	for _, stmt := range body.List {
 		branch, isIf := stmt.(*ast.IfStmt)
 		if isIf {
-			if branch.Else == nil {
+			if !functionBody || branch.Else == nil {
 				continue
 			}
 			stmt = branch.Init
@@ -550,13 +550,14 @@ func (w *workspace) visit(root ast.Node, scope string) {
 			if v.Body != nil {
 				w.locals = w.localWrites(v.Body)
 				fn := w.fn(w.info.Defs[v.Name])
-				if fn != "" {
-					w.initializerFlows(v.Body, fn)
-				}
 				w.visit(v.Body, fn)
 				w.locals = nil
 			}
 			return false
+		case *ast.BlockStmt:
+			if scope != "" {
+				w.initializerFlows(v, scope, v == root)
+			}
 		case *ast.FuncLit:
 			w.visit(v.Type, "")
 			w.visit(v.Body, "")

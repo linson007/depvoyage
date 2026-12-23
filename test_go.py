@@ -1107,10 +1107,98 @@ func use(x, y int, m map[int]int, indirect func() (int, int)) {
             (arg, "go_flows", f"return:{pair}:0", 2),
             (fn, "go_calls", "go:api.go.triple", 13),
             (fn, "go_calls", "go:api.go.bare", 14),
+            (f"return:{pair}:0", "go_returns", f"value:{fn}:p", 17),
+            (f"return:{pair}:1", "go_returns", f"value:{fn}:q", 17),
         ]
         for line, name in ((6, "x"), (7, "y"), (8, "x"), (17, "y")):
             expected.extend([(fn, "go_calls", pair, line),
                              (f"value:{fn}:{name}", "go_flows", arg, line)])
+        self.assertCountEqual(edges, expected)
+
+    def test_nested_pair_bindings(self):
+        source = b"""package rates
+func Pair(x int) (int, int) { return x, 0 }
+func Wrap(x int) (int, int) { return Pair(x) }
+func use(a, b int) int {
+    {
+        a, other := a,
+            b
+        {
+            a, other := (
+                Pair(other))
+            _, _ = a, other
+            inner := a + other
+            _ = inner
+        }
+        outer := a + other
+        _ = outer
+    }
+    {
+        a, other := (
+            Wrap(b))
+        return a + other
+    }
+}
+"""
+        edges = go_analysis.compile_files({"api.go": source})["api.go"]
+        fn, pair, wrap = ("go:api.go." + name for name in ("use", "Pair", "Wrap"))
+        c = f"value:{fn}:"
+        first = source.index(b"a, other :=")
+        inner = source.index(b"a, other :=", first + 1)
+        sibling = source.index(b"a, other :=", inner + 1)
+        outer_a = c + f"a@{first}"
+        arg, param = f"value:{pair}:x", f"value:{wrap}:x"
+        expected = [
+            (arg, "go_flows", f"return:{pair}:0", 2),
+            (wrap, "go_calls", pair, 3),
+            (param, "go_flows", arg, 3),
+            (c + "a", "go_flows", outer_a, 6),
+            (c + "b", "go_flows", c + "other", 7),
+            (fn, "go_calls", pair, 10),
+            (c + "other", "go_flows", arg, 10),
+            (outer_a, "go_flows", c + "outer", 15),
+            (c + "other", "go_flows", c + "outer", 15),
+            (fn, "go_calls", wrap, 20),
+            (c + "b", "go_flows", param, 20),
+        ]
+        for i, name in enumerate(("a", "other")):
+            offset = len(b"a, ") if i else 0
+            nested = c + f"{name}@{inner + offset}"
+            adjacent = c + f"{name}@{sibling + offset}"
+            expected.extend([
+                (f"return:{pair}:{i}", "go_returns", f"return:{wrap}:{i}", 3),
+                (f"return:{pair}:{i}", "go_returns", nested, 10),
+                (nested, "go_flows", c + "inner", 12),
+                (f"return:{wrap}:{i}", "go_returns", adjacent, 20),
+                (adjacent, "go_flows", "return:" + fn, 21),
+            ])
+        self.assertCountEqual(edges, expected)
+
+    def test_nested_pair_exclusions(self):
+        source = b"""package rates
+func Pair(x int) (int, int) { return x, 0 }
+func use(x int, m map[int]int, indirect func(int) (int, int)) {
+    {
+        a, _ := Pair(x)
+        a, b := Pair(x)
+        a, b = Pair(x)
+        c, ok := m[x]
+        d, e := indirect(x)
+        f, g := missing(x)
+        h, i, j := x, x, x
+        if k, l := Pair(x); k == l {} else {}
+        if n, o := x, x; n == o {} else {}
+        _ = func() { p, q := Pair(x); _, _ = p, q }
+    }
+}
+"""
+        edges = go_analysis.compile_files({"api.go": source})["api.go"]
+        fn, pair = "go:api.go.use", "go:api.go.Pair"
+        arg = f"value:{pair}:x"
+        expected = [(arg, "go_flows", f"return:{pair}:0", 2)]
+        for line in (5, 6, 7, 12):
+            expected.extend([(fn, "go_calls", pair, line),
+                             (f"value:{fn}:x", "go_flows", arg, line)])
         self.assertCountEqual(edges, expected)
 
     def test_pair_return_swap(self):
@@ -1131,7 +1219,13 @@ func use(x, y int, m map[int]int, indirect func() (int, int)) {
                 with self.subTest(imported=imported, forwarded=forwarded):
                     self.check_pair_return_swap(imported=imported, forwarded=forwarded, ordinary=True)
 
-    def check_pair_return_swap(self, *, imported, forwarded=False, ordinary=False):
+    def test_nested_pair_return_swap(self):
+        for imported in (False, True):
+            for forwarded in (False, True):
+                with self.subTest(imported=imported, forwarded=forwarded):
+                    self.check_pair_return_swap(imported=imported, forwarded=forwarded, nested=True)
+
+    def check_pair_return_swap(self, *, imported, forwarded=False, ordinary=False, nested=False):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "repos"
             shop = root / "shop"
@@ -1148,11 +1242,22 @@ func use(x, y int, m map[int]int, indirect func() (int, int)) {
                 header += '\nimport "example.local/shop/pricing"'
                 prefix = "pricing."
             callee = "Wrap" if forwarded else prefix + "Pair"
-            if ordinary:
+            if nested:
+                call_line, range_line = 6, 10
+                selection = f"""    var selected map[int]int
+    {{
+        chosen, spare := (
+            {callee}(items))
+        selected = chosen
+        _ = spare
+    }}"""
+            elif ordinary:
+                call_line, range_line = 3, 6
                 selection = f"""    chosen, spare := {callee}(items)
     selected := chosen
     _ = spare"""
             else:
+                call_line, range_line = 4, 9
                 selection = f"""    selected := items
     if chosen, spare := {callee}(items); spare == nil {{
         selected = chosen
@@ -1187,8 +1292,8 @@ func Use(items map[int]int) int {{
             arg = "value:" + pair + ":input"
             returns = [f"return:{pair}:{i}" for i in range(2)]
             bindings = [c + "chosen", c + "spare"]
-            line = (3 if ordinary else 4) + int(imported)
-            loop_line = line + (3 if ordinary else 5)
+            line = call_line + int(imported)
+            loop_line = range_line + int(imported)
             for step, pos in enumerate((0, 1, 0)):
                 package = "pricing" if imported else "rates"
                 expressions = ("input, nil", "nil, input")[pos]
