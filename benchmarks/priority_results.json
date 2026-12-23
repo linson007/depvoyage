@@ -1,0 +1,437 @@
+{
+  "projects": [
+    {
+      "project": "boutique",
+      "revisions": {
+        "GoogleCloudPlatform/microservices-demo": "097f332bca595d1fa12c1550cf993467bbf5dab3"
+      },
+      "compiler": "go",
+      "cold_ms": 962.2,
+      "refresh_ms": 9.1,
+      "files": 117,
+      "errors": [],
+      "probes": [
+        {
+          "spring_targets": [],
+          "rpc_targets": [
+            "go:microservices-demo/src/productcatalogservice/product_catalog.go.productCatalog.GetProduct"
+          ],
+          "kind": "service",
+          "source": "microservices-demo/src/checkoutservice/main.go:351",
+          "target": "microservices-demo/src/productcatalogservice/product_catalog.go:47",
+          "symbol": "GetProduct",
+          "recovered": true,
+          "direct_targets": [
+            "go:microservices-demo/src/checkoutservice/genproto/demo.pb.go.CartItem.GetProductId"
+          ],
+          "contract_targets": []
+        },
+        {
+          "spring_targets": [],
+          "rpc_targets": [
+            "javascript:microservices-demo/src/paymentservice/server.js.HipsterShopServer.ChargeServiceHandler"
+          ],
+          "kind": "service",
+          "source": "microservices-demo/src/checkoutservice/main.go:377",
+          "target": "microservices-demo/src/paymentservice/server.js:41",
+          "symbol": "ChargeServiceHandler",
+          "recovered": true,
+          "direct_targets": [
+            "go:microservices-demo/src/checkoutservice/genproto/demo_grpc.pb.go.NewPaymentServiceClient"
+          ],
+          "contract_targets": []
+        },
+        {
+          "spring_targets": [],
+          "rpc_targets": [
+            "go:microservices-demo/src/shippingservice/main.go.server.ShipOrder"
+          ],
+          "kind": "service",
+          "source": "microservices-demo/src/checkoutservice/main.go:394",
+          "target": "microservices-demo/src/shippingservice/main.go:142",
+          "symbol": "ShipOrder",
+          "recovered": true,
+          "direct_targets": [
+            "go:microservices-demo/src/checkoutservice/genproto/demo_grpc.pb.go.NewShippingServiceClient"
+          ],
+          "contract_targets": []
+        },
+        {
+          "spring_targets": [],
+          "rpc_targets": [],
+          "kind": "local",
+          "source": "microservices-demo/src/checkoutservice/main.go:252",
+          "target": "microservices-demo/src/checkoutservice/main.go:376",
+          "symbol": "chargeCard",
+          "recovered": true,
+          "direct_targets": [
+            "go:microservices-demo/src/checkoutservice/main.go.checkoutService.chargeCard"
+          ],
+          "contract_targets": []
+        }
+      ],
+      "deployments": [
+        {
+          "service": "productcatalogservice",
+          "recovered": true,
+          "citations": [
+            "microservices-demo/kubernetes-manifests/checkoutservice.yaml:58",
+            "microservices-demo/kubernetes-manifests/productcatalogservice.yaml:80",
+            "microservices-demo/kubernetes-manifests/productcatalogservice.yaml:18"
+          ]
+        },
+        {
+          "service": "shippingservice",
+          "recovered": true,
+          "citations": [
+            "microservices-demo/kubernetes-manifests/checkoutservice.yaml:60",
+            "microservices-demo/kubernetes-manifests/shippingservice.yaml:80",
+            "microservices-demo/kubernetes-manifests/shippingservice.yaml:18"
+          ]
+        },
+        {
+          "service": "paymentservice",
+          "recovered": true,
+          "citations": [
+            "microservices-demo/kubernetes-manifests/checkoutservice.yaml:62",
+            "microservices-demo/kubernetes-manifests/paymentservice.yaml:80",
+            "microservices-demo/kubernetes-manifests/paymentservice.yaml:18"
+          ]
+        }
+      ]
+    },
+    {
+      "project": "otel",
+      "revisions": {
+        "open-telemetry/opentelemetry-demo": "312df1f4dd3e8e32800bf1be195d85057e0daf20"
+      },
+      "compiler": "go",
+      "cold_ms": 959.29,
+      "refresh_ms": 8.99,
+      "files": 210,
+      "errors": [
+        [
+          "opentelemetry-demo/src/frontend/components/CartDropdown/CartDropdown.styled.ts",
+          "SyntaxError"
+        ],
+        [
+          "opentelemetry-demo/src/frontend/components/ProductCard/ProductCard.styled.ts",
+          "SyntaxError"
+        ],
+        [
+          "opentelemetry-demo/src/frontend/styles/ProductDetail.styled.ts",
+          "SyntaxError"
+        ]
+      ],
+      "probes": [
+        {
+          "spring_targets": [],
+          "rpc_targets": [
+            "go:opentelemetry-demo/src/product-catalog/main.go.productCatalog.GetProduct"
+          ],
+          "kind": "service",
+          "source": "opentelemetry-demo/src/checkout/main.go:476",
+          "target": "opentelemetry-demo/src/product-catalog/main.go:388",
+          "symbol": "GetProduct",
+          "recovered": true,
+          "direct_targets": [
+            "go:opentelemetry-demo/src/checkout/genproto/oteldemo/demo.pb.go.CartItem.GetProductId"
+          ],
+          "contract_targets": []
+        },
+        {
+          "spring_targets": [],
+          "rpc_targets": [
+            "javascript:opentelemetry-demo/src/payment/index.js.chargeServiceHandler"
+          ],
+          "kind": "service",
+          "source": "opentelemetry-demo/src/checkout/main.go:512",
+          "target": "opentelemetry-demo/src/payment/index.js:12",
+          "symbol": "chargeServiceHandler",
+          "recovered": true,
+          "direct_targets": [],
+          "contract_targets": []
+        },
+        {
+          "spring_targets": [],
+          "rpc_targets": [],
+          "kind": "local",
+          "source": "opentelemetry-demo/src/checkout/main.go:260",
+          "target": "opentelemetry-demo/src/checkout/main.go:503",
+          "symbol": "chargeCard",
+          "recovered": true,
+          "direct_targets": [
+            "go:opentelemetry-demo/src/checkout/main.go.checkout.chargeCard"
+          ],
+          "contract_targets": []
+        }
+      ],
+      "deployments": []
+    },
+    {
+      "project": "spring",
+      "revisions": {
+        "spring-petclinic/spring-petclinic-microservices": "d7f2bb11fb82f8d9de7ce894f920fa8ca5dfda63"
+      },
+      "compiler": "java",
+      "cold_ms": 1323.57,
+      "refresh_ms": 10.85,
+      "files": 104,
+      "errors": [],
+      "probes": [
+        {
+          "spring_targets": [
+            "java:spring-petclinic-microservices/spring-petclinic-customers-service/src/main/java/org/springframework/samples/petclinic/customers/web/OwnerResource.java.OwnerResource.findOwner"
+          ],
+          "rpc_targets": [],
+          "kind": "service",
+          "source": "spring-petclinic-microservices/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/application/CustomersServiceClient.java:37",
+          "target": "spring-petclinic-microservices/spring-petclinic-customers-service/src/main/java/org/springframework/samples/petclinic/customers/web/OwnerResource.java:68",
+          "symbol": "findOwner",
+          "recovered": true,
+          "direct_targets": [],
+          "contract_targets": []
+        },
+        {
+          "spring_targets": [
+            "java:spring-petclinic-microservices/spring-petclinic-visits-service/src/main/java/org/springframework/samples/petclinic/visits/web/VisitResource.java.VisitResource.read"
+          ],
+          "rpc_targets": [],
+          "kind": "service",
+          "source": "spring-petclinic-microservices/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/application/VisitsServiceClient.java:45",
+          "target": "spring-petclinic-microservices/spring-petclinic-visits-service/src/main/java/org/springframework/samples/petclinic/visits/web/VisitResource.java:73",
+          "symbol": "read",
+          "recovered": true,
+          "direct_targets": [
+            "java:spring-petclinic-microservices/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/application/VisitsServiceClient.java.VisitsServiceClient.joinIds"
+          ],
+          "contract_targets": []
+        },
+        {
+          "spring_targets": [],
+          "rpc_targets": [],
+          "kind": "local",
+          "source": "spring-petclinic-microservices/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/application/VisitsServiceClient.java:45",
+          "target": "spring-petclinic-microservices/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/application/VisitsServiceClient.java:50",
+          "symbol": "joinIds",
+          "recovered": true,
+          "direct_targets": [
+            "java:spring-petclinic-microservices/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/application/VisitsServiceClient.java.VisitsServiceClient.joinIds"
+          ],
+          "contract_targets": []
+        }
+      ],
+      "deployments": []
+    },
+    {
+      "project": "socks",
+      "revisions": {
+        "microservices-demo/payment": "384e33447dda5334187517dda09566c9a17fd6af",
+        "microservices-demo/shipping": "9c0fbfa31895dd029d44d3434de93f64cd71f87b",
+        "microservices-demo/orders": "546a10c92d1ff9998c21f3849f5b95a0f14430a0"
+      },
+      "compiler": "java",
+      "cold_ms": 1736.76,
+      "refresh_ms": 21.85,
+      "files": 83,
+      "errors": [],
+      "probes": [
+        {
+          "spring_targets": [
+            "go:payment/service.go.service.Authorise"
+          ],
+          "rpc_targets": [],
+          "kind": "service",
+          "source": "orders/src/main/java/works/weave/socks/orders/controllers/OrdersController.java:85",
+          "target": "payment/service.go:41",
+          "symbol": "Authorise",
+          "recovered": true,
+          "direct_targets": [
+            "java:orders/src/main/java/works/weave/socks/orders/services/AsyncGetService.java.AsyncGetService.postResource"
+          ],
+          "contract_targets": []
+        },
+        {
+          "spring_targets": [
+            "java:shipping/src/main/java/works/weave/socks/shipping/controllers/ShippingController.java.ShippingController.postShipping"
+          ],
+          "rpc_targets": [],
+          "kind": "service",
+          "source": "orders/src/main/java/works/weave/socks/orders/controllers/OrdersController.java:101",
+          "target": "shipping/src/main/java/works/weave/socks/shipping/controllers/ShippingController.java:40",
+          "symbol": "postShipping",
+          "recovered": true,
+          "direct_targets": [
+            "java:orders/src/main/java/works/weave/socks/orders/config/OrdersConfigurationProperties.java.OrdersConfigurationProperties.getShippingUri",
+            "java:orders/src/main/java/works/weave/socks/orders/services/AsyncGetService.java.AsyncGetService.postResource"
+          ],
+          "contract_targets": []
+        },
+        {
+          "spring_targets": [],
+          "rpc_targets": [],
+          "kind": "local",
+          "source": "orders/src/main/java/works/weave/socks/orders/controllers/OrdersController.java:86",
+          "target": "orders/src/main/java/works/weave/socks/orders/config/OrdersConfigurationProperties.java:11",
+          "symbol": "getPaymentUri",
+          "recovered": true,
+          "direct_targets": [
+            "java:orders/src/main/java/works/weave/socks/orders/config/OrdersConfigurationProperties.java.OrdersConfigurationProperties.getPaymentUri"
+          ],
+          "contract_targets": []
+        }
+      ],
+      "deployments": []
+    },
+    {
+      "project": "medusa",
+      "revisions": {
+        "medusajs/medusa": "fe3f6c02851df71a5ce14d83ba7d5dea755582d0"
+      },
+      "compiler": "typescript",
+      "cold_ms": 26341.32,
+      "refresh_ms": 10.71,
+      "files": 9914,
+      "errors": [
+        [
+          "medusa/packages/core/types/src/modules-sdk/remote-query.ts",
+          "SyntaxError"
+        ],
+        [
+          "medusa/packages/core/workflow-engine/src/index.ts",
+          "SyntaxError"
+        ],
+        [
+          "medusa/packages/modules/caching/src/types/index.ts",
+          "SyntaxError"
+        ]
+      ],
+      "probes": [
+        {
+          "spring_targets": [],
+          "rpc_targets": [],
+          "kind": "local",
+          "source": "medusa/packages/core/core-flows/src/order/workflows/cancel-order.ts:272",
+          "target": "medusa/packages/core/core-flows/src/order/steps/cancel-orders.ts:23",
+          "symbol": "cancelOrdersStep",
+          "recovered": true,
+          "direct_targets": [
+            "typescript:medusa/packages/core/core-flows/src/order/steps/cancel-orders.ts.cancelOrdersStep"
+          ],
+          "contract_targets": []
+        }
+      ],
+      "deployments": []
+    },
+    {
+      "project": "saleor",
+      "revisions": {
+        "saleor/saleor": "30e96205b5ec2045a8f298aea62f831a296eecfe"
+      },
+      "compiler": null,
+      "cold_ms": 47578.28,
+      "refresh_ms": 14.2,
+      "files": 4435,
+      "errors": [],
+      "probes": [
+        {
+          "spring_targets": [],
+          "rpc_targets": [],
+          "kind": "local",
+          "source": "saleor/saleor/graphql/order/mutations/order_cancel.py:59",
+          "target": "saleor/saleor/order/actions.py:422",
+          "symbol": "cancel_order",
+          "recovered": true,
+          "direct_targets": [
+            "python:saleor/saleor/order/actions.py.cancel_order"
+          ],
+          "contract_targets": []
+        },
+        {
+          "spring_targets": [],
+          "rpc_targets": [],
+          "kind": "local",
+          "source": "saleor/saleor/graphql/order/mutations/order_cancel.py:66",
+          "target": "saleor/saleor/giftcard/utils.py:381",
+          "symbol": "deactivate_order_gift_cards",
+          "recovered": true,
+          "direct_targets": [
+            "python:saleor/saleor/giftcard/utils.py.deactivate_order_gift_cards"
+          ],
+          "contract_targets": []
+        },
+        {
+          "spring_targets": [],
+          "rpc_targets": [],
+          "kind": "local",
+          "source": "saleor/saleor/order/actions.py:436",
+          "target": "saleor/saleor/order/events.py:341",
+          "symbol": "order_canceled_event",
+          "recovered": true,
+          "direct_targets": [
+            "python:saleor/saleor/order/events.py.order_canceled_event"
+          ],
+          "contract_targets": []
+        }
+      ],
+      "deployments": []
+    },
+    {
+      "project": "kafka",
+      "revisions": {
+        "apache/kafka": "a29de54868e22ec544e7e6dfbc01f13e51641e8e"
+      },
+      "compiler": "java_modules",
+      "cold_ms": 264693.49,
+      "refresh_ms": 14.2,
+      "files": 6720,
+      "errors": [
+        [
+          "kafka/streams/quickstart/java/src/main/resources/archetype-resources/src/main/java/LineSplit.java",
+          "SyntaxError"
+        ],
+        [
+          "kafka/streams/quickstart/java/src/main/resources/archetype-resources/src/main/java/Pipe.java",
+          "SyntaxError"
+        ],
+        [
+          "kafka/streams/quickstart/java/src/main/resources/archetype-resources/src/main/java/WordCount.java",
+          "SyntaxError"
+        ]
+      ],
+      "probes": [
+        {
+          "spring_targets": [],
+          "rpc_targets": [],
+          "kind": "local",
+          "source": "kafka/clients/src/main/java/org/apache/kafka/clients/producer/KafkaProducer.java:745",
+          "target": "kafka/clients/src/main/java/org/apache/kafka/clients/producer/internals/Sender.java:987",
+          "symbol": "wakeup",
+          "recovered": true,
+          "direct_targets": [
+            "java:kafka/clients/src/main/java/org/apache/kafka/clients/producer/internals/Sender.java.Sender.wakeup"
+          ],
+          "contract_targets": []
+        }
+      ],
+      "deployments": []
+    }
+  ],
+  "payment_trace": {
+    "fail": {
+      "status": "inconclusive",
+      "candidates": [
+        "payment"
+      ]
+    },
+    "healthy": {
+      "status": "no_observed_failure",
+      "candidates": []
+    }
+  },
+  "runtime": {
+    "kafka_jdk": 27,
+    "node": "26.15.1",
+    "platform": "macOS"
+  }
+}

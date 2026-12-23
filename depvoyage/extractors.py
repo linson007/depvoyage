@@ -8,7 +8,7 @@ from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from depvoyage import flow
+from depvoyage import deployment, flow
 from depvoyage.contracts import openapi
 from depvoyage.py_links import bindings, local_versions, resolved_loops
 from depvoyage.regions import python_regions
@@ -297,6 +297,9 @@ def markdown(path, source):
 
 def properties(path, source):
     for n, line in enumerate(source.split("\n"), 1):
+        app = re.fullmatch(r"\s*spring\.application\.name\s*=\s*([a-z][a-z0-9-]*)\s*", line)
+        if app:
+            yield "spring:" + path, "application_name", "service:" + app[1], n
         timeout = re.fullmatch(
             r"\s*([\w.-]+[._]timeout(?:[._](?:ms|seconds))?)\s*=\s*(\d{1,9}(?:\.\d{1,6})?(?:ms|s)?)\s*",
             line,
@@ -422,6 +425,8 @@ REGISTRY = {
 
 
 def handler(path):
+    if path.endswith((".yml", ".yaml")) and deployment.manifest(path) and Path(path).name not in REGISTRY:
+        return deployment.read
     return next(
         (
             fn
@@ -438,6 +443,8 @@ def supported(path):
 
 def extract(path, source, regions=None, ports=None, flows=None):
     fn = handler(path)
+    if fn is deployment.read:
+        return fn(path, source, ports if ports is not None else [])
     if fn is python:
         return python(path, source, regions, ports, flows)
     if fn is go_module and ports is not None:

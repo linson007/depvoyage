@@ -122,10 +122,62 @@ class AnalyzeJava extends TreePathScanner<Void, Void> {
         System.out.println("site\t"+line+"\t"+column+"\t"+reason+"\t"+encode(name.length() <= 80 ? name : ""));
     }
 
+    // Attribute the wrapper and URI getter separately. Neither the wrapper name
+    // nor a method named "get...Uri" alone establishes an HTTP call.
+    String requestVerb(ExecutableElement fn) {
+        MethodTree body = trees.getTree(fn);
+        if (fn.getParameters().isEmpty() || body == null || body.getBody() == null) return null;
+        String first = fn.getParameters().get(0).getSimpleName().toString();
+        String verb = null, request = null;
+        for (StatementTree stmt : body.getBody().getStatements()) {
+            if (!(stmt instanceof VariableTree local)) continue;
+            ExpressionTree value = local.getInitializer();
+            while (value instanceof MethodInvocationTree call
+                    && call.getMethodSelect() instanceof MemberSelectTree selected) {
+                String name = selected.getIdentifier().toString();
+                if (selected.getExpression().toString().equals("RequestEntity")
+                        && Set.of("post","put","get","patch","delete").contains(name)
+                        && call.getArguments().size() == 1 && call.getArguments().get(0).toString().equals(first)) {
+                    verb = name.toUpperCase(Locale.ROOT);
+                    request = local.getName().toString();
+                }
+                if (name.equals("exchange") && !call.getArguments().isEmpty()
+                        && call.getArguments().get(0).toString().equals(request)) return verb;
+                value = selected.getExpression();
+            }
+        }
+        return null;
+    }
+
+    void wrappedHttp(MethodInvocationTree node, ExecutableElement target) {
+        if (node.getArguments().isEmpty() || !(node.getArguments().get(0) instanceof MethodInvocationTree getter)
+                || !getter.getArguments().isEmpty()) return;
+        Element symbol = trees.getElement(new TreePath(getCurrentPath(), getter));
+        if (!(symbol instanceof ExecutableElement accessor) || method(accessor) == null) return;
+        MethodTree decl = trees.getTree(accessor);
+        var statements = decl.getBody().getStatements();
+        if (statements.size()!=1 || !(statements.get(0) instanceof ReturnTree result)
+                || !(result.getExpression() instanceof MethodInvocationTree uri)
+                || !(uri.getMethodSelect() instanceof MemberSelectTree select)
+                || !select.getIdentifier().contentEquals("toUri")
+                || !(select.getExpression() instanceof NewClassTree service)
+                || !service.getIdentifier().toString().equals("ServiceUri")
+                || service.getArguments().size()!=3
+                || !(service.getArguments().get(0) instanceof NewClassTree host)
+                || !host.getIdentifier().toString().equals("Hostname") || host.getArguments().size()!=1
+                || !(host.getArguments().get(0) instanceof LiteralTree label)
+                || !(label.getValue() instanceof String name) || !name.matches("[a-z][a-z0-9-]*")
+                || !(service.getArguments().get(2) instanceof LiteralTree endpoint)
+                || !(endpoint.getValue() instanceof String path) || !path.matches("/[a-zA-Z0-9_./-]*")) return;
+        String verb = requestVerb(target);
+        if (verb != null) emit(node, method(current), "java_http", "service-http:"+verb+" "+name+path);
+    }
+
     public Void visitMethodInvocation(MethodInvocationTree node, Void ignored) {
         Element symbol = trees.getElement(getCurrentPath());
         if (symbol instanceof ExecutableElement target && method(target) != null) {
             emit(node, method(current), "java_calls", method(target));
+            wrappedHttp(node, target);
             int count = Math.min(node.getArguments().size(), target.getParameters().size());
             for (int i=0; i<count; i++)
                 flow(node.getArguments().get(i), value(target.getParameters().get(i)));

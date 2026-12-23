@@ -2,16 +2,19 @@
 
 ## Service resolution
 
-DepVoyage recovered **seven of nine selected cross-service calls** in a rerun of the four microservice examples. The [rerun](../benchmarks/service_results.json) and [original baseline](../benchmarks/public_results.json) use the same repository commits, caller lines, target files and function labels. The rerun also checks the two-hop service paths through the MCP tool's `find_path` traversal. The original scorer covered direct calls and OpenAPI implementations only.
+The [latest results](../benchmarks/priority_results.json) cover the same 18 call sites and pinned revisions as the [baseline](../benchmarks/public_results.json). The [first service rerun](../benchmarks/service_results.json) found seven remote handlers. The second recovered the two remaining Sock Shop links and all nine local calls.
 
-| Project | Baseline | Rerun | Remote implementations reached |
+| Project | Remote calls | Local calls | Main evidence |
 | --- | ---: | ---: | --- |
-| Online Boutique | 0/3 | 3/3 | Product catalog, payment and shipping |
-| OpenTelemetry Astronomy Shop | 0/2 | 2/2 | Product catalog and payment |
-| Spring PetClinic Microservices | 0/2 | 2/2 | Owners and visits |
-| Sock Shop | 0/2 | 0/2 | Both calls use custom URI and HTTP wrappers |
+| Online Boutique | 3/3 | 1/1 | Go product catalog and shipping plus JavaScript payment |
+| OpenTelemetry Astronomy Shop | 2/2 | 1/1 | Product and payment handlers |
+| Spring PetClinic Microservices | 2/2 | 1/1 | Owners and visits |
+| Sock Shop | 2/2 | 1/1 | Payment authorization in Go and shipping in Java |
+| Saleor | — | 3/3 | GraphQL mutation to cancellation and gift card actions, then an event |
+| Medusa | — | 1/1 | Workflow to the order cancellation step |
+| Apache Kafka | — | 1/1 | Producer to sender in the full repository with separate Java source sets |
 
-All four local helper checks passed. Astronomy Shop still has three unrelated TypeScript parse errors. This is a regression suite used during development. Its positive labels cannot estimate false-positive rates or general accuracy. The new index also reads JavaScript, Protobuf and Spring application YAML files, so the baseline file counts below are historical.
+The labels stayed fixed. Scoring now also accepts inferred workflow calls and two-hop service paths through `find_path`. All nine remote paths were verified separately through MCP stdio after removing temporary checkouts. This suite was used during development. It measures recovery of selected positive cases and cannot establish general accuracy or false-positive rates. The three TypeScript errors in each of Astronomy Shop and Medusa and three Kafka archetype template errors remain visible. Strict mode fails on these file errors even when every selected link is present.
 
 ### How a service link is inferred
 
@@ -21,6 +24,9 @@ All four local helper checks passed. Astronomy Shop still has three unrelated Ty
 - **Protobuf.** Package, service and RPC declarations supply contract citations. An interface declaration alone does not establish a running server. Stale generated files can disagree with a newer contract.
 - **Spring.** The matcher follows a `WebClient.Builder` field through `build().get().uri(...)` and similar verbs. It uses a literal URL or a string field default plus a literal suffix, a single-label host, a conventional Spring module layout and a nested `spring.application.name` in application YAML. Path parameter names normalize to `{}`. Query parameters are ignored. Profile overrides, runtime field mutations, duplicated service names, external DNS and proxies can change routing. Multiple matching handlers remain candidates.
 
+- **Java wrappers.** With javac enabled, a URI getter must return a `ServiceUri` with a literal `Hostname` and path. The wrapper must pass its first parameter through `RequestEntity` and exchange the request. The graph uses a logical service name. An optional deployment domain, DNS override or custom wrapper behavior can change actual routing. A Spring controller can declare an explicit RequestMapping verb. Both YAML and application.properties can supply the Spring service name.
+- **Go kit.** The matcher joins literal mux methods and paths to endpoint factories, calls on the service interface and a unique constructor returning a concrete pointer. A Compose service key and explicit hostname matching the Go package in the same directory supply the service name. Multiple candidate constructors suppress the match. Runtime middleware and alternate wiring still require review.
+
 The links represent possible calls. Confirm the actual destination with runtime evidence. For example, [checkout calls Charge](https://github.com/open-telemetry/opentelemetry-demo/blob/312df1f4dd3e8e32800bf1be195d85057e0daf20/src/checkout/main.go#L512) and [payment registers a JavaScript handler](https://github.com/open-telemetry/opentelemetry-demo/blob/312df1f4dd3e8e32800bf1be195d85057e0daf20/src/payment/index.js#L46). The graph joins them through `grpc:oteldemo.PaymentService/Charge`.
 
 Reproduce the four-project rerun with the [expanded contributor setup](../CONTRIBUTING.md#run-locally).
@@ -28,6 +34,49 @@ Reproduce the four-project rerun with the [expanded contributor setup](../CONTRI
 ```sh
 python -m benchmarks.benchmark_public --fetch --compiled --project boutique --project otel --project spring --project socks
 python -m unittest tests.test_service_links -v
+```
+
+## Commerce workflows
+
+Python import resolution now visits methods in top-level classes, using the method symbol table to reject locally shadowed imports. This covers Saleor's class method. It does not infer arbitrary receiver types. TypeScript follows constant bindings created by named imports of `createStep` and `createWorkflow` from the Medusa workflows SDK, including import aliases. Calling a step or a workflow's `runAsStep` emits an inferred `ts_workflow` edge. A similarly named local function does not qualify.
+
+## Java source sets
+
+`index` and `sync` accept `--java-modules` to run javac per `src/<source-set>/java` tree within each top-level access scope. Other Java files share their scope's fallback group. This directory heuristic does not evaluate Maven or Gradle. Calls between groups can be missed. Use `--java` for one compilation per scope when cross-module resolution matters. Changing modes rebuilds the index.
+
+Kafka was split into 118 groups. A JDK 17 compiler assertion interrupted analysis of a switch expression. JDK 27 completed the full repository and recovered the expected call. The repeat run indexed 6,720 file records in 264.69 seconds and refreshed in 14.2 ms. Separate compiler invocations have a cold-start cost. An unchanged refresh processed zero files. The [incremental test](../tests/test_priority.py) edits one file in a two-file source set, then checks Git blob reads and compiler batches against the adjacent module and test source set.
+
+## Deployment discovery
+
+With PyYAML installed, the indexer reads YAML under `k8s/`, `kubernetes/` and `kubernetes-manifests/`. The example path below uses Online Boutique's pinned checkout.
+
+```text
+Deployment/checkoutservice
+  → paymentservice.default.svc:50051
+  → Service/paymentservice
+  → Deployment/paymentservice
+```
+
+The three additional probes cover payment, product catalog and shipping. They are separate from the 18 call labels. Addresses must be literal host and port pairs in environment variables ending in `_ADDR` or `_ADDRESS`. The TCP Service port must match, and all selector labels must match the pod template in the same namespace. Deployment, StatefulSet and DaemonSet are supported. Names are scoped to the top-level folder. Use separate snapshots for separate clusters. The extractor skips secret references, templated hostnames and external-name services. Manifest excerpts are withheld because a single YAML line can contain unrelated values.
+
+## Live payment test
+
+The opt-in [payment runner](../benchmarks/benchmark_payment.py) executes the pinned Astronomy Shop payment function with a small gRPC server and a separate checkout client on loopback. It checks source and lockfile digests, installs Node packages with lifecycle scripts disabled, substitutes an in-memory flag provider and silences the application logger. Node is granted network access for local gRPC. Run in a disposable development environment with Node 26 and npm. This is separate from normal indexing and CI.
+
+```sh
+python -m benchmarks.benchmark_payment /path/to/opentelemetry-demo
+```
+
+The local repository must contain the [pinned revision](https://github.com/open-telemetry/opentelemetry-demo/tree/312df1f4dd3e8e32800bf1be195d85057e0daf20). The runner uses synthetic request baggage, checks trace and parent IDs across processes and passes OTLP through the index and MCP dispatcher. The injected payment failure produced a payment candidate with an inconclusive cause. A generic Error does not justify a specific diagnosis. The healthy control produced no observed failure. This tests one service function with a harness. The full demo stack, production collector and cluster fault injection remain unverified.
+
+## Reproduce the latest call results
+
+Follow the [contributor setup](../CONTRIBUTING.md#run-locally) and use JDK 27 for the Kafka command. The first command runs six projects. The second selects Kafka and its compiler mode.
+
+```sh
+python -m benchmarks.benchmark_public --fetch --compiled --project boutique --project otel --project spring --project socks --project medusa --project saleor
+python -m benchmarks.benchmark_public --fetch --java-modules
+python -m unittest tests.test_priority tests.test_service_links -v
 ```
 
 ## Original seven-project baseline
@@ -95,6 +144,6 @@ To retry the whole Kafka Java analysis, run `python -m benchmarks.benchmark_publ
 ## Next engineering priorities
 
 1. Expand gRPC coverage to additional client languages and check generated code against contract revisions.
-2. Trace custom URI builders and HTTP wrappers in Sock Shop. Keep unknown destinations explicit.
-3. Cover Python class methods and TypeScript workflow factories, then retest cancellation with negative controls.
-4. Partition large Java analysis by module and verify what cross-module edges are lost. Keep full-repository timeouts visible.
+2. Test service-name collisions, middleware and dynamic host selection on independently labeled workloads.
+3. Measure false links on unseen commerce workflows and dynamically dispatched methods.
+4. Measure lost Java calls across source sets and reduce repeated compiler startup cost.

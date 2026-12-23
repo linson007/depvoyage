@@ -54,7 +54,15 @@ def annotations(node):
             for item in child.named_children:
                 if item.type in ("annotation", "marker_annotation"):
                     args = field(item, "arguments")
+                    name = text(field(item, "name"))
                     value = None
+                    if name == "RequestMapping" and node.type == "method_declaration" and args:
+                        methods = [
+                            text(field(a, "value")) for a in args.named_children
+                            if a.type == "element_value_pair" and text(field(a, "key")) == "method"
+                        ]
+                        if len(methods) == 1 and methods[0] in {"RequestMethod." + v.upper() for v in VERBS}:
+                            name = methods[0].split(".")[1].title()+"Mapping"
                     for arg in args.named_children if args else []:
                         if arg.type == "element_value_pair":
                             if text(field(arg, "key")) not in ("topics", "value", "path"):
@@ -62,7 +70,7 @@ def annotations(node):
                             arg = field(arg, "value")
                         value = string(arg)
                         break
-                    yield text(field(item, "name")), value, item.start_point.row + 1
+                    yield name, value, item.start_point.row + 1
 
 
 def call(node):
@@ -113,6 +121,11 @@ def parse(path, source, regions=None, flows=None, ports=None):
         from depvoyage.grpc_links import go
 
         go(path, tree.root_node, ports)
+
+    if language == "go" and ports is not None and any(key in source for key in ("Endpoint", "func New", "func (")):
+        from depvoyage.go_http import extract as go_routes
+
+        go_routes(path, tree.root_node, ports)
 
     if flows is not None:
         from depvoyage.structured_flow import graphs

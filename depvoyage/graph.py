@@ -20,6 +20,12 @@ from depvoyage.semantic import discover
 
 REVERSE = {"consumes", "handles", "mentions"}
 PROVENANCE = {
+    "go_http_handler": "inferred",
+    "java_http": "inferred",
+    "configured_address": "configuration",
+    "service_dns": "configuration",
+    "selects_workload": "inferred",
+    "ts_workflow": "inferred",
     "webclient_calls": "inferred",
     "application_name": "configuration",
     "spring_handler": "inferred",

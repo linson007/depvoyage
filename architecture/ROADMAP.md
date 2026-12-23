@@ -1,5 +1,7 @@
 # Engineering roadmap
 
+The [latest public project evaluation](PUBLIC_BENCHMARK.md) covers service wrappers, commerce calls, Kubernetes discovery, Java source sets and a two-process payment trace. The next validation step is an independent set of positive and negative examples, including ambiguous service names and calls across Java modules.
+
 The goal is a defensible change plan before implementation. A working example demonstrates a supported case. A production readiness claim requires evidence from representative deployments.
 
 | Milestone | Current implementation | Next acceptance test |

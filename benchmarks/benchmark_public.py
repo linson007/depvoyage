@@ -164,7 +164,7 @@ def score(db, probe):
     targets = {
         row[0]
         for row in db.execute(
-            "SELECT dst FROM edges WHERE path=? AND line=? AND rel IN ('java_calls','go_calls','ts_calls')",
+            "SELECT dst FROM edges WHERE path=? AND line=? AND rel IN ('java_calls','go_calls','ts_calls','ts_workflow')",
             (src, line),
         )
     }
@@ -192,7 +192,7 @@ def score(db, probe):
         """SELECT DISTINCT c.src,c.rel,h.dst FROM edges c JOIN edges h ON c.dst=h.src
            WHERE c.path=? AND c.line=? AND h.path=?
            AND ((c.rel='grpc_calls' AND h.rel IN ('grpc_go_handler','grpc_handler'))
-             OR (c.rel='webclient_calls' AND h.rel='spring_handler')) ORDER BY 1,2,3""",
+             OR (c.rel IN ('webclient_calls','java_http') AND h.rel IN ('spring_handler','go_http_handler'))) ORDER BY 1,2,3""",
         (src, line, dst),
     ):
         path = graph.run(db, "find_path", node=caller, end=handler, direction="forward", depth=2)["evidence"]
@@ -212,8 +212,35 @@ def score(db, probe):
     )
 
 
-def measure(root, project, compiled):
+def deployment_probes(db):
+    """Separate deployment-level probes from the original call-site labels."""
+    prefix = "k8s:microservices-demo/default/Deployment/"
+    checks = []
+    for service in ("productcatalogservice", "shippingservice", "paymentservice"):
+        result = graph.run(
+            db,
+            "find_path",
+            node=prefix + "checkoutservice",
+            end=prefix + service,
+            direction="forward",
+            depth=3,
+        )
+        facts = result["evidence"]
+        checks.append(
+            dict(
+                service=service,
+                recovered=[f["relation"] for f in facts]
+                == ["configured_address", "service_dns", "selects_workload"],
+                citations=[f["evidence"] for f in facts],
+            )
+        )
+    return checks
+
+
+def measure(root, project, compiled, java_modules=False):
     compiler = COMPILER.get(project) if compiled else None
+    if java_modules:
+        compiler = "java_modules"
     flags = {compiler: True} if compiler else {}
     expected = check_heads(root, project)
     with TemporaryDirectory() as tmp, closing(sqlite3.connect(Path(tmp) / "index.sqlite")) as db:
@@ -228,6 +255,7 @@ def measure(root, project, compiled):
             raise ValueError("Unchanged refresh did work")
         return dict(
             project=project,
+            deployments=deployment_probes(db) if project == "boutique" else [],
             revisions=REVISIONS[project],
             compiler=compiler,
             **timings,
@@ -274,7 +302,14 @@ def main():
     parser.add_argument("--compiled", action="store_true", help="Enable the selected compiler per project")
     parser.add_argument("--strict", action="store_true", help="Fail on file errors or missed positive probes")
     parser.add_argument("--kafka-clients", action="store_true", help="Run only the Kafka Java client module")
+    parser.add_argument(
+        "--java-modules", action="store_true", help="Run Kafka with separate javac source sets"
+    )
     args = parser.parse_args()
+    if args.java_modules:
+        if args.project or args.kafka_clients or args.compiled:
+            parser.error("--java-modules selects the Kafka project and compiler")
+        args.project = ["kafka"]
     if args.kafka_clients:
         if args.project or args.compiled:
             parser.error("--kafka-clients selects its own project and compiler")
@@ -285,7 +320,11 @@ def main():
             root = Path(tmp) if args.fetch else args.root / project
             prepare(root, project, args.fetch)
             try:
-                report = kafka_clients(root) if args.kafka_clients else measure(root, project, args.compiled)
+                report = (
+                    kafka_clients(root)
+                    if args.kafka_clients
+                    else measure(root, project, args.compiled, args.java_modules)
+                )
             except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
                 print(
                     json.dumps(dict(project=project, revisions=REVISIONS[project], error=type(exc).__name__)),
@@ -294,7 +333,9 @@ def main():
                 incomplete = True
                 continue
             print(json.dumps(report), flush=True)
-            failed |= bool(report["errors"]) or any(not p["recovered"] for p in report["probes"])
+            failed |= bool(report["errors"]) or any(
+                not p["recovered"] for p in report["probes"] + report.get("deployments", [])
+            )
     if incomplete or (failed and args.strict):
         raise SystemExit(1)
 

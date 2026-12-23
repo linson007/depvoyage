@@ -98,6 +98,7 @@ def refresh(
     incident_dir=None,
     typescript=False,
     java=False,
+    java_modules=False,
     go=False,
     embeddings=False,
 ):
@@ -123,6 +124,7 @@ def refresh(
         runtime_update=update,
         typescript=typescript,
         java=java,
+        java_modules=java_modules,
         go=go,
         embeddings=embeddings,
     )
@@ -144,6 +146,7 @@ def main():
     parser.add_argument("--interval", type=int, default=60, help="Seconds between refreshes")
     parser.add_argument("--semantic", action="store_true")
     parser.add_argument("--go", action="store_true")
+    parser.add_argument("--java-modules", action="store_true")
     parser.add_argument("--java", action="store_true")
     parser.add_argument("--typescript", action="store_true")
     parser.add_argument("--once", action="store_true")
@@ -172,6 +175,7 @@ def main():
                     incident_dir=incident_dir,
                     typescript=args.typescript,
                     java=args.java,
+                    java_modules=args.java_modules,
                     go=args.go,
                     embeddings=args.semantic,
                 )

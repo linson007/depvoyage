@@ -13,8 +13,10 @@ from pathlib import Path
 
 from depvoyage import (
     __version__,
+    deployment,
     git_sources,
     go_analysis,
+    go_http,
     graph,
     grpc_links,
     incidents,
@@ -25,7 +27,7 @@ from depvoyage import (
 )
 from depvoyage.extractors import extract, supported
 
-INDEX_FORMAT = "26"
+INDEX_FORMAT = "27"
 RUNTIME = "@runtime/observations.depvoyage.jsonl"
 INCIDENTS = "@incidents/runtime.incident.jsonl"
 SKIP = {
@@ -54,15 +56,19 @@ def sources(root):
     for directory, dirs, names in os.walk(root, onerror=fail):
         dirs[:] = sorted(set(dirs) - SKIP)
         for name in sorted(names):
-            if supported(name):
+            if supported(str((Path(directory) / name).relative_to(root))):
                 yield Path(directory) / name
 
 
 def index(
-    db, root, git_mode=False, *, runtime_update=None, typescript=False, java=False, go=False, embeddings=False
+    db, root, git_mode=False, *, runtime_update=None, typescript=False, java=False,
+    java_modules=False, go=False, embeddings=False,
 ):
     db.executescript("""
         CREATE TABLE IF NOT EXISTS bindings(path TEXT, symbol TEXT, role TEXT, node TEXT, line INTEGER);
+        CREATE INDEX IF NOT EXISTS deploy_facts ON bindings(role) WHERE role GLOB 'deploy_*';
+        CREATE INDEX IF NOT EXISTS kit_facts ON bindings(role) WHERE role GLOB 'kit_*';
+        CREATE INDEX IF NOT EXISTS kit_hosts ON bindings(role) WHERE role='deploy_host';
         CREATE INDEX IF NOT EXISTS grpc_facts ON bindings(role) WHERE role GLOB 'rpc_*';
         CREATE INDEX IF NOT EXISTS binding_file ON bindings(path);
         CREATE INDEX IF NOT EXISTS binding_symbol ON bindings(symbol,role);
@@ -87,6 +93,8 @@ def index(
         CREATE TABLE IF NOT EXISTS call_gaps(path TEXT PRIMARY KEY, total INTEGER, samples TEXT);
         CREATE TABLE IF NOT EXISTS files(path TEXT PRIMARY KEY, digest TEXT, error TEXT);
         CREATE TABLE IF NOT EXISTS edges(path TEXT, src TEXT, rel TEXT, dst TEXT, line INTEGER);
+        CREATE INDEX IF NOT EXISTS deploy_derived ON edges(rel) WHERE rel='selects_workload';
+        CREATE INDEX IF NOT EXISTS kit_derived ON edges(rel) WHERE rel='go_http_handler';
         CREATE INDEX IF NOT EXISTS grpc_derived ON edges(rel) WHERE rel IN ('grpc_calls','grpc_go_handler');
         CREATE INDEX IF NOT EXISTS spring_derived ON edges(rel) WHERE rel='spring_handler';
         CREATE INDEX IF NOT EXISTS spring_apps ON edges(rel) WHERE rel='application_name';
@@ -120,10 +128,10 @@ def index(
                 raise ValueError("Install requirements/languages.txt for --go")
             version += ":go5"
             compilers[".go"] = go_analysis.compile_files
-        if java:
+        if java or java_modules:
             if not find_spec("tree_sitter") or not find_spec("tree_sitter_java"):
                 raise ValueError("Install requirements/languages.txt for --java")
-            version += ":java2"
+            version += ":java-modules1" if java_modules else ":java2"
             compilers[".java"] = java_analysis.compile_files
         if db.execute("SELECT value FROM metadata WHERE key='extractors'").fetchone() != (version,):
             for table in (
@@ -143,7 +151,7 @@ def index(
                 db.execute(f"DELETE FROM {table}")
             db.execute("INSERT OR REPLACE INTO metadata VALUES('extractors',?)", (version,))
         if git_mode:
-            changed, removed = refresh_git(db, root, compilers)
+            changed, removed = refresh_git(db, root, compilers, java_modules)
             if runtime_update:
                 runtime_update()
             else:
@@ -152,10 +160,12 @@ def index(
         else:
             db.execute("DELETE FROM revisions")
             db.execute("DELETE FROM changes_at_head")
-            changed, removed = refresh_files(db, root, compilers)
+            changed, removed = refresh_files(db, root, compilers, java_modules)
         if changed or removed:
             grpc_links.resolve(db)
             spring_links.resolve(db)
+            go_http.resolve(db)
+            deployment.resolve(db)
         model_key = semantic.REVISION if embeddings else "disabled"
         if db.execute("SELECT value FROM metadata WHERE key='model'").fetchone() != (model_key,):
             db.execute("UPDATE concepts SET vector=NULL WHERE vector IS NOT NULL")
@@ -166,7 +176,7 @@ def index(
             "refreshed_at": datetime.now(timezone.utc).isoformat(),
             "mode": "git" if git_mode else "filesystem",
             "compilers": json.dumps(sorted(compilers)),
-            "java_diagnostics": "enabled" if java else "disabled",
+            "java_diagnostics": "enabled" if java or java_modules else "disabled",
             "go_diagnostics": "enabled" if go else "disabled",
             "typescript_diagnostics": "enabled" if typescript else "disabled",
         }
@@ -180,12 +190,17 @@ def source_suffix(path):
     return ".go" if file.name == "go.mod" else file.suffix
 
 
-def compilation_unit(path):
+def compilation_unit(path, java_modules=False):
     """Keep languages and top-level access boundaries separate."""
+    if java_modules and path.endswith(".java"):
+        parts = Path(path).parts
+        for i in range(len(parts) - 3):
+            if parts[i] == "src" and parts[i + 2] == "java":
+                return (".java", "/".join(parts[: i + 3]))
     return (source_suffix(path), path.partition("/")[0] if "/" in path else "")
 
 
-def refresh_files(db, root, compilers):
+def refresh_files(db, root, compilers, java_modules=False):
     old = dict(db.execute("SELECT path,digest FROM files"))
     changed = 0
     units = {}
@@ -198,7 +213,7 @@ def refresh_files(db, root, compilers):
         digest = hashlib.sha256(data).hexdigest()
         modified = old.pop(path, None) != digest
         if source_suffix(path) in compilers:
-            unit = compilation_unit(path)
+            unit = compilation_unit(path, java_modules)
             units.setdefault(unit, {})[path] = data
             if modified:
                 dirty.add(unit)
@@ -207,14 +222,14 @@ def refresh_files(db, root, compilers):
             changed += 1
     for path in old:
         if source_suffix(path) in compilers:
-            dirty.add(compilation_unit(path))
+            dirty.add(compilation_unit(path, java_modules))
         clear(db, path)
     for unit in sorted(dirty):
         changed += store_compiled(db, units.get(unit, {}), compilers[unit[0]])
     return changed, len(old)
 
 
-def refresh_git(db, root, compilers):
+def refresh_git(db, root, compilers, java_modules=False):
     repos = git_sources.repositories(root, SKIP)
     revisions = dict(db.execute("SELECT prefix,head FROM revisions"))
     # A filesystem index or a switch between single and multiple checkouts
@@ -251,7 +266,7 @@ def refresh_git(db, root, compilers):
         if compilers:
             entries = list(entries)
             dirty = {
-                compilation_unit(prefix + name) for name, _ in entries if source_suffix(name) in compilers
+                compilation_unit(prefix + name, java_modules) for name, _ in entries if source_suffix(name) in compilers
             }
             # A deletion can invalidate facts whose evidence lives in an unchanged caller.
             if dirty:
@@ -259,13 +274,13 @@ def refresh_git(db, root, compilers):
                 selected = [
                     (name, oid)
                     for name, oid in snapshot
-                    if source_suffix(name) in compilers and oid and compilation_unit(prefix + name) in dirty
+                    if source_suffix(name) in compilers and oid and compilation_unit(prefix + name, java_modules) in dirty
                 ]
                 units = {}
                 for name, data in git_sources.blobs(repo, selected):
                     path = prefix + name
                     stale.discard(path)
-                    units.setdefault(compilation_unit(path), {})[path] = data
+                    units.setdefault(compilation_unit(path, java_modules), {})[path] = data
                 for (suffix, _), files in units.items():
                     changed += store_compiled(db, files, compilers[suffix])
                 entries = [
@@ -322,6 +337,9 @@ def store_file(db, path, data, digest, extra=(), *, gaps=None):
         edges, ports, error = [], [], type(exc).__name__
     db.execute("INSERT INTO files VALUES(?,?,?)", (path, digest, error))
     lines = source.split("\n") if edges or ports or gaps else []
+    if (ports or edges) and deployment.manifest(path):
+        # A single YAML line may also contain unrelated environment values.
+        lines = ["[deployment metadata omitted]"] * len(lines)
     if gaps:
         for sample in gaps["samples"]:
             line = sample["line"]
@@ -332,7 +350,7 @@ def store_file(db, path, data, digest, extra=(), *, gaps=None):
     for symbol, role, node, line in ports:
         db.execute("INSERT INTO bindings VALUES(?,?,?,?,?)", (path, symbol, role, node, line))
         db.execute("INSERT OR IGNORE INTO excerpts VALUES(?,?,?)", (path, line, lines[line - 1][:400]))
-        if role in ("py_calls", "rpc_client", "rpc_method"):
+        if role in ("py_calls", "rpc_client", "rpc_method", "kit_method", "deploy_workload"):
             db.executemany(
                 "INSERT OR IGNORE INTO words VALUES(?,?,?)", ((path, t, node) for t in graph.terms(node))
             )
@@ -427,6 +445,7 @@ def main():
     indexing = actions.add_parser("index")
     indexing.add_argument("root", type=Path)
     indexing.add_argument("--go", action="store_true", help="Resolve Go packages with go/types")
+    indexing.add_argument("--java-modules", action="store_true", help="Run javac separately per src/<set>/java tree")
     indexing.add_argument("--java", action="store_true", help="Resolve local methods with javac")
     indexing.add_argument("--semantic", action="store_true", help="Embed local capability labels")
     indexing.add_argument(
@@ -463,6 +482,7 @@ def main():
                 args.git,
                 typescript=args.typescript,
                 java=args.java,
+                java_modules=args.java_modules,
                 go=args.go,
                 embeddings=args.semantic,
             )

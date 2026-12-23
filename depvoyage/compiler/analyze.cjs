@@ -54,12 +54,41 @@ function recordGap(call) {
 const id = source => source.fileName.slice(1);
 const line = node => node.getSourceFile().getLineAndCharacterOfPosition(node.getStart()).line + 1;
 
+// Identify factories by the imported SDK symbol, including renamed imports.
+// Do not treat an arbitrary function returning a callable as a workflow.
+function workflowFactory(decl) {
+  if (!decl || !ts.isVariableDeclaration(decl) || !ts.isIdentifier(decl.name) ||
+      !(decl.parent.flags & ts.NodeFlags.Const) || !decl.initializer ||
+      !ts.isCallExpression(decl.initializer)) return;
+  const expr = decl.initializer.expression;
+  if (!ts.isIdentifier(expr)) return;
+  const imports = checker.getSymbolAtLocation(expr)?.declarations;
+  if (imports?.length !== 1 || !ts.isImportSpecifier(imports[0])) return;
+  const spec = imports[0];
+  const source = spec.parent.parent.parent.moduleSpecifier;
+  if (spec.isTypeOnly || spec.parent.parent.isTypeOnly || !ts.isStringLiteral(source) ||
+      !["@medusajs/framework/workflows-sdk", "@medusajs/workflows-sdk"].includes(source.text)) return;
+  const name = (spec.propertyName || spec.name).text;
+  if (name === "createStep" || name === "createWorkflow") return name;
+}
+
+function workflowTarget(call) {
+  let expr = call.expression;
+  const nested = ts.isPropertyAccessExpression(expr) && expr.name.text === "runAsStep";
+  if (nested) expr = expr.expression;
+  if (!ts.isIdentifier(expr)) return;
+  let symbol = checker.getSymbolAtLocation(expr);
+  if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
+  const decl = symbol?.valueDeclaration;
+  if (workflowFactory(decl) === (nested ? "createWorkflow" : "createStep")) return decl;
+}
+
 function scope(node) {
   const names = [];
   for (let cur = node; cur && !ts.isSourceFile(cur); cur = cur.parent) {
     if (ts.isClassDeclaration(cur) || ts.isFunctionDeclaration(cur) ||
         ts.isMethodDeclaration(cur) || (ts.isVariableDeclaration(cur) && cur.initializer &&
-        (ts.isArrowFunction(cur.initializer) || ts.isFunctionExpression(cur.initializer)))) {
+        (ts.isArrowFunction(cur.initializer) || ts.isFunctionExpression(cur.initializer) || workflowFactory(cur)))) {
       if (cur.name) names.unshift(cur.name.getText());
     }
   }
@@ -173,7 +202,9 @@ function visit(node, guards = []) {
         if (formal && !formal.dotDotDotToken) dependencies(arg, value(formal.name), node);
       });
     } else {
-      recordGap(node);
+      const target = workflowTarget(node);
+      if (target) emit(node, scope(node), "ts_workflow", scope(target));
+      else recordGap(node);
     }
     if (node.expression.getText() === "fetch" && node.arguments.length &&
         ts.isStringLiteral(node.arguments[0])) {

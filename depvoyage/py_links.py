@@ -628,12 +628,26 @@ def bindings(path, tree, versions, unreachable=(), loops=None, *, module,
                 elif isinstance(expr, ast.Await) and isinstance(expr.value, ast.Call):
                     # The matched input can be a row element or the entire iterable.
                     awaited_results.setdefault(expr.value, []).append(target)
-    for stmt in tree.body:
+
+    def scopes():
+        for item in tree.body:
+            if not isinstance(item, ast.ClassDef):
+                yield item, "", tables
+                continue
+            cls = tables.get((item.name, item.lineno))
+            if cls is None:
+                continue
+            methods = {(t.get_name(), t.get_lineno()): t for t in cls.get_children()}
+            for method in item.body:
+                if isinstance(method, FUNCTION):
+                    yield method, "." + item.name, methods
+
+    for stmt, owner, scope_tables in scopes():
         local = None
         target_only = set()
-        caller = "python:" + path
+        caller = "python:" + path + owner
         if isinstance(stmt, FUNCTION):
-            local = tables.get((stmt.name, stmt.lineno))
+            local = scope_tables.get((stmt.name, stmt.lineno))
             if local is None:
                 continue
             target_only = target_only_names(stmt, nested_locals, target_aliases)

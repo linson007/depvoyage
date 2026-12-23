@@ -118,6 +118,8 @@ With `--typescript`, the MCP tool `index_status` reports `typescript_unresolved_
 
 Add `--java` with JDK 17+ on PATH for [Java method resolution](architecture/COMPILER.md#java-method-resolution). Add `--go` with Go on PATH for [Go package resolution](architecture/COMPILER.md#go-package-resolution). Both compilers work within top-level directories. Check [unresolved calls](architecture/COMPILER.md#unresolved-java-and-go-calls) before treating a missing path as evidence of no impact.
 
+For large Java repositories, `--java-modules` runs javac separately per conventional `src/<source-set>/java` tree. Use the same flag on subsequent refreshes. It reduces the number of files recompiled after edits and can miss calls between source sets. See the [Kafka run](architecture/PUBLIC_BENCHMARK.md#java-source-sets).
+
 ## Plan a business change
 
 After installing the language parsers, [run the native policy demo](architecture/PROVIDERS.md#start-with-the-native-engine) or [compare the provider views](architecture/PROVIDERS.md#reproduce-the-five-repository-lab). The planner accepts explicit conditions such as `paid` and `before_dispatch`. In the curated demo, the warehouse policy blocks partial release. Carrier support remains unknown.
@@ -229,12 +231,15 @@ Repeat `--allow` to restrict returned evidence to exact top-level directories. O
 
 ## What the graph represents
 
-**Index upgrade** Run your usual index command once after upgrading to format 26. It rebuilds earlier indexes. Rebuild and republish replicas from matching shards. Install [language dependencies](CONTRIBUTING.md#run-locally) for Go, Java, JavaScript registration parsing and YAML.
+**Index upgrade** Run your usual index command once after upgrading to format 27. It rebuilds earlier indexes. Rebuild and republish replicas from matching shards. Install [language dependencies](CONTRIBUTING.md#run-locally) for Go, Java, JavaScript registration parsing and YAML.
 
 - **Python** follows recognized routes, HTTP calls, topic publishers and subscribers, [imported functions](architecture/COMPILER.md#python-imports-and-argument-flow) and [local values and branch guards](architecture/SLICES.md#python-local-values).
 - **Java** recognizes common Spring mapping annotations, KafkaListener, kafkaTemplate.send and selected restTemplate methods. **TypeScript** recognizes consumer.subscribe and producer.send with literal topic objects, fetch and axios verbs. **Go** recognizes http.Get, Post and PostForm. These syntax patterns do not resolve receiver types or overloads.
 - **gRPC** links Go clients to registered Go methods and selected JavaScript `addService` handlers through the fully qualified service and method. It uses checked-in `*_grpc.pb.go` constants and `go.mod` within one top-level folder. Protobuf service declarations add contract evidence. Dynamic dispatch and generated files missing from the checkout can leave gaps.
-- **Spring WebClient** matches a builder call with a literal URI or string field default to the HTTP verb, service name and normalized controller path. Runtime configuration, custom URI builders and proxy rewrites may change the destination. [See the supported forms and limitations](architecture/PUBLIC_BENCHMARK.md#service-resolution).
+- **Spring WebClient** matches a builder call with a literal URI or string field default to the HTTP verb, service name and normalized controller path. Runtime configuration and proxy rewrites may change the destination. [See the supported forms and limitations](architecture/PUBLIC_BENCHMARK.md#service-resolution).
+- **HTTP wrappers** with `--java` can connect a literal hostname and route from a URI getter to a wrapper using Spring RequestEntity and exchange. Explicit Spring RequestMapping verbs and selected Go kit registrations can supply the handler. These are [inferred service links](architecture/PUBLIC_BENCHMARK.md#how-a-service-link-is-inferred).
+- **Commerce workflows** include Python imports called inside methods of top-level classes and, with `--typescript`, selected named Medusa SDK step and workflow calls. Dynamic dispatch and arbitrary factories remain unresolved.
+- **Kubernetes** follows literal workload addresses through TCP Service ports and selectors in conventional manifest folders. It uses static files only. See [deployment discovery](architecture/PUBLIC_BENCHMARK.md#deployment-discovery) for scope and exclusions.
 - **Configuration** connects literal `${key}` and Python os.getenv references to application.properties keys ending in .topic, _TOPIC, .url or _URL. Keep files in the same directory or use the conventional src/main/java and src/main/resources layout. No process secrets are read. Config links can be followed in either direction.
 - **Discovery** ranks up to five nodes by keyword overlap. Exact topic strings and URLs join sources. Separate clusters can share names. Markdown links provide documentary mentions. A mention alone cannot establish partner support.
 - **Native traversal** follows candidate effects from route to handler, publisher to topic to consumer, caller to callee, and input to derived value. Backward reverses those steps. Limits are 12 hops, 100 adjacent rows per node and 50 distinct facts per native traversal. [Combined queries](architecture/PROVIDERS.md#agent-interface) have separate limits. Inspect `truncated` and `parse_errors`. Missing links never prove safety.
@@ -258,9 +263,9 @@ The converter keeps the latest HTTP client span per service and URL, drops query
 
 ## Validation
 
-[Seven-project public benchmark](architecture/PUBLIC_BENCHMARK.md) · [Raw results](benchmarks/public_results.json)
+[Seven-project public benchmark](architecture/PUBLIC_BENCHMARK.md) · [Original baseline](benchmarks/public_results.json)
 
-The [service benchmark rerun](benchmarks/service_results.json) recovered **7 of 9** selected cross-service calls, up from 0 on the same pinned sources. Both Sock Shop calls remain unresolved. Treat inferred links as candidates and review missing service boundaries manually.
+The [latest public benchmark](benchmarks/priority_results.json) recovered **9/9 cross-service calls and 9/9 local calls** selected across seven projects. These development cases test specific regressions. Nine file errors remain, and the results cannot establish general accuracy. The [live payment test](architecture/PUBLIC_BENCHMARK.md#live-payment-test) runs separately and requires explicit opt-in.
 
 The [cross-repository evaluation](architecture/EVALUATION.md) traces Angular HTTP methods through OpenAPI v3 operations to inferred Java controller implementations. Run `.venv/bin/python -m benchmarks.benchmark_petclinic --fetch` with the optional compiler and language dependencies to reproduce it from two pinned public Git revisions.
 
