@@ -1,0 +1,44 @@
+{
+  "gson": {
+    "repo": "google/gson",
+    "revision": "e44a74aa314719656369f5f6773fe0d358f8a8cd",
+    "flag": "java_modules",
+    "base": "gson/src/main/java/com/google/gson/",
+    "sites": [
+      ["Gson.java", 642, "internal/Streams.java.Streams.writerForAppendable", "internal/Streams.java.Streams.parse"],
+      ["Gson.java", 767, "internal/Streams.java.Streams.write", "internal/Streams.java.Streams.writerForAppendable"],
+      ["Gson.java", 1104, "internal/Primitives.java.Primitives.wrap", "internal/Primitives.java.Primitives.unwrap"],
+      ["JsonElement.java", 426, "internal/Streams.java.Streams.writerForAppendable", "internal/Streams.java.Streams.write"],
+      ["JsonElement.java", 430, "internal/Streams.java.Streams.write", "internal/Streams.java.Streams.parse"],
+      ["JsonParser.java", 144, "internal/Streams.java.Streams.parse", "internal/Streams.java.Streams.write"]
+    ]
+  },
+  "mux": {
+    "repo": "gorilla/mux",
+    "revision": "db9d1d0073d27a0a2d9a8c1bc52aa0af4374d265",
+    "flag": "go",
+    "base": "",
+    "sites": [
+      ["route.go", 259, "regexp.go.newRouteRegexp", "regexp.go.extractVars"],
+      ["route.go", 267, "mux.go.uniqueVars", "mux.go.checkPairs"],
+      ["route.go", 300, "mux.go.matchMapWithString", "mux.go.matchInArray"],
+      ["route.go", 315, "mux.go.mapFromPairsToString", "mux.go.checkPairs"],
+      ["route.go", 392, "mux.go.matchInArray", "mux.go.matchMapWithString"],
+      ["mux.go", 195, "mux.go.cleanPath", "mux.go.uniqueVars"]
+    ]
+  },
+  "ky": {
+    "repo": "sindresorhus/ky",
+    "revision": "1feef4d0774c3704a5bf1e36f3c9f4e10367b72a",
+    "flag": "typescript",
+    "base": "source/",
+    "sites": [
+      ["core/Ky.ts", 514, "utils/merge.ts.mergeHeaders", "utils/merge.ts.mergeHooks"],
+      ["core/Ky.ts", 515, "utils/merge.ts.mergeHooks", "utils/merge.ts.mergeHeaders"],
+      ["core/Ky.ts", 521, "utils/normalize.ts.normalizeRetryOptions", "utils/normalize.ts.normalizeRetryMethod"],
+      ["core/Ky.ts", 772, "utils/type-guards.ts.isNetworkError", "utils/type-guards.ts.isTimeoutError"],
+      ["core/Ky.ts", 1039, "utils/is.ts.isRequest", "utils/is.ts.isResponse"],
+      ["index.ts", 35, "utils/merge.ts.validateAndMerge", "utils/merge.ts.mergeHeaders"]
+    ]
+  }
+}
