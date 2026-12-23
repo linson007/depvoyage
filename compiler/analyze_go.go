@@ -508,10 +508,10 @@ func (w *workspace) gap(call *ast.CallExpr, callee *types.Func) {
 	})
 }
 
-// Handle ordinary pairs in each block, but only function-level if initializers.
+// Handle ordinary pairs in blocks and switch clauses, but only function-level if initializers.
 // Single bindings already flow through the AssignStmt visitor.
-func (w *workspace) initializerFlows(body *ast.BlockStmt, scope string, functionBody bool) {
-	for _, stmt := range body.List {
+func (w *workspace) initializerFlows(stmts []ast.Stmt, scope string, functionBody bool) {
+	for _, stmt := range stmts {
 		branch, isIf := stmt.(*ast.IfStmt)
 		if isIf {
 			if !functionBody || branch.Else == nil {
@@ -556,7 +556,11 @@ func (w *workspace) visit(root ast.Node, scope string) {
 			return false
 		case *ast.BlockStmt:
 			if scope != "" {
-				w.initializerFlows(v, scope, v == root)
+				w.initializerFlows(v.List, scope, v == root)
+			}
+		case *ast.CaseClause:
+			if scope != "" {
+				w.initializerFlows(v.Body, scope, false)
 			}
 		case *ast.FuncLit:
 			w.visit(v.Type, "")

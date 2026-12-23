@@ -1201,6 +1201,115 @@ func use(x int, m map[int]int, indirect func(int) (int, int)) {
                              (f"value:{fn}:x", "go_flows", arg, line)])
         self.assertCountEqual(edges, expected)
 
+    def test_switch_pair_bindings(self):
+        source = b"""package rates
+func Pair(x int) (int, int) { return x, 0 }
+func use(a, b int) int {
+    switch a {
+    case 1:
+        a, other := a,
+            b
+        {
+            left, right := a, other
+            _ = left + right
+        }
+        a = b
+        return a + other
+    default:
+        a, other := (
+            Pair(b))
+        result := a + other
+        _ = result
+    }
+    return a
+}
+"""
+        fn, pair = "go:api.go.use", "go:api.go.Pair"
+        c, arg = f"value:{fn}:", f"value:{pair}:x"
+        first = c + "a@" + str(source.index(b"a, other :="))
+        second = c + "a@" + str(source.rindex(b"a, other :="))
+        other = c + "other@" + str(source.rindex(b"other :="))
+        self.assertCountEqual(go_analysis.compile_files({"api.go": source})["api.go"], [
+            (arg, "go_flows", f"return:{pair}:0", 2),
+            (c + "a", "go_flows", first, 6),
+            (c + "b", "go_flows", c + "other", 7),
+            (first, "go_flows", c + "left", 9),
+            (c + "other", "go_flows", c + "right", 9),
+            (c + "b", "go_flows", first, 12),
+            (first, "go_flows", "return:" + fn, 13),
+            (c + "other", "go_flows", "return:" + fn, 13),
+            (fn, "go_calls", pair, 16),
+            (c + "b", "go_flows", arg, 16),
+            (f"return:{pair}:0", "go_returns", second, 16),
+            (f"return:{pair}:1", "go_returns", other, 16),
+            (second, "go_flows", c + "result", 17),
+            (other, "go_flows", c + "result", 17),
+            (c + "a", "go_flows", "return:" + fn, 20),
+        ])
+
+    def test_type_switch_pair_bindings(self):
+        source = b"""package rates
+func use(v, x any) any {
+    switch x := v.(type) {
+    case int:
+        a, b := x, v
+        return []any{a, b}
+    default:
+        a, b := v, x
+        _ = a
+        _ = b
+    }
+    return x
+}
+"""
+        c, result = "value:go:api.go.use:", "return:go:api.go.use"
+        integer = c + "x@" + str(source.index(b"case int"))
+        fallback = c + "x@" + str(source.index(b"default"))
+        self.assertCountEqual(go_analysis.compile_files({"api.go": source})["api.go"], [
+            (c + "v", "go_flows", integer, 3),
+            (c + "v", "go_flows", fallback, 3),
+            (integer, "go_flows", c + "a", 5),
+            (c + "v", "go_flows", c + "b", 5),
+            (c + "a", "go_flows", result, 6),
+            (c + "b", "go_flows", result, 6),
+            (c + "v", "go_flows", c + "a@" + str(source.index(b"a, b := v")), 8),
+            (fallback, "go_flows", c + "b@" + str(source.index(b"b := v")), 8),
+            (c + "x", "go_flows", result, 12),
+        ])
+
+    def test_switch_pair_exclusions(self):
+        source = b"""package rates
+func Pair(x int) (int, int) { return x, 0 }
+func use(x int, m map[int]int, ch chan int, indirect func(int) (int, int)) {
+    switch x {
+    default:
+        a, _ := Pair(x)
+        a, b := Pair(x)
+        a, b = Pair(x)
+        c, ok := m[x]
+        d, e := indirect(x)
+        f, g := missing(x)
+        h, i, j := x, x, x
+        if k, l := Pair(x); k == l {} else {}
+        if n, o := x, x; n == o {} else {}
+        _ = func() { p, q := Pair(x); _, _ = p, q }
+    }
+    select {
+    case <-ch:
+        r, s := Pair(x)
+    default:
+        t, u := x, x
+    }
+}
+"""
+        fn, pair = "go:api.go.use", "go:api.go.Pair"
+        arg = f"value:{pair}:x"
+        expected = [(arg, "go_flows", f"return:{pair}:0", 2)]
+        for line in (6, 7, 8, 13, 19):
+            expected.extend([(fn, "go_calls", pair, line),
+                             (f"value:{fn}:x", "go_flows", arg, line)])
+        self.assertCountEqual(go_analysis.compile_files({"api.go": source})["api.go"], expected)
+
     def test_pair_return_swap(self):
         self.check_pair_return_swap(imported=False)
 
@@ -1225,7 +1334,15 @@ func use(x int, m map[int]int, indirect func(int) (int, int)) {
                 with self.subTest(imported=imported, forwarded=forwarded):
                     self.check_pair_return_swap(imported=imported, forwarded=forwarded, nested=True)
 
-    def check_pair_return_swap(self, *, imported, forwarded=False, ordinary=False, nested=False):
+    def test_switch_pair_return_swap(self):
+        for clause in ("switch { case true:", "switch interface{}(items).(type) { default:"):
+            for imported in (False, True):
+                for forwarded in (False, True):
+                    with self.subTest(clause=clause, imported=imported, forwarded=forwarded):
+                        self.check_pair_return_swap(imported=imported, forwarded=forwarded, clause=clause)
+
+    def check_pair_return_swap(self, *, imported, forwarded=False, ordinary=False, nested=False,
+                               clause=None):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "repos"
             shop = root / "shop"
@@ -1242,10 +1359,11 @@ func use(x int, m map[int]int, indirect func(int) (int, int)) {
                 header += '\nimport "example.local/shop/pricing"'
                 prefix = "pricing."
             callee = "Wrap" if forwarded else prefix + "Pair"
-            if nested:
+            if nested or clause:
                 call_line, range_line = 6, 10
+                opening = clause or "{"
                 selection = f"""    var selected map[int]int
-    {{
+    {opening}
         chosen, spare := (
             {callee}(items))
         selected = chosen
