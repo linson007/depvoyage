@@ -168,8 +168,23 @@ func (w *workspace) writeTargets(stmt ast.Stmt) map[*types.Var][][]definition {
 	blocks := [][]ast.Stmt{{stmt}}
 	if branch, ok := stmt.(*ast.IfStmt); ok {
 		other, ok := branch.Else.(*ast.BlockStmt)
-		if !ok || branch.Init != nil {
+		if !ok {
 			return nil
+		}
+		// A fresh binding cannot overwrite an incoming local. Leave the
+		// initializer and condition to localWrites' pre-join traversal.
+		if branch.Init != nil {
+			init, ok := branch.Init.(*ast.AssignStmt)
+			if !ok || init.Tok != token.DEFINE || len(init.Lhs) != 1 || len(init.Rhs) != 1 {
+				return nil
+			}
+			id, ok := init.Lhs[0].(*ast.Ident)
+			if !ok || id.Name == "_" {
+				return nil
+			}
+			if _, ok := w.info.Defs[id].(*types.Var); !ok {
+				return nil
+			}
 		}
 		blocks = [][]ast.Stmt{branch.Body.List, other.List}
 	}

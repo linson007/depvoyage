@@ -573,6 +573,25 @@ func Dynamic(w Pricing) int { return w.Price(5, 6) }
     def test_imported_map_range_consumed_factory_writes(self):
         self.check_pointer_edits(imported=True, factory_locals=self.consumed_edits)
 
+    shadow_guard = """    if copied := copied; copied == (Wrapper{}) {
+        copied = Wrapper{}
+    } else {
+        copied = Wrapper{}
+    }
+"""
+    outer_guard = shadow_guard.replace("copied := copied; copied", "chosen := copied; chosen")
+    initializer_edits = (
+        ("input[0]", shadow_guard, True),
+        ("input[0]", outer_guard, False),
+        ("input[0]", shadow_guard, True),
+    )
+
+    def test_map_range_factory_initializer(self):
+        self.check_pointer_edits(imported=False, factory_locals=self.initializer_edits)
+
+    def test_imported_map_range_factory_initializer(self):
+        self.check_pointer_edits(imported=True, factory_locals=self.initializer_edits)
+
     def test_function_literal_overwrite(self):
         source = """package rates
 func choose(input func(), flag bool) func() {
@@ -772,9 +791,79 @@ func choose(input, left, right, final int) int {
             (last, "go_flows", "return:go:api.go.choose", 7),
         ])
 
+    def test_if_initializer_flows(self):
+        source = b"""package rates
+func check(value int) bool { return value > 0 }
+func choose(input, mid, left, right int) int {
+    x := input
+    if saved := x; saved > 0 {
+        x = mid
+        seen := x
+        _ = seen
+        x = left
+    } else {
+        x = right
+    }
+    return x
+}
+func guard(input, left, right, final int, flag bool) int {
+    x := input
+    if ok := flag; ok && check(x) { x = left } else { x = right }
+    x = final
+    return x
+}
+func shadow(input, left, right int) int {
+    x := input
+    if x := x; x > 0 { x = left } else { x = right }
+    return x
+}
+func unread(input int, flag bool) int {
+    x := input
+    if ok := flag; ok { x = 1; x = 2 } else { x = 3; x = 4 }
+    return x
+}
+"""
+        edges = go_analysis.compile_files({"api.go": source})["api.go"]
+
+        def check(name, flows):
+            scope = "go:api.go." + name
+            prefix = "value:" + scope + ":"
+            expected = []
+            for src, dst, line in flows:
+                target = "return:" + scope if dst == "return" else prefix + dst
+                if dst == "check":
+                    target = "value:go:api.go.check:value"
+                expected.append((prefix + src, "go_flows", target, line))
+            self.assertCountEqual([e for e in edges if e[0].startswith(prefix)], expected)
+
+        joined = f"x@{source.index(b'if saved')}"
+        middle = f"x@{source.index(b'x = mid')}"
+        check("choose", [
+            ("input", "x", 4), ("x", "saved", 5),
+            ("mid", middle, 6), (middle, "seen", 7),
+            ("left", joined, 9), ("right", joined, 11), (joined, "return", 13),
+        ])
+        joined = f"x@{source.index(b'if ok')}"
+        check("guard", [
+            ("input", "x", 16), ("flag", "ok", 17), ("x", "check", 17),
+            ("final", joined, 18), (joined, "return", 19),
+        ])
+        inner = f"x@{source.index(b'x := x')}"
+        check("shadow", [
+            ("input", "x", 22), ("x", inner, 23), ("left", inner, 23),
+            ("right", inner, 23), ("x", "return", 24),
+        ])
+        check("unread", [("flag", "ok", 28), ("x", "return", 29)])
+
     def test_conservative_local_branches(self):
         cases = {
-            "init": "if ok := flag; ok { x = 1; x = 2 } else { x = 3; x = 4 }",
+            "multi": "if ok, n := flag, input; ok { x = n } else { x = 3 }",
+            "assign": "if flag = !flag; flag { x = 1 } else { x = 2 }",
+            "increment": "if input++; flag { x = 1 } else { x = 2 }",
+            "incomplete": "if ok := flag; ok { x = 1 } else { _ = input }",
+            "self": "if ok := flag; ok { x = x + 1 } else { x = 2 }",
+            "captured": "_ = func() int { return x }; if ok := flag; ok { x = 1 } else { x = 2 }",
+            "skip": "if flag { goto done }; if ok := flag; ok { x = 1 } else { x = 2 }; done:",
             "loop": "if flag { x = 1; for flag { break } } else { x = 2; x = 3 }",
             "dependent": "if flag { x = 1; x = x + 1 } else { x = 2; x = 3 }",
             "local": "if flag { x := input; x = 2; _ = x } else { x = 3; x = 4 }",
@@ -1101,6 +1190,7 @@ func TemporaryPtr(units, extra int) int {
                                              map_range=map_range, has_factory=has_factory,
                                              factory_result=factory_result, depends_on_input=depends_on_input,
                                              local_rhs=local_rhs, overwrite=overwrite,
+                                             caller_bytes=caller.encode() if factory_locals else b"",
                                              via_factory=range_clause == "range makeItems(items)")
                     self.check_pointer_sites(sibling, "sibling", digests["sibling"], False,
                                              "sibling/rates.go")
@@ -1148,7 +1238,8 @@ func TemporaryPtr(units, extra int) int {
                             *, competing=False, winner="Retail", bound="w", addressable=True,
                             pointer_lookup=False, map_local=False, map_range=False,
                             has_factory=False, via_factory=False,
-                            factory_result="input", depends_on_input=True, local_rhs=None, overwrite=""):
+                            factory_result="input", depends_on_input=True, local_rhs=None, overwrite="",
+                            caller_bytes=b""):
         implementations = [("Retail", "count", "fee")]
         if competing:
             implementations.append(("Wholesale", "quantity", "tax"))
@@ -1185,6 +1276,7 @@ func TemporaryPtr(units, extra int) int {
                     factory = f"go:{repo}/api.go.makeItems"
                     param, result = f"value:{factory}:input", f"return:{factory}"
                     body_ref = dict(ref, line=23 if local_rhs else 22)
+                    input_read = depends_on_input
                     param_target = result
                     body_excerpt = ("func makeItems(input map[int]Wrapper) map[int]Wrapper "
                                     f"{{ return {factory_result} }}")
@@ -1192,7 +1284,26 @@ func TemporaryPtr(units, extra int) int {
                         param_target = f"value:{factory}:copied"
                         body_excerpt = f"    copied := {local_rhs}"
                         return_ref = dict(ref, line=24 + overwrite.count("\n"))
+                        return_source = param_target
                         cited = set()
+                        if overwrite in (self.shadow_guard, self.outer_guard):
+                            input_read = True
+                            cited.add(24)
+                            guard_ref = dict(ref, line=24)
+                            self.assertEqual(
+                                graph.run(view, "get_evidence", **guard_ref)["untrusted_excerpt"],
+                                overwrite.splitlines()[0],
+                            )
+                            branch = caller_bytes.index(b"if ", caller_bytes.index(b"copied :="))
+                            if overwrite == self.shadow_guard:
+                                binding = f"{param_target}@{branch + len('if ')}"
+                            else:
+                                binding = f"value:{factory}:chosen"
+                                return_source = f"{param_target}@{branch}"
+                                self.check_paths(view, ref, param_target, result, [])
+                            expected.append((param_target, "go_flows", binding, 24))
+                            self.check_paths(view, guard_ref, param_target, binding, ["go_flows"])
+                            self.check_paths(view, ref, binding, dst, [])
                         if overwrite == self.consumed_arms:
                             cited = self.check_consumed_arms(view, ref, factory, dst, expected)
                         for unused in set(range(24, return_ref["line"])) - cited:
@@ -1202,9 +1313,9 @@ func TemporaryPtr(units, extra int) int {
                             graph.run(view, "get_evidence", **return_ref)["untrusted_excerpt"],
                             f"    return {factory_result}",
                         )
-                        expected.append((param_target, "go_flows", result, return_ref["line"]))
-                        self.check_paths(view, return_ref, param_target, result, ["go_flows"])
-                    if depends_on_input:
+                        expected.append((return_source, "go_flows", result, return_ref["line"]))
+                        self.check_paths(view, return_ref, return_source, result, ["go_flows"])
+                    if input_read:
                         self.assertEqual(graph.run(view, "get_evidence", **body_ref)["untrusted_excerpt"],
                                          body_excerpt)
                         expected.append((param, "go_flows", param_target, body_ref["line"]))
@@ -1213,7 +1324,7 @@ func TemporaryPtr(units, extra int) int {
                         with self.assertRaises(ValueError):
                             graph.run(view, "get_evidence", **body_ref)
                     self.check_paths(view, body_ref, param, param_target,
-                                     ["go_flows"] if depends_on_input else [])
+                                     ["go_flows"] if input_read else [])
                     for start, relation, end in (
                         (caller, "go_calls", factory),
                         (src, "go_flows", param),
