@@ -99,6 +99,7 @@ def refresh(
     typescript=False,
     java=False,
     java_modules=False,
+    java_groups=(),
     go=False,
     embeddings=False,
 ):
@@ -125,6 +126,7 @@ def refresh(
         typescript=typescript,
         java=java,
         java_modules=java_modules,
+        java_groups=java_groups,
         go=go,
         embeddings=embeddings,
     )
@@ -147,6 +149,7 @@ def main():
     parser.add_argument("--semantic", action="store_true")
     parser.add_argument("--go", action="store_true")
     parser.add_argument("--java-modules", action="store_true")
+    parser.add_argument("--java-group", action="append", default=[], help="Comma-separated Java source roots")
     parser.add_argument("--java", action="store_true")
     parser.add_argument("--typescript", action="store_true")
     parser.add_argument("--once", action="store_true")
@@ -176,6 +179,7 @@ def main():
                     typescript=args.typescript,
                     java=args.java,
                     java_modules=args.java_modules,
+                    java_groups=args.java_group,
                     go=args.go,
                     embeddings=args.semantic,
                 )

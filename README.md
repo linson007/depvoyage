@@ -118,7 +118,7 @@ With `--typescript`, the MCP tool `index_status` reports `typescript_unresolved_
 
 Add `--java` with JDK 17+ on PATH for [Java method resolution](architecture/COMPILER.md#java-method-resolution). Add `--go` with Go on PATH for [Go package resolution](architecture/COMPILER.md#go-package-resolution). Both compilers work within top-level directories. Check [unresolved calls](architecture/COMPILER.md#unresolved-java-and-go-calls) before treating a missing path as evidence of no impact.
 
-For large Java repositories, `--java-modules` runs javac separately per conventional `src/<source-set>/java` tree. Use the same flag on subsequent refreshes. It reduces the number of files recompiled after edits and can miss calls between source sets. See the [Kafka run](architecture/PUBLIC_BENCHMARK.md#java-source-sets).
+For large Java repositories, `--java-modules` runs javac separately per conventional `src/<source-set>/java` tree. Use the same flag on subsequent refreshes. It reduces the number of files recompiled after edits and can miss calls between source sets. To resolve calls between selected source sets, pass `--java-group shop/api/src/main/java,shop/core/src/main/java` to `index` or `sync`. See the [Kafka run](architecture/PUBLIC_BENCHMARK.md#java-source-sets).
 
 ## Plan a business change
 
@@ -267,6 +267,8 @@ The converter keeps the latest HTTP client span per service and URL, drops query
 
 The [latest public benchmark](benchmarks/priority_results.json) recovered **9/9 cross-service calls and 9/9 local calls** selected across seven projects. These development cases test specific regressions. Nine file errors remain, and the results cannot establish general accuracy. The [live payment test](architecture/PUBLIC_BENCHMARK.md#live-payment-test) runs separately and requires explicit opt-in.
 
+The [independent Python evaluation](architecture/PUBLIC_BENCHMARK.md#independent-python-checks) recovered 12 of 15 calls across Flask, HTTPX and Requests. All three runtime receiver calls were missed. None of the 15 labeled distractors were selected. In four historical PRs, direct call neighbors missed all ten additional changed files. Treat dependencies as review evidence. Predicting the required edits remains an open problem.
+
 The [cross-repository evaluation](architecture/EVALUATION.md) traces Angular HTTP methods through OpenAPI v3 operations to inferred Java controller implementations. Run `.venv/bin/python -m benchmarks.benchmark_petclinic --fetch` with the optional compiler and language dependencies to reproduce it from two pinned public Git revisions.
 
 ```sh
@@ -274,7 +276,7 @@ The [cross-repository evaluation](architecture/EVALUATION.md) traces Angular HTT
 .venv/bin/python -m benchmarks.benchmark --pairs 5000 --queries 200 --repos 50
 ```
 
-The synthetic scale benchmark creates temporary Git checkouts with synthetic Python publishers and consumers in separate repositories when `--repos` exceeds one. It reports cold and incremental refresh times, database size, in-process query latency, serialized response size and endpoint precision and recall. Unique identifiers make this a repeatable performance check. Real-world accuracy, ambiguous business language, network and LLM costs require separate evaluation.
+The [100 to 1,000 repository runs](architecture/PUBLIC_BENCHMARK.md#repository-fan-out) measured refresh costs with a fixed 10,000 files. The synthetic scale benchmark creates temporary Git checkouts with synthetic Python publishers and consumers in separate repositories when `--repos` exceeds one. It reports cold and incremental refresh times, database size, in-process query latency, serialized response size and endpoint precision and recall. Unique identifiers make this a repeatable performance check. Real-world accuracy, ambiguous business language, network and LLM costs require separate evaluation.
 
 ## Contributing
 

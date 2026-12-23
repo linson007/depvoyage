@@ -11,6 +11,9 @@ import javax.tools.*;
 class AnalyzeJava extends TreePathScanner<Void, Void> {
     private final Trees trees;
     private final Map<URI, String> names;
+    // Attribution finishes before scanning. Cache positive and missing declarations
+    // only for this JavacTask, keyed by compiler identity to preserve overloads.
+    private final Map<ExecutableElement, String> methods = new IdentityHashMap<>();
     private ExecutableElement current;
     private int gaps;
 
@@ -38,6 +41,11 @@ class AnalyzeJava extends TreePathScanner<Void, Void> {
 
     String method(ExecutableElement fn) {
         if (fn == null || fn.getKind() != ElementKind.METHOD) return null;
+        if (!methods.containsKey(fn)) methods.put(fn, resolveMethod(fn));
+        return methods.get(fn);
+    }
+
+    private String resolveMethod(ExecutableElement fn) {
         TreePath path = trees.getPath(fn);
         if (path == null || !(path.getLeaf() instanceof MethodTree decl) || decl.getBody() == null)
             return null;

@@ -23,6 +23,12 @@ DIGESTS = {
 }
 
 
+EXPECTED = {
+    "fail": {"status": "inconclusive", "candidates": ["payment"]},
+    "healthy": {"status": "no_observed_failure", "candidates": []},
+}
+
+
 def diagnose(payload):
     rows = list(incidents.convert(payload, "test"))
     if len(rows) != 2 or len({r["trace"] for r in rows}) != 1:
@@ -35,40 +41,48 @@ def diagnose(payload):
         (root / "capture.incident.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
         if engine.index(db, root)["errors"]:
             raise ValueError("Invalid OTLP evidence")
-        request = dict(
-            jsonrpc="2.0",
-            id=1,
-            method="tools/call",
-            params=dict(name="diagnose_incident", arguments=dict(trace=rows[0]["trace"], environment="test")),
-        )
+        request = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "diagnose_incident",
+                "arguments": {"trace": rows[0]["trace"], "environment": "test"},
+            },
+        }
         reply = json.loads(engine.dispatch(db, request)["result"]["content"][0]["text"])
-        return dict(
-            status=reply["analysis"]["status"],
-            candidates=[reply["evidence"][i]["service"] for i in reply["candidates"]],
-        )
+        return {
+            "status": reply["analysis"]["status"],
+            "candidates": [reply["evidence"][i]["service"] for i in reply["candidates"]],
+        }
+
+
+def prepare(repo, root):
+    sha = REVISIONS["otel"]["open-telemetry/opentelemetry-demo"]
+    for filename, digest in DIGESTS.items():
+        folder = "pb" if filename == "demo.proto" else "src/payment"
+        body = git_sources.git(repo, "show", f"{sha}:{folder}/{filename}")
+        if hashlib.sha256(body).hexdigest() != digest:
+            raise ValueError(f"Unexpected source for {filename}")
+        (root / filename).write_bytes(body)
+    (root / "logger.js").touch()
+    shutil.copy(Path(__file__).with_name("payment_trace.cjs"), root)
+    env = {"PATH": os.environ["PATH"], "HOME": str(root)}
+    subprocess.run(
+        ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
+        cwd=root,
+        env=env,
+        stdout=subprocess.DEVNULL,
+        check=True,
+        timeout=180,
+    )
+    return env
 
 
 def run(repo):
-    sha = REVISIONS["otel"]["open-telemetry/opentelemetry-demo"]
     with TemporaryDirectory() as tmp:
         root = Path(tmp).resolve()
-        for filename, digest in DIGESTS.items():
-            folder = "pb" if filename == "demo.proto" else "src/payment"
-            body = git_sources.git(repo, "show", f"{sha}:{folder}/{filename}")
-            if hashlib.sha256(body).hexdigest() != digest:
-                raise ValueError(f"Unexpected source for {filename}")
-            (root / filename).write_bytes(body)
-        (root / "logger.js").touch()
-        shutil.copy(Path(__file__).with_name("payment_trace.cjs"), root)
-        env = dict(PATH=os.environ["PATH"], HOME=str(root))
-        subprocess.run(
-            ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
-            cwd=root,
-            env=env,
-            stdout=subprocess.DEVNULL,
-            check=True,
-            timeout=180,
-        )
+        env = prepare(repo, root)
         report = {}
         for mode in ("fail", "healthy"):
             cmd = [
@@ -104,8 +118,5 @@ if __name__ == "__main__":
     )
     report = run(parser.parse_args().repo)
     print(json.dumps(report))
-    if report != {
-        "fail": {"status": "inconclusive", "candidates": ["payment"]},
-        "healthy": {"status": "no_observed_failure", "candidates": []},
-    }:
+    if report != EXPECTED:
         raise SystemExit(1)

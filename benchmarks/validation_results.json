@@ -1,0 +1,395 @@
+{
+  "holdout": {
+    "flask": {
+      "errors": [],
+      "sites": 5,
+      "hits": 4,
+      "misses": [
+        "src/flask/helpers.py:197"
+      ],
+      "distractor_hits": []
+    },
+    "httpx": {
+      "errors": [],
+      "sites": 5,
+      "hits": 4,
+      "misses": [
+        "httpx/_api.py:109"
+      ],
+      "distractor_hits": []
+    },
+    "requests": {
+      "errors": [],
+      "sites": 5,
+      "hits": 4,
+      "misses": [
+        "src/requests/api.py:71"
+      ],
+      "distractor_hits": []
+    },
+    "history": [
+      {
+        "project": "flask",
+        "pr": 5637,
+        "errors": [],
+        "seed_changed": true,
+        "predicted": [
+          "src/flask/cli.py",
+          "src/flask/helpers.py"
+        ],
+        "actual": [],
+        "hits": []
+      },
+      {
+        "project": "flask",
+        "pr": 5812,
+        "errors": [],
+        "seed_changed": true,
+        "predicted": [],
+        "actual": [
+          "src/flask/app.py",
+          "src/flask/cli.py",
+          "src/flask/debughelpers.py",
+          "src/flask/globals.py",
+          "src/flask/helpers.py",
+          "src/flask/json/__init__.py",
+          "src/flask/sansio/app.py",
+          "src/flask/sansio/scaffold.py",
+          "src/flask/templating.py",
+          "src/flask/testing.py"
+        ],
+        "hits": []
+      },
+      {
+        "project": "requests",
+        "pr": 7328,
+        "errors": [],
+        "seed_changed": true,
+        "predicted": [
+          "src/requests/_internal_utils.py",
+          "src/requests/auth.py",
+          "src/requests/cookies.py",
+          "src/requests/hooks.py",
+          "src/requests/utils.py"
+        ],
+        "actual": [],
+        "hits": []
+      },
+      {
+        "project": "httpx",
+        "pr": 3116,
+        "errors": [],
+        "seed_changed": true,
+        "predicted": [
+          "httpx/_exceptions.py",
+          "httpx/_utils.py"
+        ],
+        "actual": [],
+        "hits": []
+      }
+    ]
+  },
+  "scale": [
+    {
+      "repositories": 100,
+      "pairs": 5000,
+      "queries": 200,
+      "cold_blob_reads": 10000,
+      "cold_reindexed": 10000,
+      "cold_ms": 4125.205,
+      "unchanged_blob_reads": 0,
+      "unchanged_reindexed": 0,
+      "unchanged_ms": 142.878,
+      "edited_blob_reads": 1,
+      "edited_reindexed": 1,
+      "edited_ms": 173.086,
+      "database_bytes": 35217408,
+      "median_ms": 0.062,
+      "p95_ms": 0.075,
+      "median_response_bytes": 1533.5,
+      "endpoint_recall": 1.0,
+      "endpoint_precision": 1.0
+    },
+    {
+      "repositories": 500,
+      "pairs": 5000,
+      "queries": 200,
+      "cold_blob_reads": 10000,
+      "cold_reindexed": 10000,
+      "cold_ms": 9675.294,
+      "unchanged_blob_reads": 0,
+      "unchanged_reindexed": 0,
+      "unchanged_ms": 712.349,
+      "edited_blob_reads": 1,
+      "edited_reindexed": 1,
+      "edited_ms": 747.023,
+      "database_bytes": 35823616,
+      "median_ms": 0.056,
+      "p95_ms": 0.069,
+      "median_response_bytes": 1549.0,
+      "endpoint_recall": 1.0,
+      "endpoint_precision": 1.0
+    },
+    {
+      "repositories": 1000,
+      "pairs": 5000,
+      "queries": 200,
+      "cold_blob_reads": 10000,
+      "cold_reindexed": 10000,
+      "cold_ms": 16745.936,
+      "unchanged_blob_reads": 0,
+      "unchanged_reindexed": 0,
+      "unchanged_ms": 1439.091,
+      "edited_blob_reads": 1,
+      "edited_reindexed": 1,
+      "edited_ms": 1484.594,
+      "database_bytes": 35938304,
+      "median_ms": 0.057,
+      "p95_ms": 0.068,
+      "median_response_bytes": 1549.0,
+      "endpoint_recall": 1.0,
+      "endpoint_precision": 1.0
+    }
+  ],
+  "kubernetes": {
+    "version": "1.34.0",
+    "results": {
+      "fail": {
+        "status": "inconclusive",
+        "candidates": [
+          "payment"
+        ]
+      },
+      "healthy": {
+        "status": "no_observed_failure",
+        "candidates": []
+      }
+    }
+  },
+  "loopback": {
+    "fail": {
+      "status": "inconclusive",
+      "candidates": [
+        "payment"
+      ]
+    },
+    "healthy": {
+      "status": "no_observed_failure",
+      "candidates": []
+    }
+  },
+  "kafka_before_method_cache": {
+    "project": "kafka",
+    "deployments": [],
+    "revisions": {
+      "apache/kafka": "a29de54868e22ec544e7e6dfbc01f13e51641e8e"
+    },
+    "compiler": "java_modules",
+    "cold_ms": 260305.9,
+    "refresh_ms": 12.05,
+    "files": 6720,
+    "errors": [
+      [
+        "kafka/streams/quickstart/java/src/main/resources/archetype-resources/src/main/java/LineSplit.java",
+        "SyntaxError"
+      ],
+      [
+        "kafka/streams/quickstart/java/src/main/resources/archetype-resources/src/main/java/Pipe.java",
+        "SyntaxError"
+      ],
+      [
+        "kafka/streams/quickstart/java/src/main/resources/archetype-resources/src/main/java/WordCount.java",
+        "SyntaxError"
+      ]
+    ],
+    "probes": [
+      {
+        "spring_targets": [],
+        "rpc_targets": [],
+        "kind": "local",
+        "source": "kafka/clients/src/main/java/org/apache/kafka/clients/producer/KafkaProducer.java:745",
+        "target": "kafka/clients/src/main/java/org/apache/kafka/clients/producer/internals/Sender.java:987",
+        "symbol": "wakeup",
+        "recovered": true,
+        "direct_targets": [
+          "java:kafka/clients/src/main/java/org/apache/kafka/clients/producer/internals/Sender.java.Sender.wakeup"
+        ],
+        "contract_targets": []
+      }
+    ]
+  },
+  "kafka_after_method_cache": {
+    "project": "kafka",
+    "deployments": [],
+    "revisions": {
+      "apache/kafka": "a29de54868e22ec544e7e6dfbc01f13e51641e8e"
+    },
+    "compiler": "java_modules",
+    "cold_ms": 155673.43,
+    "refresh_ms": 11.59,
+    "files": 6720,
+    "errors": [
+      [
+        "kafka/streams/quickstart/java/src/main/resources/archetype-resources/src/main/java/LineSplit.java",
+        "SyntaxError"
+      ],
+      [
+        "kafka/streams/quickstart/java/src/main/resources/archetype-resources/src/main/java/Pipe.java",
+        "SyntaxError"
+      ],
+      [
+        "kafka/streams/quickstart/java/src/main/resources/archetype-resources/src/main/java/WordCount.java",
+        "SyntaxError"
+      ]
+    ],
+    "probes": [
+      {
+        "spring_targets": [],
+        "rpc_targets": [],
+        "kind": "local",
+        "source": "kafka/clients/src/main/java/org/apache/kafka/clients/producer/KafkaProducer.java:745",
+        "target": "kafka/clients/src/main/java/org/apache/kafka/clients/producer/internals/Sender.java:987",
+        "symbol": "wakeup",
+        "recovered": true,
+        "direct_targets": [
+          "java:kafka/clients/src/main/java/org/apache/kafka/clients/producer/internals/Sender.java.Sender.wakeup"
+        ],
+        "contract_targets": []
+      }
+    ]
+  },
+  "gateway": {
+    "fixed": [
+      {
+        "round": 1,
+        "users": 550,
+        "clients": 16,
+        "teams": 55,
+        "workers": 16,
+        "mixed": true,
+        "extra": 0,
+        "denied": 0,
+        "seconds": 1.796,
+        "p50_ms": 41.25,
+        "p95_ms": 105.43,
+        "p99_ms": 112.1,
+        "p100_ms": 117.41
+      },
+      {
+        "verified_requests": 550,
+        "denied": 0
+      }
+    ],
+    "rotating": [
+      {
+        "round": 1,
+        "users": 550,
+        "clients": 32,
+        "teams": 55,
+        "workers": 16,
+        "mixed": true,
+        "extra": 0,
+        "denied": 55,
+        "seconds": 1.706,
+        "p50_ms": 90.6,
+        "p95_ms": 162.31,
+        "p99_ms": 175.26,
+        "p100_ms": 204.72
+      },
+      {
+        "round": 2,
+        "users": 550,
+        "clients": 32,
+        "teams": 55,
+        "workers": 16,
+        "mixed": true,
+        "extra": 0,
+        "denied": 55,
+        "seconds": 1.929,
+        "p50_ms": 100.78,
+        "p95_ms": 177.73,
+        "p99_ms": 188.12,
+        "p100_ms": 195.73
+      },
+      {
+        "round": 3,
+        "users": 550,
+        "clients": 32,
+        "teams": 55,
+        "workers": 16,
+        "mixed": true,
+        "extra": 0,
+        "denied": 55,
+        "seconds": 1.691,
+        "p50_ms": 88.71,
+        "p95_ms": 160.0,
+        "p99_ms": 176.16,
+        "p100_ms": 193.39
+      },
+      {
+        "round": 4,
+        "users": 550,
+        "clients": 32,
+        "teams": 55,
+        "workers": 16,
+        "mixed": true,
+        "extra": 0,
+        "denied": 55,
+        "seconds": 1.884,
+        "p50_ms": 98.63,
+        "p95_ms": 175.91,
+        "p99_ms": 188.65,
+        "p100_ms": 200.41
+      },
+      {
+        "round": 5,
+        "users": 550,
+        "clients": 32,
+        "teams": 55,
+        "workers": 16,
+        "mixed": true,
+        "extra": 0,
+        "denied": 55,
+        "seconds": 1.674,
+        "p50_ms": 89.63,
+        "p95_ms": 158.32,
+        "p99_ms": 169.88,
+        "p100_ms": 175.93
+      },
+      {
+        "round": 6,
+        "users": 550,
+        "clients": 32,
+        "teams": 55,
+        "workers": 16,
+        "mixed": true,
+        "extra": 0,
+        "denied": 55,
+        "seconds": 1.595,
+        "p50_ms": 81.95,
+        "p95_ms": 146.43,
+        "p99_ms": 161.03,
+        "p100_ms": 175.91
+      },
+      {
+        "round": 7,
+        "users": 550,
+        "clients": 32,
+        "teams": 55,
+        "workers": 16,
+        "mixed": true,
+        "extra": 0,
+        "denied": 55,
+        "seconds": 1.403,
+        "p50_ms": 73.22,
+        "p95_ms": 134.88,
+        "p99_ms": 147.83,
+        "p100_ms": 164.2
+      },
+      {
+        "verified_requests": 3850,
+        "denied": 385
+      }
+    ]
+  }
+}

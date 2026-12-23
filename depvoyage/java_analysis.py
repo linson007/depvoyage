@@ -9,7 +9,23 @@ from tempfile import TemporaryDirectory
 SCRIPT = Path(__file__).resolve().with_name("compiler") / "AnalyzeJava.java"
 
 
-def compile_files(files, *, diagnostics=None):
+def source_groups(groups):
+    """Map explicitly grouped source roots to a canonical member inside one ACL boundary."""
+    mapping = {}
+    for group in groups:
+        roots = group.split(",")
+        if len(roots) < 2 or len({root.partition("/")[0] for root in roots}) != 1:
+            raise ValueError("Group at least two Java source sets under one top-level directory")
+        for root in roots:
+            parts = root.split("/")
+            if (len(parts) < 3 or parts[-3] != "src" or parts[-1] != "java"
+                    or any(p in ("", ".", "..") for p in parts) or root in mapping):
+                raise ValueError(f"Invalid or repeated Java source set: {root}")
+            mapping[root] = min(roots)
+    return mapping
+
+
+def compile_files(files, *, diagnostics=None, helper=None):
     sources = {}
     for path, data in files.items():
         try:
@@ -25,8 +41,18 @@ def compile_files(files, *, diagnostics=None):
     if not payload:
         return result
     with TemporaryDirectory() as temp:
+        command = ["java", "--class-path", temp, str(SCRIPT)]
+        if helper is not None:
+            # Compile only the bundled analyzer once per refresh. Each batch still
+            # runs in a fresh VM with an empty application class/source path.
+            if not (Path(helper) / "AnalyzeJava.class").exists():
+                subprocess.run(
+                    ["javac", "-proc:none", "-classpath", temp, "-d", helper, str(SCRIPT)],
+                    cwd=temp, check=True, timeout=120,
+                )
+            command = ["java", "-cp", helper, "AnalyzeJava"]
         output = subprocess.run(
-            ["java", "--class-path", temp, str(SCRIPT)],
+            command,
             cwd=temp,
             input=payload,
             stdout=subprocess.PIPE,

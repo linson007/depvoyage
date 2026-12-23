@@ -7,9 +7,12 @@ import os
 import sqlite3
 import subprocess
 import sys
+from contextlib import ExitStack
 from datetime import datetime, timezone
+from functools import partial
 from importlib.util import find_spec
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from depvoyage import (
     __version__,
@@ -62,7 +65,7 @@ def sources(root):
 
 def index(
     db, root, git_mode=False, *, runtime_update=None, typescript=False, java=False,
-    java_modules=False, go=False, embeddings=False,
+    java_modules=False, java_groups=(), go=False, embeddings=False,
 ):
     db.executescript("""
         CREATE TABLE IF NOT EXISTS bindings(path TEXT, symbol TEXT, role TEXT, node TEXT, line INTEGER);
@@ -111,7 +114,9 @@ def index(
     root = root.resolve()
     if not root.is_dir():
         raise ValueError("Expected a directory containing repositories")
-    with db:
+    with db, ExitStack() as stack:
+        groups = java_analysis.source_groups(java_groups)
+        java_modules = groups or java_modules
         db.execute("BEGIN IMMEDIATE")
         if db.execute("SELECT 1 FROM metadata WHERE key='replica'").fetchone():
             raise ValueError("Published replicas are read-only. Refresh the original shards.")
@@ -132,7 +137,12 @@ def index(
             if not find_spec("tree_sitter") or not find_spec("tree_sitter_java"):
                 raise ValueError("Install requirements/languages.txt for --java")
             version += ":java-modules1" if java_modules else ":java2"
+            if groups:
+                version += ":" + hashlib.sha256(json.dumps(groups, sort_keys=True).encode()).hexdigest()
             compilers[".java"] = java_analysis.compile_files
+            if java_modules:
+                helper = stack.enter_context(TemporaryDirectory())
+                compilers[".java"] = partial(java_analysis.compile_files, helper=helper)
         if db.execute("SELECT value FROM metadata WHERE key='extractors'").fetchone() != (version,):
             for table in (
                 "revisions",
@@ -196,7 +206,8 @@ def compilation_unit(path, java_modules=False):
         parts = Path(path).parts
         for i in range(len(parts) - 3):
             if parts[i] == "src" and parts[i + 2] == "java":
-                return (".java", "/".join(parts[: i + 3]))
+                root = "/".join(parts[: i + 3])
+                return (".java", java_modules.get(root, root) if isinstance(java_modules, dict) else root)
     return (source_suffix(path), path.partition("/")[0] if "/" in path else "")
 
 
@@ -446,6 +457,8 @@ def main():
     indexing.add_argument("root", type=Path)
     indexing.add_argument("--go", action="store_true", help="Resolve Go packages with go/types")
     indexing.add_argument("--java-modules", action="store_true", help="Run javac separately per src/<set>/java tree")
+    indexing.add_argument("--java-group", action="append", default=[],
+                          help="Compile comma-separated src/<set>/java roots together (repeatable, implies --java-modules)")
     indexing.add_argument("--java", action="store_true", help="Resolve local methods with javac")
     indexing.add_argument("--semantic", action="store_true", help="Embed local capability labels")
     indexing.add_argument(
@@ -482,7 +495,7 @@ def main():
                 args.git,
                 typescript=args.typescript,
                 java=args.java,
-                java_modules=args.java_modules,
+                java_modules=args.java_modules, java_groups=args.java_group,
                 go=args.go,
                 embeddings=args.semantic,
             )

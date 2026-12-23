@@ -200,6 +200,31 @@ spec:
             self.assertCountEqual(reads, paths[:2])
             self.assertEqual(compiler.call_count, 4)
             self.assertEqual(set(compiler.call_args.args[0]), set(paths[:2]))
+            groups = ["repo/a/src/main/java,repo/b/src/main/java"]
+            self.assertEqual(self.index(java_groups=groups, git_mode=True), 4)
+            for old, new in [(None, "E"), ("E", "F"), ("F", None)]:
+                if old:
+                    (self.root / paths[3]).with_name(old + ".java").unlink()
+                if new:
+                    self.write(paths[3].replace("D.java", new + ".java"), "class " + new + " {}")
+                self.git("add", "-A")
+                self.git("commit", "-qm", "change sibling")
+                reads.clear()
+                with patch.object(git_sources, "blobs", monitor):
+                    self.index(java_groups=groups, git_mode=True)
+                expected = [paths[0], paths[1], paths[3]]
+                if new:
+                    expected.append(paths[3].replace("D.java", new + ".java"))
+                self.assertCountEqual(reads, expected)
+                self.assertCountEqual(compiler.call_args.args[0], expected)
+                fresh = sqlite3.connect(":memory:")
+                try:
+                    engine.index(fresh, self.root, True, java_groups=groups)
+                    for table in ("files", "edges", "bindings", "call_gaps"):
+                        self.assertCountEqual(self.db.execute(f"SELECT * FROM {table}"),
+                                              fresh.execute(f"SELECT * FROM {table}"))
+                finally:
+                    fresh.close()
         self.assertNotEqual(
             engine.compilation_unit("src/main/java/A.java", True),
             engine.compilation_unit("src/test/java/A.java", True),

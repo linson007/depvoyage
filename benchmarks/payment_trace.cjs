@@ -53,7 +53,7 @@ async function payment() {
         }
       }
     });
-    server.bindAsync("127.0.0.1:0", grpc.ServerCredentials.createInsecure(), (error, port) => {
+    server.bindAsync(process.env.KIND_PAYMENT ? "0.0.0.0:50051" : "127.0.0.1:0", grpc.ServerCredentials.createInsecure(), (error, port) => {
       if (error) reject(error);
       else process.stdout.write(String(port) + "\n");
     });
@@ -70,7 +70,7 @@ async function payment() {
 
 async function checkout(port) {
   const sdk = provider("checkout");
-  const client = new PaymentService("127.0.0.1:" + port, grpc.credentials.createInsecure());
+  const client = new PaymentService(process.env.KIND_PAYMENT ? "payment:50051" : "127.0.0.1:" + port, grpc.credentials.createInsecure());
   await sdk.getTracer("fixture").startActiveSpan("checkout", async span => {
     const metadata = new grpc.Metadata();
     propagator.inject(context.active(), metadata, {set: (carrier, k, v) => carrier.set(k, v)});
@@ -79,6 +79,11 @@ async function checkout(port) {
       creditCard: {creditCardNumber: "4111111111111111", creditCardExpirationYear: 2099, creditCardExpirationMonth: 1},
     };
     try {
+      if (process.env.KIND_PAYMENT) {
+        await new Promise((resolve, reject) => {
+          client.waitForReady(Date.now() + 30000, err => err ? reject(err) : resolve());
+        });
+      }
       await new Promise((resolve, reject) => {
         client.charge(request, metadata, {deadline: Date.now() + 5000},
           (err, result) => err ? reject(err) : resolve(result));

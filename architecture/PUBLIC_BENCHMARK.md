@@ -44,7 +44,17 @@ Python import resolution now visits methods in top-level classes, using the meth
 
 `index` and `sync` accept `--java-modules` to run javac per `src/<source-set>/java` tree within each top-level access scope. Other Java files share their scope's fallback group. This directory heuristic does not evaluate Maven or Gradle. Calls between groups can be missed. Use `--java` for one compilation per scope when cross-module resolution matters. Changing modes rebuilds the index.
 
+For known dependencies across source sets, pass a comma-separated group to either command. Paths are relative to the indexed root. Each group must stay within one top-level directory. Repeat the flag for disjoint groups. It implies `--java-modules`. Membership changes rebuild the index. An edit or deletion reanalyzes the affected group, including its unchanged callers. Keep the same flags on each refresh.
+
+```sh
+depvoyage --db /tmp/shop.sqlite index ./repos --git --java-group shop/api/src/main/java,shop/core/src/main/java
+```
+
+This grants mutual visibility to the selected sources. Check the actual build dependencies before grouping. The analyzer does not enforce directed build rules or load external jars. The [cross-module test](../tests/test_phase_validation.py) resolves a method in a sibling module, excludes a competing test definition and removes the edge when the callee disappears.
+
 Kafka was split into 118 groups. A JDK 17 compiler assertion interrupted analysis of a switch expression. JDK 27 completed the full repository and recovered the expected call. The repeat run indexed 6,720 file records in 264.69 seconds and refreshed in 14.2 ms. Separate compiler invocations have a cold-start cost. An unchanged refresh processed zero files. The [incremental test](../tests/test_priority.py) edits one file in a two-file source set, then checks Git blob reads and compiler batches against the adjacent module and test source set.
+
+The current module mode compiles the bundled analyzer once per dirty refresh and caches method lookups by compiler identity inside each isolated javac task. On the pinned Kafka snapshot, the helper alone took 260.31 seconds cold. With method caching the run took 155.67 seconds cold and 11.59 ms unchanged. The same 6,720 file records, selected call target and three archetype template errors were recorded. These are single runs with other local jobs active. They do not establish a portable speedup or full graph equivalence.
 
 ## Deployment discovery
 
@@ -67,7 +77,13 @@ The opt-in [payment runner](../benchmarks/benchmark_payment.py) executes the pin
 python -m benchmarks.benchmark_payment /path/to/opentelemetry-demo
 ```
 
-The local repository must contain the [pinned revision](https://github.com/open-telemetry/opentelemetry-demo/tree/312df1f4dd3e8e32800bf1be195d85057e0daf20). The runner uses synthetic request baggage, checks trace and parent IDs across processes and passes OTLP through the index and MCP dispatcher. The injected payment failure produced a payment candidate with an inconclusive cause. A generic Error does not justify a specific diagnosis. The healthy control produced no observed failure. This tests one service function with a harness. The full demo stack, production collector and cluster fault injection remain unverified.
+The local repository must contain the [pinned revision](https://github.com/open-telemetry/opentelemetry-demo/tree/312df1f4dd3e8e32800bf1be195d85057e0daf20). The runner uses synthetic request baggage, checks trace and parent IDs across processes and passes OTLP through the index and MCP dispatcher. The injected payment failure produced a payment candidate with an inconclusive cause. A generic Error does not justify a specific diagnosis. The healthy control produced no observed failure. This tests one service function with a harness. The [cluster runner](../benchmarks/benchmark_cluster.py) repeats the exercise with checkout and payment in separate pods behind a ClusterIP Service. The local kind run on Kubernetes 1.34.0 produced the same failure and healthy results. It waits for the payment endpoint and gRPC channel, reads serialized OTLP spans from the pod logs and checks trace continuity before diagnosis. The fault is an application flag. Infrastructure failures, the full demo stack and an external collector remain untested.
+
+With local Docker, kind, kubectl, npm and the same pinned repository available, run the following command. It creates and deletes a dedicated cluster with an isolated kubeconfig. Docker may retain downloaded images and build cache.
+
+```sh
+python -m benchmarks.benchmark_cluster /path/to/opentelemetry-demo
+```
 
 ## Reproduce the latest call results
 
@@ -147,3 +163,63 @@ To retry the whole Kafka Java analysis, run `python -m benchmarks.benchmark_publ
 2. Test service-name collisions, middleware and dynamic host selection on independently labeled workloads.
 3. Measure false links on unseen commerce workflows and dynamically dispatched methods.
 4. Measure lost Java calls across source sets and reduce repeated compiler startup cost.
+
+## Independent Python checks
+
+The [site labels](../benchmarks/holdout.json) were committed in [d814eb2](https://github.com/linson007/depvoyage/commit/d814eb2) before the first scoring run. Each row records file, line, expected implementation and one specific incorrect implementation. The three repositories were outside the original development set. These hand-selected examples now serve as regressions. Future accuracy claims need fresh samples.
+
+| Pinned project | Imported functions recovered | Object or proxy calls recovered | Incorrect targets selected |
+| --- | ---: | ---: | ---: |
+| [Flask](https://github.com/pallets/flask/tree/49943b5a94413a530761350f04e896f76e8d620e) | 4/4 | 0/1 | 0/5 |
+| [HTTPX](https://github.com/encode/httpx/tree/e347fb5e93b91f7cf63a575f595f33db8d90fe20) | 4/4 | 0/1 | 0/5 |
+| [Requests](https://github.com/psf/requests/tree/76dfda3dbbe33933fa68700320ad889a3b97aa6a) | 4/4 | 0/1 | 0/5 |
+
+The scorer checks direct indexed call edges and resolved Python import bindings at the labeled line. Each missed call needs receiver information. For example, HTTPX has both synchronous and asynchronous clients with a method named `request`. Abstaining avoids choosing the wrong one. The 15 negative checks include three same-name alternatives and twelve other helpers. They count only the specified distractors and cannot estimate overall precision. A [separate regression](../tests/test_phase_validation.py) exercises duplicate names in two repositories and a shadowed local parameter.
+
+### Historical change prediction
+
+The [replay](../benchmarks/benchmark_holdout.py) starts from one manually chosen production file per PR and indexes the first parent in a fresh repository. It predicts direct caller and callee files within the package before fetching the merged commit. It then verifies the parent and compares against other changed Python files under the same package. The PR title informed the seed choice. Tests outside the package and documentation are excluded.
+
+| Merged PR | Seed | Predicted | Other files changed | Matches |
+| --- | --- | ---: | ---: | ---: |
+| [Flask #5637](https://github.com/pallets/flask/pull/5637) | app.py | 2 | 0 | 0 |
+| [Flask #5812](https://github.com/pallets/flask/pull/5812) | ctx.py | 0 | 10 | 0 |
+| [Requests #7328](https://github.com/psf/requests/pull/7328) | sessions.py | 5 | 0 | 0 |
+| [HTTPX #3116](https://github.com/encode/httpx/pull/3116) | _client.py | 2 | 0 | 0 |
+
+All four seeds changed. The nine proposed neighbors stayed unchanged. All ten missed files came from one refactor. Co-change measures what developers edited and can omit real dependencies. A reviewer can use the graph to inspect relationships, but this one-hop rule is unsuitable for automatically deciding which files require edits. A useful next experiment would compare symbol-level changes and type references against this baseline on new PRs.
+
+Run with a fresh directory and network access. The command downloads Git objects and reads source without executing the projects. Omit both flags for offline call scoring on the pinned snapshots. See the [recorded results](../benchmarks/validation_results.json) for individual misses and predictions.
+
+```sh
+python -m benchmarks.benchmark_holdout .depvoyage/holdout --fetch --history
+```
+
+## Repository fan-out
+
+These single-machine measurements keep 5,000 publisher and consumer pairs fixed across 10,000 files. Each run issues 200 in-process queries. Every unchanged refresh read zero source blobs. Editing one file caused one blob read and one file reindex. Refresh time still grows with repository count because checking Git heads takes time.
+
+| Git repositories | Cold index | Unchanged refresh | One edit | Query p95 |
+| ---: | ---: | ---: | ---: | ---: |
+| 100 | 4.13 s | 143 ms | 173 ms | 0.075 ms |
+| 500 | 9.68 s | 712 ms | 747 ms | 0.069 ms |
+| 1,000 | 16.75 s | 1,439 ms | 1,485 ms | 0.068 ms |
+
+All synthetic endpoints had unique identifiers and all sampled queries returned the expected endpoint. This exercise leaves concurrent developer load, network latency and production repository sizes unmeasured.
+
+```sh
+for n in 100 500 1000; do
+  python -m benchmarks.benchmark --pairs 5000 --queries 200 --repos "$n"
+done
+```
+
+### Gateway access under load
+
+A separate local gateway exercise used 550 synthetic identities across 55 teams. A fixed-grant run with 16 clients verified 550 requests with p95 latency of 105.43 ms. A 30-second run used 32 clients, 16 workers and seven rounds of team reassignment. Each round revoked access for 55 subjects while an index writer refreshed the data. The harness checked team-scoped evidence, expected denials and audit counts for 3,850 requests, including 385 denials. Round p95 latencies ranged from 134.88 to 177.73 ms.
+
+The fixture mixes graph expansion, flow inspection, change investigation and incident diagnosis. The gateway workload uses small team fixtures on a local socket. The 1,000-repository test runs separately. This leaves sustained simultaneous use by 500 developers on real data unverified.
+
+```sh
+python -m benchmarks.benchmark_team --users 550 --clients 16 --teams 55 --mixed
+python -m benchmarks.benchmark_team --users 550 --clients 32 --teams 55 --mixed --rotate-grants --duration 30 --interval 5
+```
