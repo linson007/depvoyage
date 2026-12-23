@@ -115,6 +115,12 @@ After installing the language parsers, [run the native policy demo](architecture
 
 Ask an agent to run `diagnose_incident` with the trace ID and environment. In the [warehouse replay](architecture/INVESTIGATION.md#try-the-warehouse-example), a failed warehouse span records HTTP 504 and a linked log reports a timeout. DepVoyage traces the failure back to the orders service, cites the possible release call and suggests checking deadlines, retries and downstream latency. It leaves the primary cause unset when evidence is ambiguous or incomplete. This runs locally against imported snapshots.
 
+The [operations guide](architecture/OPERATIONS.md) covers deployment revision checks, stack frames, prior failures, continuous OTLP batch imports, the incident dashboard, an optional local model and an explicit CI policy gate. [Replica publishing](architecture/OPERATIONS.md#separate-indexing-workers-and-replicas) combines independently indexed Git groups. [Remote access](architecture/OPERATIONS.md#remote-mcp-access) uses operator-configured SSH aliases.
+
+- A literal Python HTTP URL with `timeout=float(os.getenv("WMS_TIMEOUT"))` can link to numeric `WMS_TIMEOUT=1` in a colocated `application.properties`. Dynamic keys, indirect timeout variables and runtime overrides are unresolved.
+- The Git index records changed lines for up to 100 modified supported files at HEAD relative to its first parent. A matching line is a review lead. Check the deployment hash and source digest before attributing a regression.
+- Run `python3 benchmark_incidents.py` to replay [35 synthetic cases](architecture/EVALUATION.md#incident-replay). The suite tests the rules and cannot estimate independently labeled production accuracy.
+
 ## Connect a coding agent
 
 Set the paths in your MCP client's configuration to the interpreter, script and indexed database. Use a separate database for each source root.
@@ -141,7 +147,7 @@ Try this request against the demo.
 | MCP tool | Inputs | Result |
 |---|---|---|
 | `investigate_change` | requirement, optional conditions, capability, mode and token_budget | Prioritized decisions, citations and omitted item count |
-| `inspect_flow` | Python path and line | Statement graph, local definitions, control dependencies and nested regions |
+| `inspect_flow` | Python, Java, TypeScript or Go path and line | Statement graph, local definitions, control dependencies and nested regions |
 | `diagnose_incident` | trace, environment and optional window | [Automated root-cause analysis](architecture/INVESTIGATION.md#automated-root-cause-analysis), evidence, possible callers and next checks |
 | `plan_business_change` | requirement, optional conditions, capability, mode, depth and field/type | [Review tasks, blockers, owners, unknowns and evidence](architecture/PROVIDERS.md#agent-interface) |
 | `explore_dependencies` | query, optional mode, direction and depth | Traverse native and provider evidence |

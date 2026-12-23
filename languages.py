@@ -101,11 +101,16 @@ def call(node):
             return "calls_" + name.split(".")[1].lower().replace("form", ""), "url", value
 
 
-def parse(path, source, regions=None):
+def parse(path, source, regions=None, flows=None):
     language = {".java": "java", ".go": "go", ".ts": "typescript"}[Path(path).suffix]
     tree = parser(language).parse(source.encode())
     if tree.root_node.has_error:
         raise SyntaxError(path)
+
+    if flows is not None:
+        from structured_flow import graphs
+
+        flows.extend(graphs(tree.root_node))
 
     def visit(node, scope, base=""):
         line = node.start_point.row + 1

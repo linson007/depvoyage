@@ -53,14 +53,32 @@ class IncidentDirectory(TraceDirectory):
         current = {}
         active = set()
         for path in sorted(self.directory.iterdir()):
-            if path.is_symlink() or not path.is_file() or not path.name.endswith(".incident.jsonl"):
+            if (
+                path.is_symlink()
+                or not path.is_file()
+                or not path.name.endswith((".incident.jsonl", ".otlp.json"))
+            ):
                 continue
             info = path.stat()
             key = (path, info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns, info.st_size)
             rows = self.cache.get(key)
             if rows is None:
                 rows = []
-                for _, environment, _, _, at, body in incidents.records(path.read_text()):
+                content = path.read_text()
+                if path.name.endswith(".otlp.json"):
+                    payload = json.loads(content)
+                    if not isinstance(payload, dict) or not (
+                        "resourceSpans" in payload or "resourceLogs" in payload
+                    ):
+                        raise ValueError("Expected an OTLP trace or log export")
+                    content = "\n".join(
+                        json.dumps(r, separators=(",", ":"))
+                        for r in incidents.convert(
+                            {k: payload[k] for k in ("resourceSpans", "resourceLogs") if k in payload},
+                            self.environment,
+                        )
+                    )
+                for _, environment, _, _, at, body in incidents.records(content):
                     if environment == self.environment:
                         line = json.dumps(json.loads(body), separators=(",", ":"))
                         if len(line) > 400:
@@ -119,7 +137,9 @@ def main():
     parser.add_argument("root", type=Path)
     parser.add_argument("--db", required=True, type=Path)
     parser.add_argument("--traces", type=Path, help="Folder of atomically published OTLP JSON files")
-    parser.add_argument("--incidents", type=Path, help="Folder of normalized .incident.jsonl batches")
+    parser.add_argument(
+        "--incidents", type=Path, help="Folder of .incident.jsonl or .otlp.json trace and log batches"
+    )
     parser.add_argument("--environment")
     parser.add_argument("--max-age", type=int, default=86400, help="Observation lifetime in seconds")
     parser.add_argument("--interval", type=int, default=60, help="Seconds between refreshes")

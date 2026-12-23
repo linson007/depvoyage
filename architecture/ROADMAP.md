@@ -4,8 +4,12 @@ The goal is a defensible change plan before implementation. A working example de
 
 | Milestone | Current implementation | Next acceptance test |
 | --- | --- | --- |
-| Python program analysis | [Branch regions, local definitions and control dependencies](INVESTIGATION.md) | Verify against independently labeled programs including exception handlers |
+| Python, Java, Go and TypeScript program analysis | [Branch regions, local definitions and control dependencies](INVESTIGATION.md) | Verify against independently labeled programs including exception handlers |
 | Automated root-cause analysis | [Rule-based failure classification, propagation paths and code context](INVESTIGATION.md#automated-root-cause-analysis) | Replay independently diagnosed incidents and score explanations separately from service identification |
+| Git and configuration correlation | [Current commit, revision comparisons and timeout settings](OPERATIONS.md#investigate-a-deployment) | Evaluate older regressions across successive deployments and actual process overrides |
+| Incident replay | [35 synthetic scenarios](EVALUATION.md#incident-replay) with separate service, mechanism and abstention scores | Freeze independent labels for real incidents before scoring |
+| Local investigation | [Candidate prioritization and digest checks](OPERATIONS.md#optional-local-prioritization) | Evaluate iterative hypothesis generation against competing explanations with human review |
+| Deployment | [Polling, native shard publication, SSH session selection and policy gate](OPERATIONS.md) | Exercise separate hosts, production identity policy, replica freshness, collector delivery and failover |
 | Shared access | [Signed-identity load test](TEAM.md) with concurrent refresh | Run a supervised pilot with representative permissions, workloads and recovery drills |
 | Cross-provider planning | [Local integration and evidence report](PROVIDERS.md) with optional exports, live stdio queries, scoped traversal, declared policy checks and an offline dashboard. Combined and compiler-enabled native views each recovered six selected links in a five-repository fixture | Evaluate held-out workflows with realistic broker namespaces and compare latency and agent costs across all modes |
 | Agent change investigation | Both [cancellation workflow regressions](README.md#replay-the-cancellation-investigation) passed over stdio MCP on eight fictional files. Two consumers, 14 verified citations and one declared type conflict. Removing the staging observation disconnected tracking while preserving carrier cancellation | Evaluate whether an agent independently identifies the reservation restriction and missing carrier policy on a held-out request with independently labeled evidence |

@@ -66,11 +66,15 @@ def index(
         CREATE TABLE IF NOT EXISTS incidents(path TEXT,line INTEGER,environment TEXT,trace TEXT,
                                              service TEXT,at INTEGER,body TEXT,PRIMARY KEY(path,line));
         CREATE INDEX IF NOT EXISTS by_trace ON incidents(environment,trace,at);
+        CREATE INDEX IF NOT EXISTS prior_incidents ON incidents(environment,service,at DESC,path,line) WHERE trace IS NOT NULL;
         CREATE INDEX IF NOT EXISTS by_service ON incidents(environment,service,at);
         CREATE TABLE IF NOT EXISTS flows(path TEXT,start INTEGER,end INTEGER,name TEXT,body TEXT,PRIMARY KEY(path,start));
         CREATE TABLE IF NOT EXISTS regions(path TEXT,start INTEGER,end INTEGER,kind TEXT,name TEXT);
         CREATE INDEX IF NOT EXISTS region_lookup ON regions(path,start,end);
         CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY, value TEXT);
+        CREATE TABLE IF NOT EXISTS changes_at_head(path TEXT,prefix TEXT,parent TEXT,start INTEGER,end INTEGER);
+        CREATE INDEX IF NOT EXISTS changed_path ON changes_at_head(path,start);
+        CREATE INDEX IF NOT EXISTS changed_repo ON changes_at_head(prefix);
         CREATE TABLE IF NOT EXISTS revisions(prefix TEXT PRIMARY KEY, head TEXT);
         CREATE TABLE IF NOT EXISTS excerpts(path TEXT, line INTEGER, body TEXT, PRIMARY KEY(path,line));
         CREATE TABLE IF NOT EXISTS call_gaps(path TEXT PRIMARY KEY, total INTEGER, samples TEXT);
@@ -90,8 +94,10 @@ def index(
         raise ValueError("Expected a directory containing repositories")
     with db:
         db.execute("BEGIN IMMEDIATE")
+        if db.execute("SELECT 1 FROM metadata WHERE key='replica'").fetchone():
+            raise ValueError("Published replicas are read-only. Refresh the original shards.")
         parsers = ("yaml", "tree_sitter", "tree_sitter_java", "tree_sitter_go", "tree_sitter_typescript")
-        version = "24:" + "".join(str(int(find_spec(mod) is not None)) for mod in parsers)
+        version = "25:" + "".join(str(int(find_spec(mod) is not None)) for mod in parsers)
         compilers = {}
         if typescript:
             if not find_spec("tree_sitter") or not find_spec("tree_sitter_typescript"):
@@ -111,6 +117,7 @@ def index(
         if db.execute("SELECT value FROM metadata WHERE key='extractors'").fetchone() != (version,):
             for table in (
                 "revisions",
+                "changes_at_head",
                 "edges",
                 "files",
                 "words",
@@ -133,6 +140,7 @@ def index(
                 clear(db, INCIDENTS)
         else:
             db.execute("DELETE FROM revisions")
+            db.execute("DELETE FROM changes_at_head")
             changed, removed = refresh_files(db, root, compilers)
         model_key = semantic.REVISION if embeddings else "disabled"
         if db.execute("SELECT value FROM metadata WHERE key='model'").fetchone() != (model_key,):
@@ -206,6 +214,8 @@ def refresh_git(db, root, compilers):
             if reset or path.partition("/")[0] + "/" not in repos
         }
     changed = removed = 0
+    for removed_prefix in revisions.keys() - repos.keys():
+        db.execute("DELETE FROM changes_at_head WHERE prefix=?", (removed_prefix,))
     heads = git_sources.heads(repos)
     db.execute("DELETE FROM revisions")
     for prefix, repo in repos.items():
@@ -222,6 +232,7 @@ def refresh_git(db, root, compilers):
         ):
             previous = None
             stale.update(path for (path,) in db.execute("SELECT path FROM files") if path.startswith(prefix))
+        git_sources.index_changes(db, repo, prefix, head, SKIP)
         entries = git_sources.changes(repo, previous, head, SKIP)
         if compilers:
             entries = list(entries)

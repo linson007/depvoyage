@@ -1,0 +1,70 @@
+# Operating change and incident reviews
+
+The following commands are for a pilot on trusted machines. Refresh older indexes before querying. For a reproducible example, run the [warehouse replay](INVESTIGATION.md#try-the-warehouse-example) first and keep the same shell.
+
+## Investigate a deployment
+
+```sh
+python3 investigate.py --db "$lab/db" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa staging \
+  --html "$lab/incident.html"
+python3 benchmark_incidents.py
+```
+
+The first command emits JSON and a private, self-contained HTML report. It refuses to overwrite an existing report. Use repeated `--allow` flags to restrict an operator export. Sharing a report shares the included data even after access is revoked.
+
+The MCP tool `diagnose_incident` includes candidate sources and prior failures. Inspect each finding in this order.
+
+1. Check whether the trace is complete and whether the current revision matches the deployment. The converter accepts a full 40- or 64-digit Git hash in OTLP resource `service.version`. A normalized span can carry that hash in `revision`. Tags and shortened hashes do not establish a match.
+2. Review `sources`. A frame uses the exact index-relative path, including the repository folder in a multi-checkout index. A normalized span can include `"frame":{"file":"warehouse/release.py","line":9}`. The converter looks at code file and line attributes and the innermost usable relative Python traceback location within the last 8 KiB of each exception stack. It keeps one location, never the stack text. Absolute paths and parent traversal are ignored during conversion. The line needs an indexed excerpt. The 400-character record limit still applies.
+3. Each source can show an indexed revision and deployment state. In Git mode, `changed_from` identifies the first parent when the line is in a current-side change at the indexed HEAD. A mismatch suppresses change attribution. Unknown deployment means the change is a lead only. The indexer checks at most 100 modified supported files per changed repository, skipping JSONL. It stores hunk coordinates, omitting patch text and commit messages. New files, deletions, renames, older history and missing parents can leave no marker. The Git benchmark's blob counters exclude Git's own diff reads.
+4. Python calls such as `requests.post("https://wms.example/release", timeout=float(os.getenv("WMS_TIMEOUT")))` create a `timeout_for` edge. A numeric `WMS_TIMEOUT=1` in the same folder's `application.properties` supplies a `timeout_value` edge. Matching keys end in timeout with a dot or underscore separator and optional ms or seconds suffix. Values may end in ms or s. Up to five declarations per call are returned. This is a naming convention. A properties file cannot establish the actual process environment, units or overrides.
+5. For the first ten findings, up to three earlier traces can appear in `prior_failures`. The engine searches 100 preceding visible trace records for the same environment, service, endpoint and span error class or HTTP category. These are historical observations. They never determine the current diagnosis.
+
+### Optional local prioritization
+
+Install mlx-lm in a separate compatible environment and pass `--model-path /trusted/local/model` to `investigate.py`. The CLI sets offline mode and offers up to 30 existing observations or source candidates. It accepts at most three valid numeric selections and rechecks selected source digests before displaying excerpts. Invalid output produces no model priorities. The model cannot issue queries, execute remediation or override the deterministic diagnosis. There is no model dependency in the MCP gateway. A selected HTTP call with one matching caller triggers a backward code slice of up to three hops. The model may select up to three follow-up citations from twelve visible upstream locations. The two rounds prioritize evidence. They do not establish execution or change the diagnosis.
+
+## Continuous ingestion
+
+Publish one complete OTLP trace or log export as a new `.otlp.json` file by atomic rename. The same private directory can contain reduced `.incident.jsonl` batches. Avoid duplicate spans across files. Keep the directory outside source control. The polling worker checks for replacements, filters by environment and expires records. Restrict access to `@incidents` as described in [the runtime guide](INVESTIGATION.md#bring-runtime-evidence-into-a-local-index).
+
+```sh
+python3 sync.py /srv/checkouts --db /srv/private/live.sqlite --wal \
+  --incidents /srv/private/batches --environment production --interval 10 --max-age 3600
+```
+
+A collector or export job must write the files. There is no network ingestion listener. Use the existing converter for metrics, Alertmanager and Kubernetes batches.
+
+## Separate indexing workers and replicas
+
+On each worker, group non-overlapping repository checkouts under a parent directory. Preserve globally unique top-level names. Use identical code, parser, compiler and embedding settings. For example, one worker can index the orders and payment repositories while another indexes warehouse and shipping.
+
+```sh
+python3 engine.py --db /private/part-a.sqlite index /srv/group-a --git
+python3 engine.py --db /private/part-b.sqlite index /srv/group-b --git
+python3 publish_index.py --output /private/replica.sqlite /private/part-a.sqlite /private/part-b.sqlite
+```
+
+Transfer only trusted, complete SQLite snapshots using your existing secure distribution process. Use the online backup API for an active writer. A raw database copy can omit WAL transactions. The publisher reads a transaction per shard, checks compatibility, preserves the oldest refresh timestamp and runs SQLite integrity checks before atomic replacement. Overlapping prefixes, parse errors, generated runtime snapshots and populated provider links are rejected. Use single-host sync for generated live telemetry. Static incident fixtures under ordinary repository grants are supported.
+
+Use a private local directory and one publisher per destination. Keep the replica read-only. Existing readers can finish on the old file and new connections see the new snapshot. Re-publish the last trusted shard set to roll back. A failed build leaves the previous replica in place. Independent workers do not share one transaction across hosts. No scheduler, network replication or automatic leader election is included.
+
+## Remote MCP access
+
+Run [the gateway](../GATEWAY.md) against a local replica on each machine. Keep access policies, issuer verification and snapshot versions aligned. Provision a restricted SSH command named `depvoyage-relay` that runs the normal relay on each server under the intended OS identity. For example, an administrator can install this wrapper with appropriate ownership and restrict the SSH account to it.
+
+```sh
+#!/bin/sh
+exec /opt/depvoyage/.venv/bin/python /opt/depvoyage/gateway.py relay --socket /run/depvoyage/mcp.sock
+```
+
+With federation, configure the relay's private token path and service UID separately on each host. Use preverified SSH host keys. In the MCP client use `python3` with arguments `["/absolute/path/remote.py","primary-alias","secondary-alias"]`. Only use trusted SSH config aliases. The launcher probes gateways in order and starts one stdio session. A denial or malformed response stops selection. A connection failure can advance to the next alias. If the active session drops, reconnect to select again. No submitted tool call is replayed. A ping confirms transport and access, not snapshot freshness. Check `index_status` before acting. Rehearse failover, identity revocation and clock skew on staging hosts before production.
+
+## Change gate
+
+```sh
+python3 impact_gate.py --db "$lab/db" "Allow partial order cancellation" \
+  --conditions paid --conditions before_dispatch
+```
+
+The example exits 1 because the warehouse blocks this change. The gate exits 2 for unresolved or missing coverage and 0 when all reached endpoints have declared support without review flags. Treat any execution error as a hold. Run against a current, complete and trusted operator index. Never expose privileged evidence or untrusted output in public CI logs. A passing policy check cannot guarantee that the proposed change is safe.

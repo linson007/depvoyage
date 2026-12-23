@@ -1,5 +1,6 @@
 """Read committed source blobs without walking worktrees."""
 
+import re
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -80,3 +81,55 @@ def blobs(repo, entries):
             yield path, data
     if proc.returncode:
         raise subprocess.CalledProcessError(proc.returncode, proc.args)
+
+
+def index_changes(db, repo, prefix, head, skip):
+    """Cache only current-side hunk locations. Never store patches, subjects or authors."""
+
+    db.execute("DELETE FROM changes_at_head WHERE prefix=?", (prefix,))
+    parents = git(repo, "rev-list", "--parents", "-1", head).split()
+    if len(parents) < 2:
+        return
+    parent = parents[1].decode()
+    count = 0
+    raw = git(
+        repo,
+        "diff",
+        "--no-renames",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--diff-filter=M",
+        "--name-only",
+        "-z",
+        parent,
+        head,
+        "--",
+    )
+    for item in raw.split(b"\0")[:-1]:
+        name = item.decode(errors="replace")
+        if not supported(name) or skip.intersection(Path(name).parts[:-1]) or name.endswith(".jsonl"):
+            continue
+        if count >= 100:
+            break
+        count += 1
+        diff = git(
+            repo,
+            "--literal-pathspecs",
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-color",
+            "--no-renames",
+            "--unified=0",
+            parent,
+            head,
+            "--",
+            name,
+        )
+        for match in re.finditer(rb"^@@ -[0-9,]+ \+([0-9]+)(?:,([0-9]+))? @@", diff, re.M):
+            start, size = int(match[1]), int(match[2] or 1)
+            if size:
+                db.execute(
+                    "INSERT INTO changes_at_head VALUES(?,?,?,?,?)",
+                    (prefix + name, prefix, parent, start, start + size - 1),
+                )

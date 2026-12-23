@@ -28,6 +28,33 @@ def label(value):
     return value
 
 
+def valid_frame(path):
+    return (
+        isinstance(path, str)
+        and len(path) <= 180
+        and re.fullmatch(r"[\w.-]+(?:/[\w.-]+)*\.(?:py|go|java|ts)", path)
+        and not set(path.split("/")).intersection({".", ".."})
+    )
+
+
+def frame(attributes):
+    """Keep only explicit relative locations or the innermost relative Python frame."""
+    values = strings(attributes)
+    path = values.get("code.file.path", values.get("code.filepath"))
+    if valid_frame(path):
+        for attr in attributes:
+            if attr.get("key") in ("code.line.number", "code.lineno"):
+                line = str(attr.get("value", {}).get("intValue", ""))
+                if re.fullmatch("[1-9][0-9]{0,8}", line):
+                    return {"file": path, "line": int(line)}
+    stack = values.get("exception.stacktrace", "")
+    for line in reversed(stack[-8192:].splitlines()):
+        match = re.match(r'\s*File "([^"]+)", line ([1-9][0-9]{0,8})\b', line)
+        if match and valid_frame(match[1]):
+            return {"file": match[1], "line": int(match[2])}
+    return {}
+
+
 def normalize(row):
     if not isinstance(row, dict):
         raise ValueError("Expected an incident record")
@@ -42,6 +69,23 @@ def normalize(row):
         base["trace"] = identifier(row.get("trace"), 32)
     if kind == "span":
         base["span"] = identifier(row.get("span"), 16)
+        if "revision" in row:
+            if not isinstance(row["revision"], str) or not re.fullmatch(
+                r"[a-fA-F0-9]{40}(?:[a-fA-F0-9]{24})?", row["revision"]
+            ):
+                raise ValueError("Expected full Git revision")
+            base["revision"] = row["revision"].lower()
+        if "frame" in row:
+            loc = row["frame"]
+            if (
+                not isinstance(loc, dict)
+                or set(loc) != {"file", "line"}
+                or not valid_frame(loc["file"])
+                or type(loc["line"]) is not int
+                or not 1 <= loc["line"] <= 999999999
+            ):
+                raise ValueError("Invalid source frame")
+            base["frame"] = loc
         if "parent" in row:
             base["parent"] = identifier(row["parent"], 16)
         if "url" in row:
@@ -108,6 +152,16 @@ def convert(payload, environment, service=None, metric=None, above=None):
                         if item.get("parentSpanId"):
                             row["parent"] = item["parentSpanId"]
                         attributes = strings(item.get("attributes", []))
+                        if re.fullmatch(
+                            r"[a-fA-F0-9]{40}(?:[a-fA-F0-9]{24})?", attrs.get("service.version", "")
+                        ):
+                            row["revision"] = attrs["service.version"]
+                        location = frame(item.get("attributes", []))
+                        for event in item.get("events", []):
+                            if event.get("name") == "exception":
+                                location = frame(event.get("attributes", [])) or location
+                        if location:
+                            row["frame"] = location
                         failure = root_cause.mechanism(attributes.get("error.type"))
                         if failure:
                             row["failure"] = failure

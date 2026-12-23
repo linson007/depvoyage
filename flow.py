@@ -94,6 +94,15 @@ def analyse(fn):
         return after
 
     edges[1] = {"next": block(fn.body, 0)}
+    locations = {
+        n: (stmt.lineno if stmt else fn.end_lineno, kinds.get(n, type(stmt).__name__))
+        for n, stmt in statements.items()
+    }
+    return solve(edges, writes, reads, locations)
+
+
+def solve(edges, writes, reads, locations):
+    """Shared fixed-point analysis. Node zero is exit and node one is entry."""
     succ = {n: set(dest.values()) for n, dest in edges.items()}
     nodes = reachable(succ, 1)
     if len(set.union(*writes.values(), *reads.values())) > 128:
@@ -138,12 +147,12 @@ def analyse(fn):
     for n in sorted(nodes):
         incoming = set().union(*(outgoing[p] for p in pred[n]))
         data = sorted([v, i] for v, i in incoming if v in reads[n])
-        stmt = statements[n]
+        line, kind = locations[n]
         rows.append(
             dict(
                 id=n,
-                kind=kinds.get(n, type(stmt).__name__) if n > 1 else ("entry" if n else "exit"),
-                line=stmt.lineno if stmt else fn.end_lineno,
+                kind=kind if n > 1 else ("entry" if n else "exit"),
+                line=line,
                 successors=edges[n],
                 writes=sorted(writes[n]),
                 definitions=data,
@@ -173,7 +182,7 @@ def inspect_flow(db, path, line):
         (path, line, line),
     ).fetchone()
     if not row:
-        raise ValueError("No visible indexed Python function at this location")
+        raise ValueError("No visible indexed function at this location")
     start, end, name, body, digest = row
     return dict(
         path=path,

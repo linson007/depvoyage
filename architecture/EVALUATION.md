@@ -127,3 +127,15 @@ One local run used mlx-lm 0.32.2 with Qwen3.6-35B-A3B-4bit, thinking disabled an
 | Compact investigation | 8/8 | 6,154 |
 
 The planner computes the policy status before the model reads it. Both plan formats include the decision. The result measures how accurately this model reports it, using a fixed tool selection. It does not measure autonomous discovery, grep performance, held-out project accuracy or PRAXIS incident diagnosis. The compact report used about 44% fewer prompt tokens than all fixture source in this run. Fewer unrelated files can reverse this saving. See the separate [shared gateway measurements](TEAM.md) for concurrency.
+
+## Incident replay
+
+Run `python3 benchmark_incidents.py`. The [fixture](../benchmarks/incidents.json) stores the expected outcomes separately from the [runner](../benchmark_incidents.py). Each row supplies a name, service, HTTP status, error type, exception type, expected decision, expected mechanism and optional trace variant. Supply another file with `--cases`. The runner converts synthetic OTLP records, builds a temporary index and calls the MCP dispatcher. A mismatch fails the command.
+
+| Check | Local result |
+| --- | ---: |
+| Expected service on single-cause fixtures | 23/23 |
+| Expected mechanism with evidence on those fixtures | 23/23 |
+| Correct abstention and status on negative or ambiguous fixtures | 12/12 |
+
+The positive fixtures place the responsible service in a child span. The negative cases include unknown errors, conflicting evidence, missing parents, a log from a different service, multiple failures and a healthy trace. These are implementation regressions developed alongside the rules. They do not score the causal correctness of prose, a specific faulty code change or the paper's incident benchmark. Independent production replay requires separate traces and labels collected without using the engine's output.

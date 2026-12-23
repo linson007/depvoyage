@@ -1,6 +1,6 @@
 # Evaluating a shared index for 500 or more developers
 
-A team of 550 developers can have a few active requests or hundreds arriving together. Test both. The current design serves local OS accounts through a Unix socket on one Linux or macOS host. It has a single SQLite writer. Remote developers need an existing managed workspace or a relay on that host. There is no built-in remote transport, failover or distributed writer.
+A team of 550 developers can have a few active requests or hundreds arriving together. Test both. The current design serves local OS accounts through a Unix socket on one Linux or macOS host. It has a single SQLite writer. Remote developers need an existing managed workspace or a relay on that host. The [operations guide](OPERATIONS.md) covers remote access over SSH, startup failover and publishing independently built indexes. There is no distributed writer.
 
 ## Preparing a pilot
 

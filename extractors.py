@@ -232,6 +232,21 @@ class PythonGraph(Extract):
             return
         rel, target = result
         self.edges.append((self.scope, rel, target, node.lineno))
+        if rel.startswith("calls_") and target.startswith("url:"):
+            for kw in node.keywords:
+                if kw.arg != "timeout":
+                    continue
+                value = kw.value
+                if (
+                    isinstance(value, ast.Call)
+                    and ast.unparse(value.func) in ("int", "float")
+                    and len(value.args) == 1
+                ):
+                    value = value.args[0]
+                if isinstance(value, ast.Call) and ast.unparse(value.func) == "os.getenv":
+                    key = literal(value, "key")
+                    if key and re.fullmatch(r"[\w.-]+", key):
+                        self.edges.append((config(self.path, key), "timeout_for", target, node.lineno))
         if rel in ("consumes", "handles"):
             return
         for arg in [*node.args, *(k.value for k in node.keywords)]:
@@ -282,6 +297,13 @@ def markdown(path, source):
 
 def properties(path, source):
     for n, line in enumerate(source.split("\n"), 1):
+        timeout = re.fullmatch(
+            r"\s*([\w.-]+[._]timeout(?:[._](?:ms|seconds))?)\s*=\s*(\d{1,9}(?:\.\d{1,6})?(?:ms|s)?)\s*",
+            line,
+            re.I,
+        )
+        if timeout:
+            yield config(path, timeout[1]), "timeout_value", "duration:" + timeout[2], n
         match = re.fullmatch(r"\s*([\w.-]+[._](topic|url))\s*=\s*(\S+)\s*", line, re.IGNORECASE)
         if match:
             target = destination(path, match[2].lower(), match[3])
@@ -350,10 +372,10 @@ def manifest(path, source):
         yield src, rel, dst, n
 
 
-def compiled(path, source, regions=None):
+def compiled(path, source, regions=None, flows=None):
     from languages import parse
 
-    return parse(path, source, regions)
+    return parse(path, source, regions, flows)
 
 
 def go_module(path, source):
@@ -397,5 +419,5 @@ def extract(path, source, regions=None, ports=None, flows=None):
     if fn is python:
         return python(path, source, regions, ports, flows)
     if fn is compiled:
-        return list(fn(path, source, regions))
+        return list(fn(path, source, regions, flows))
     return list(fn(path, source))

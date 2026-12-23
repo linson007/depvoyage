@@ -1,6 +1,6 @@
 # Investigating changes and failures
 
-Use `investigate_change` to plan a change against the current index. Use `inspect_flow` to check which local decisions can reach a Python call. After a failure, `diagnose_incident` follows visible span ancestry and looks for static callers of the observed URLs. All three are read-only MCP tools and CLI commands. Reindex once after upgrading to create the new tables.
+Use `investigate_change` to plan a change against the current index. Use `inspect_flow` to check local decisions in Python, Java, TypeScript and Go. After a failure, `diagnose_incident` follows visible span ancestry and looks for static callers of the observed URLs. All three are read-only MCP tools and CLI commands. Reindex once after upgrading to create the new tables.
 
 ## Try the warehouse example
 
@@ -26,6 +26,8 @@ cp examples/partial.depvoyage.jsonl examples/cancellation.incident.jsonl "$lab/s
 The implementation borrows the idea of navigating services and code at different levels from [PRAXIS](https://arxiv.org/pdf/2512.22113). The existing [code slice](SLICES.md) groups evidence by syntax. The separate [flow analyzer](../flow.py) builds a statement graph and computes dominators, postdominators and reaching definitions to a fixed point. At each branch, it checks a candidate region against all incoming and outgoing edges. Every outside entry must target the header and every leaving edge must reach the same join. The join is excluded from the members. The nearest containing region supplies the parent. This covers a subset of hammock regions on the modeled graph.
 
 Python functions support assignments, expressions, if, while, simple for and async for targets, loop else, break, continue, return and explicit raise. The analyzer models possible paths without proving feasibility. It omits implicit exceptions, short-circuit paths within expressions, alias and heap effects, and interprocedural control. A nested function is analyzed independently. Unsupported statements such as try and with, comprehensions, or exceeding 128 statement nodes, 128 names or 128 KiB of compact graph JSON produce an explicit unsupported result. Other extractors continue to run.
+
+With the optional grammars, Java methods, TypeScript block functions and Go functions use the same fixed-point solver on a narrower statement subset. This includes simple declarations, assignments, if/else, conditional loops, explicit returns and supported jumps. The analysis uses identifier spelling within a function. Complex loop headers, exception handlers, destructuring, multiple declarations and nested functions can produce unsupported results. Do not rely on it for precise aliasing, shadowing, field writes or exception edges. Multiple functions starting on the same line are ambiguous. [Regression cases](../test_structured_flow.py) check a branch join and an early return for all three languages.
 
 ## Bring runtime evidence into a local index
 
@@ -79,3 +81,5 @@ The OTLP converter accepts HTTP error status attributes and recognized `error.ty
 Only spans explicitly marked as errors become candidates. Generic HTTP errors alone, missing detail or evidence gaps result in `inconclusive`. Distinct specific mechanisms on one site produce `conflicting_evidence`. Independent failed branches produce `multiple_candidates`. With no failed spans and no recognized gaps the result is `no_observed_failure`. Treat even a `likely` result as a hypothesis. A trace can omit a caught exception or a retry, and the indexed code may differ from the deployed revision.
 
 Run `python3 -m unittest test_root_cause test_incidents test_sync -v` for the synthetic regression cases. The [team harness](TEAM.md) also checks the returned diagnosis and service identity during mixed workloads. Historical capacity figures predate this additional check. No accuracy on real production incidents has been established.
+
+See [operations](OPERATIONS.md) for Git correlation, prior failures, the optional local review model and HTML export.

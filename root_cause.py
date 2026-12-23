@@ -1,5 +1,6 @@
 """Deterministic failure explanations from scoped observations and indexed code."""
 
+from correlation import correlate, history
 from flow import inspect_flow
 
 # Match complete error types only. Never use arbitrary messages or stack traces.
@@ -86,13 +87,13 @@ def http_reason(code):
 
 
 def code_context(db, links, failed):
-    """Annotate at most ten matching Python call sites, always through the scoped view."""
+    """Annotate at most ten matching call sites, always through the scoped view."""
     remaining = 10
     for link in links:
         if link["url"] not in failed:
             continue
         for caller in link["callers"]:
-            if not caller["path"].endswith(".py") or not remaining:
+            if not caller["path"].endswith((".py", ".java", ".ts", ".go")) or not remaining:
                 continue
             remaining -= 1
             try:
@@ -168,9 +169,19 @@ def explain(db, facts, candidates, links, missing, truncated):
         ancestors = list(dict.fromkeys(facts[n]["service"] for n in chain[1:] if facts[n]["error"]))
         if ancestors:
             detail += " Failed ancestor services include " + ", ".join(ancestors) + "."
+        link = by_url.get(site.get("url"))
+        sources = correlate(db, site, links[link]["callers"] if link is not None else [])
+        if any(s["deployment"] == "mismatch" for s in sources):
+            check = "Index the deployed revision before attributing a code change. " + check
+        elif cause == "timeout" and any(
+            s["kind"] == "timeout_setting" and "changed_from" in s for s in sources
+        ):
+            check = "Verify the changed timeout setting against the deployed configuration. " + check
         findings.append(
             dict(
                 site=i,
+                sources=sources,
+                prior_failures=history(db, site) if len(findings) < 10 else [],
                 service=site["service"],
                 cause=cause,
                 support=causes,
