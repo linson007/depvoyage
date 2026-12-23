@@ -239,6 +239,10 @@ func (w *workspace) freshInitializer(names []*ast.Ident, values []ast.Expr) *ini
 			return nil
 		}
 	}
+	return w.positionalInitializer(names, values)
+}
+
+func (w *workspace) positionalInitializer(names []*ast.Ident, values []ast.Expr) *initializer {
 	if len(names) == 2 && len(values) == 1 {
 		if target := w.pairCall(values[0]); target != "" {
 			return &initializer{names, values, target}
@@ -258,7 +262,11 @@ func (w *workspace) freshInitializer(names []*ast.Ident, values []ast.Expr) *ini
 
 func (w *workspace) bindInitializer(init *initializer, scope string) {
 	for i, id := range init.names {
-		dest := "value:" + scope + ":" + w.localName(id)
+		name := w.localName(id)
+		if name == "" {
+			continue // Superseded before any read.
+		}
+		dest := "value:" + scope + ":" + name
 		if init.pair != "" {
 			w.emit(unparen(init.values[0]), pairResult(init.pair, i), "go_returns", dest)
 		} else {
@@ -351,7 +359,8 @@ func (w *workspace) writeTargets(stmt ast.Stmt) map[*types.Var][][]definition {
 
 // Reuse the name if the prior write was unread. If the old value was
 // consumed, separate the new value so earlier edges cannot reach later uses.
-func (w *workspace) localWrites(body *ast.BlockStmt) map[*ast.Ident]string {
+func (w *workspace) localWrites(body *ast.BlockStmt) (map[*ast.Ident]string, []*initializer) {
+	var assignments []*initializer
 	type local struct {
 		name    string
 		pending []*ast.Ident
@@ -387,10 +396,38 @@ func (w *workspace) localWrites(body *ast.BlockStmt) map[*ast.Ident]string {
 	distinct := func(id *ast.Ident) string {
 		return fmt.Sprintf("%s@%d", id.Name, w.fset.PositionFor(id.Pos(), false).Offset)
 	}
+	// Only direct statements can kill an incoming value. Reserve both LHS
+	// identifiers as writes so the traversal below sees only incoming RHS reads.
+	reassignment := func(stmt ast.Stmt) *initializer {
+		a, ok := stmt.(*ast.AssignStmt)
+		if !ok || a.Tok != token.ASSIGN || len(a.Lhs) != 2 {
+			return nil
+		}
+		left, _ := a.Lhs[0].(*ast.Ident)
+		right, _ := a.Lhs[1].(*ast.Ident)
+		if left == nil || right == nil || left.Name == "_" || right.Name == "_" {
+			return nil
+		}
+		x, _ := w.info.Uses[left].(*types.Var)
+		y, _ := w.info.Uses[right].(*types.Var)
+		if x == y || values[x] == nil || values[y] == nil || captured[x] || captured[y] {
+			return nil
+		}
+		return w.positionalInitializer([]*ast.Ident{left, right}, a.Rhs)
+	}
 	for _, stmt := range body.List {
 		var targets map[*types.Var][][]definition
 		if !unsafeJump {
-			targets = w.writeTargets(stmt)
+			if init := reassignment(stmt); init != nil {
+				assignments = append(assignments, init)
+				targets = make(map[*types.Var][][]definition)
+				for _, id := range init.names {
+					sym := w.info.Uses[id].(*types.Var)
+					targets[sym] = [][]definition{{{id: id}}}
+				}
+			} else {
+				targets = w.writeTargets(stmt)
+			}
 		}
 		// Reserve arm-local identifiers before visiting incoming reads.
 		for sym, arms := range targets {
@@ -417,8 +454,18 @@ func (w *workspace) localWrites(body *ast.BlockStmt) map[*ast.Ident]string {
 				}
 			}
 		}
+		// A grouped var spec may be read by the next spec in this statement.
+		var fresh *initializer
 		ast.Inspect(stmt, func(n ast.Node) bool {
 			switch id := n.(type) {
+			case *ast.AssignStmt:
+				if id == stmt && len(id.Lhs) == 2 {
+					fresh = w.shortInitializer(id)
+				}
+			case *ast.ValueSpec:
+				if _, direct := stmt.(*ast.DeclStmt); direct && len(id.Names) == 2 {
+					fresh = w.freshInitializer(id.Names, id.Values)
+				}
 			case *ast.TypeSwitchStmt:
 				if guard, ok := id.Assign.(*ast.AssignStmt); ok && len(guard.Lhs) == 1 {
 					if ident, ok := guard.Lhs[0].(*ast.Ident); ok {
@@ -449,6 +496,9 @@ func (w *workspace) localWrites(body *ast.BlockStmt) map[*ast.Ident]string {
 					if _, handled := names[id]; !handled || targets[sym] == nil {
 						names[id] = value.name
 						value.pending = nil
+						if fresh != nil && (id == fresh.names[0] || id == fresh.names[1]) {
+							value.pending = []*ast.Ident{id}
+						}
 					}
 				}
 			}
@@ -474,7 +524,7 @@ func (w *workspace) localWrites(body *ast.BlockStmt) map[*ast.Ident]string {
 			}
 		}
 	}
-	return names
+	return names, assignments
 }
 
 func (w *workspace) flow(expr ast.Expr, scope, dest string) {
@@ -563,8 +613,15 @@ func (w *workspace) visit(root ast.Node, scope string) {
 		case *ast.FuncDecl:
 			w.visit(v.Type, "")
 			if v.Body != nil {
-				w.locals = w.localWrites(v.Body)
+				locals, assignments := w.localWrites(v.Body)
+				w.locals = locals
 				fn := w.fn(w.info.Defs[v.Name])
+				if fn != "" {
+					// Later statements may have dropped either destination.
+					for _, init := range assignments {
+						w.bindInitializer(init, fn)
+					}
+				}
 				w.visit(v.Body, fn)
 				w.locals = nil
 			}

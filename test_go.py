@@ -1080,7 +1080,7 @@ func use(first, second int) int {
             *((c + name, "go_flows", "return:" + fn, 9) for name in ("left", "right", "spare")),
         ])
 
-    def test_unsupported_body_declarations_keep_only_independent_edges(self):
+    def test_body_reassignments_after_unsupported_declarations(self):
         source = b"""package rates
 func Pair(x int) (int, int) { return x, 0 }
 func triple() (int, int, int) { return 0, 0, 0 }
@@ -1103,8 +1103,14 @@ func use(x, y int, m map[int]int, indirect func() (int, int)) {
         edges = go_analysis.compile_files({"api.go": source})["api.go"]
         fn, pair = "go:api.go.use", "go:api.go.Pair"
         arg = f"value:{pair}:x"
+        call = source.index(b"a, b = Pair")
+        values = source.index(b"c, d = y")
         expected = [
             (arg, "go_flows", f"return:{pair}:0", 2),
+            (f"return:{pair}:0", "go_returns", f"value:{fn}:a@{call}", 8),
+            (f"return:{pair}:1", "go_returns", f"value:{fn}:b@{call}", 8),
+            (f"value:{fn}:y", "go_flows", f"value:{fn}:c@{values}", 11),
+            (f"value:{fn}:x", "go_flows", f"value:{fn}:d@{values}", 11),
             (fn, "go_calls", "go:api.go.triple", 13),
             (fn, "go_calls", "go:api.go.bare", 14),
             (f"return:{pair}:0", "go_returns", f"value:{fn}:p", 17),
@@ -1114,6 +1120,108 @@ func use(x, y int, m map[int]int, indirect func() (int, int)) {
             expected.extend([(fn, "go_calls", pair, line),
                              (f"value:{fn}:{name}", "go_flows", arg, line)])
         self.assertCountEqual(edges, expected)
+
+    def index_parallel_example(self, source):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "api.go").write_text(source)
+            db = sqlite3.connect(":memory:")
+            self.addCleanup(db.close)
+            self.assertEqual(engine.index(db, root, go=True)["errors"], [])
+            return db
+
+    def test_parallel_local_reads(self):
+        for second in ("a", "b"):
+            with self.subTest(second=second):
+                source = f"""package rates
+func use(x, y, z int) (int, int) {{
+    a, b := x, y
+    {{ b := z; _ = b }}
+    saved := a
+    a, b = b,
+        {second}
+    return a, b
+}}
+"""
+                db = self.index_parallel_example(source)
+                fn = "go:api.go.use"
+                c = f"value:{fn}:"
+                ret = f"return:{fn}:"
+                offset = source.index("a, b =")
+                a, b = (c + f"{name}@{offset}" for name in "ab")
+                inner = c + f"b@{source.index('b := z')}"
+                expected = [
+                    (c + "x", c + "a", 3), (c + "y", c + "b", 3),
+                    (c + "z", inner, 4), (c + "a", c + "saved", 5),
+                    (c + "b", a, 6), (c + second, b, 7),
+                    (a, ret + "0", 8), (b, ret + "1", 8),
+                ]
+                self.assertCountEqual(db.execute(
+                    "SELECT src, rel, dst, line FROM edges WHERE rel GLOB 'go_*'"),
+                    [(src, "go_flows", dst, line) for src, dst, line in expected])
+                for name in "xyz":
+                    for dest, origin, length in ((ret + "0", "y", 3),
+                                                 (ret + "1", "x" if second == "a" else "y", 3),
+                                                 (c + "saved", "x", 2)):
+                        self.check_paths(db, {}, c + name, dest, ["go_flows"] * length if name == origin else [])
+
+    def test_parallel_call_and_later_overwrite(self):
+        source = """package rates
+func Pair(n int) (int, int) { return n, n }
+func use(x, y, z int) (int, int) {
+    var a, b = x, y
+    a, b = (
+        Pair(
+            b))
+    b = z
+    return a, b
+}
+"""
+        fn, pair = "go:api.go.use", "go:api.go.Pair"
+        c, arg = f"value:{fn}:", f"value:{pair}:n"
+        b = c + f"b@{source.index('a, b = (')}"
+        db = self.index_parallel_example(source)
+        self.assertCountEqual(db.execute(
+            "SELECT src, rel, dst, line FROM edges WHERE rel GLOB 'go_*'"), [
+            (arg, "go_flows", f"return:{pair}:0", 2),
+            (arg, "go_flows", f"return:{pair}:1", 2),
+            (c + "y", "go_flows", c + "b", 4),
+            (fn, "go_calls", pair, 6),
+            (c + "b", "go_flows", arg, 7),
+            (f"return:{pair}:0", "go_returns", c + "a", 6),
+            (c + "z", "go_flows", b, 8),
+            (c + "a", "go_flows", f"return:{fn}:0", 9),
+            (b, "go_flows", f"return:{fn}:1", 9),
+        ])
+
+        for name in "xyz":
+            self.check_paths(db, {}, c + name, f"return:{fn}:0",
+                             ["go_flows"] * 3 + ["go_returns", "go_flows"] if name == "y" else [])
+            self.check_paths(db, {}, c + name, f"return:{fn}:1", ["go_flows"] * 2 if name == "z" else [])
+
+    def test_parallel_assignment_exclusions(self):
+        cases = [
+            "a, a = y, x", "a, _ = y, x", "a, global = y, x", "a, x = y, x",
+            "a, m[x] = y, x", "a, b, x = y, x, y", "a, b = indirect(x)",
+            "if x > 0 { a, b = y, x }", "a, b = y, x; _ = func() int { return b }",
+            "goto end; a, b = y, x; end:",
+        ]
+        source = "package rates\nvar global int\n"
+        for i, statement in enumerate(cases):
+            source += f"""func use{i}(x, y int, m map[int]int, indirect func(int) (int, int)) int {{
+    a, b := x, y
+    {statement}
+    return a + b
+}}
+"""
+        expected = []
+        for i in range(len(cases)):
+            fn = f"go:api.go.use{i}"
+            c = f"value:{fn}:"
+            for src, dst in (("x", "a"), ("y", "b")):
+                expected.append((c + src, "go_flows", c + dst, 4 + 5 * i))
+                expected.append((c + dst, "go_flows", "return:" + fn, 6 + 5 * i))
+        self.assertCountEqual(go_analysis.compile_files({"api.go": source.encode()})["api.go"], expected)
 
     def test_nested_pair_bindings(self):
         source = b"""package rates
@@ -1508,8 +1616,14 @@ func use(x int, m map[int]int, ch chan int, v any, f func(int) (int, int)) {
                 with self.subTest(imported=imported, forwarded=forwarded):
                     self.check_pair_return_swap(imported=imported, forwarded=forwarded, local_var=True)
 
+    def test_reassigned_pair_return_swap(self):
+        for imported in (False, True):
+            for forwarded in (False, True):
+                with self.subTest(imported=imported, forwarded=forwarded):
+                    self.check_pair_return_swap(imported=imported, forwarded=forwarded, reassigned=True)
+
     def check_pair_return_swap(self, *, imported, forwarded=False, ordinary=False, nested=False,
-                               clause=None, local_var=False):
+                               clause=None, local_var=False, reassigned=False):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "repos"
             shop = root / "shop"
@@ -1526,7 +1640,14 @@ func use(x int, m map[int]int, ch chan int, v any, f func(int) (int, int)) {
                 header += '\nimport "example.local/shop/pricing"'
                 prefix = "pricing."
             callee = "Wrap" if forwarded else prefix + "Pair"
-            if local_var:
+            if reassigned:
+                call_line, range_line = 5, 8
+                selection = f"""    chosen, spare := items, items
+    chosen, spare = (
+        {callee}(items))
+    selected := chosen
+    _ = spare"""
+            elif local_var:
                 call_line, range_line = 4, 7
                 selection = f"""    var chosen, spare map[int]int = (
         {callee}(items))
