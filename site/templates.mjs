@@ -102,6 +102,24 @@ python3 -m depvoyage query "partial order cancellation"</code></pre></div>
       "Trace failed requests, spot resends and inspect the evidence for a likely cause.",
       "investigation.html#automated-root-cause-analysis",
     ],
+    [
+      lens,
+      "Agent context",
+      "Find a handler, trace its callers and read the source at the deployed commit.",
+      "context.html",
+    ],
+    [
+      icon('<path d="M5 3h14v18H5zM8 8h8M8 12h4M10 16l2 2 4-4"/>'),
+      "Change review",
+      "Compare two revisions and check API and event contracts before merging.",
+      "context.html#review-a-change",
+    ],
+    [
+      icon('<path d="M3 3v18h18M8 17v-5m5 5V6m5 11V9"/>'),
+      "Agent evaluation",
+      "Compare file accuracy and token use across 80 trials on Spring PetClinic.",
+      "shadow.html",
+    ],
   ]
     .map(
       ([svg, title, body, url]) =>

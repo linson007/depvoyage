@@ -23,7 +23,7 @@ DepVoyage gives coding agents a way to trace dependencies across repositories an
 
 **Combined result** The agent sees 19 relationships supported by 26 citations. The warehouse rule blocks a partial release. Three carrier endpoints still need confirmation. These are results for the [fictional five-repository lab](architecture/PROVIDERS.md#what-changes-with-each-input).
 
-DepVoyage also runs independently. The native engine indexes local sources in SQLite and exposes 17 read-only MCP tools. No LLM or hosted database is required.
+DepVoyage also runs independently. The native engine indexes local sources in SQLite and exposes 24 read-only MCP tools. No LLM or hosted database is required.
 
 **Status** Local developer preview. DepVoyage finds candidate relationships. Review the cited evidence before treating a dependency as real.
 
@@ -186,6 +186,13 @@ Try this request against the demo.
 
 | MCP tool | Inputs | Result |
 |---|---|---|
+| `locate_code` | query, optional kind, mode and limit | Find files by HTTP method and path, topic or identifiers |
+| `search_code` | query, optional strategy and limit | Ranked source pointers in an opt-in code index |
+| `file_at` | path, revision_id, optional line and count | Bounded source lines at an indexed commit or file digest |
+| `find_symbol` | symbol, optional limit | Exact region names and candidate graph IDs |
+| `symbol_occurrences` | symbol, optional limit and versions | SCIP definitions, implementations and references from binary or JSON exports |
+| `references` | node, optional kind and mode | One-hop callers, implementations, consumers or all adjacent edges |
+| `reconcile` | node, optional mode | Static, declared and observed evidence for directed pairs, grouped by source and target |
 | `investigate_change` | requirement, optional conditions, capability, mode and token_budget | Prioritized decisions, citations and omitted item count |
 | `inspect_flow` | Python, Java, TypeScript or Go path and line | Statement graph, local definitions, control dependencies and nested regions |
 | `diagnose_incident` | trace, environment and optional window | [Automated root-cause analysis](architecture/INVESTIGATION.md#automated-root-cause-analysis), evidence, possible callers and next checks |
@@ -206,6 +213,21 @@ Try this request against the demo.
 
 The equivalent CLI subcommands use the same names except `analyze_impact`, which is `query`. Use `--help` for argument order. Directions are `both`, `forward` or `backward`. Follow exact node identifiers from the response. The server implements [MCP stdio](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports).
 
+## Retrieve context for a particular change
+
+[Agent context guide](architecture/CONTEXT.md) covers pinned Git revisions, independent PR views, deployment investigations, source retrieval, provider enrichment and review evaluation. See the [Spring agent comparison](architecture/SHADOW.md) and [HTTP gateway](GATEWAY.md#streamable-http). A native example with no external services follows.
+
+```sh
+work=$(mktemp -d)
+python3 -m depvoyage --db "$work/code.sqlite" index example --code
+python3 -m depvoyage --db "$work/code.sqlite" locate_code topic:order.cancelled
+python3 -m depvoyage --db "$work/code.sqlite" search_code cancel_order
+python3 -m depvoyage --db "$work/code.sqlite" find_symbol release_inventory
+python3 -m depvoyage --db "$work/code.sqlite" references topic:order.cancelled --kind consumers
+```
+
+**Source retention** The optional `--code` setting retains complete supported source files in SQLite and enables `file_at` for authorized readers. Keep it off for evidence-only deployments. Repeat indexing options during refreshes.
+
 ## Index local repositories
 
 ```sh
@@ -217,7 +239,7 @@ python3 -m depvoyage --db committed.sqlite query "release inventory"
 Use the environment with the grammar packages when needed. Repeat the same indexing command to refresh.
 
 - **Filesystem mode** reads eligible working files, including uncommitted files, and hashes them to detect changes. Git ignore patterns do not apply. Keep private inputs outside the root.
-- **Git mode** accepts a single checkout or a folder containing immediate child checkouts. It reads regular blobs from HEAD, skips unchanged commits and uses tree differences for subsequent updates. It excludes staged, unstaged, untracked and loose files, symlinks and submodules. A sparse checkout may include committed paths outside the visible worktree.
+- **Git mode** accepts a single checkout or a folder containing immediate child checkouts. It reads regular blobs from HEAD or the requested commit and reuses identical Git objects within a bounded batch cache, skips unchanged commits and uses tree differences for subsequent updates. It excludes staged, unstaged, untracked and loose files, symlinks and submodules. A sparse checkout may include committed paths outside the visible worktree.
 - **Consistency** requires a stable root. Removing a checkout removes its facts. A missing base commit triggers a rebuild for that checkout. A failed Git read rolls back the refresh. Parse failures clear stale facts for that file and appear under `errors`. Check that field before relying on results.
 - **Storage** includes file digests, node identifiers, evidence lines up to 400 characters and Git commit IDs in Git mode. The first refresh of an older index rebuilds its contents. Queries read a SQLite snapshot without opening source files.
 
@@ -253,11 +275,14 @@ Repeat `--allow` to restrict returned evidence to exact top-level directories. O
 
 ## What the graph represents
 
-**Index upgrade** Run your usual index command once after upgrading to format 29. It rebuilds earlier indexes. Rebuild and republish replicas from matching shards. Install [language dependencies](CONTRIBUTING.md#run-locally) for Go, Java, JavaScript registration parsing and YAML.
+**Index upgrade** Run your usual index command once after upgrading to format 30. It rebuilds earlier indexes. Rebuild and republish replicas from matching shards. Install [language dependencies](CONTRIBUTING.md#run-locally) for Go, Java, JavaScript registration parsing and YAML.
 
 - **Python** follows recognized routes, HTTP calls, topic publishers and subscribers, [imported functions](architecture/COMPILER.md#python-imports-and-argument-flow) and [local values and branch guards](architecture/SLICES.md#python-local-values).
 - **Java** recognizes common Spring mapping annotations, KafkaListener, kafkaTemplate.send and selected restTemplate methods. **TypeScript** recognizes consumer.subscribe and producer.send with literal topic objects, fetch and axios verbs. **Go** recognizes http.Get, Post and PostForm. These syntax patterns do not resolve receiver types or overloads.
 - **gRPC** links Go clients to registered Go methods and selected JavaScript `addService` handlers through the fully qualified service and method. It uses checked-in `*_grpc.pb.go` constants and `go.mod` within one top-level folder. Protobuf service declarations add contract evidence. Dynamic dispatch and generated files missing from the checkout can leave gaps.
+- **Spring Feign** recognizes literal service names and optional paths on `@FeignClient` interfaces with supported verb mappings. A configured URL or dynamic host stays unresolved. A matching Spring service name and controller in the conventional Java layout can supply the handler. Bare verb annotations inherit the class route. Use `--springdoc` for [revision-bound generated contracts](architecture/CONTEXT.md#run-compatibility-checks-in-ci).
+- **Spring YAML** reads scalar topic and URL settings in `application.yml` and `application.yaml`. Use `--spring-profile qa` for a simple in-file selector and matching `application-qa.yml`, `.yaml` or `.properties` overrides. Environment overrides and compound selectors need verification.
+- **Maven and Avro** connect literal compile/runtime coordinates in `pom.xml` and identify named top-level records in `.avsc`. Parent builds, dependency management and runtime compatibility require external evidence. A package match can cross versions.
 - **Spring WebClient** matches a builder call with a literal URI or string field default to the HTTP verb, service name and normalized controller path. Runtime configuration and proxy rewrites may change the destination. [See the supported forms and limitations](architecture/PUBLIC_BENCHMARK.md#service-resolution).
 - **HTTP wrappers** with `--java` can connect a literal hostname and route from a URI getter to a wrapper using Spring RequestEntity and exchange. Explicit Spring RequestMapping verbs and selected Go kit registrations can supply the handler. These are [inferred service links](architecture/PUBLIC_BENCHMARK.md#how-a-service-link-is-inferred).
 - **Commerce workflows** include Python imports called inside methods of top-level classes and, with `--typescript`, selected named Medusa SDK step and workflow calls. Dynamic dispatch and arbitrary factories remain unresolved.
@@ -269,7 +294,7 @@ Repeat `--allow` to restrict returned evidence to exact top-level directories. O
 
 ### Add partner and runtime evidence
 
-Use a file ending in `.depvoyage.jsonl` with one JSON object per line. Use typed identifiers copied from a query. Supported relations are `alias`, `implements`, `constraint`, `maps_to`, `requires`, `observed_call`, `owned_by`, `blocks` and `supports`. [Policy rules](architecture/PROVIDERS.md#business-capability-registry) are scoped to endpoint and capability. Observations require an environment and timezone-aware timestamp. Keep observation lines within 400 characters.
+Use a file ending in `.depvoyage.jsonl` with one JSON object per line. Use typed identifiers copied from a query. Supported relations are `declared_call`, `alias`, `implements`, `constraint`, `maps_to`, `requires`, `observed_call`, `owned_by`, `blocks` and `supports`. [Policy rules](architecture/PROVIDERS.md#business-capability-registry) are scoped to endpoint and capability. Observations require an environment and timezone-aware timestamp. Keep observation lines within 400 characters.
 
 ```json
 {"source":"field:Reservation.units","relation":"requires","target":"type:integer"}
@@ -281,7 +306,7 @@ To import an OTLP JSON export, write a new manifest in a trusted working directo
 python3 -m depvoyage.import_traces /path/to/export.json --environment staging > /path/to/checkouts/operations/observations.depvoyage.jsonl
 ```
 
-The converter keeps the latest HTTP client span per service and URL, drops query strings and fragments and ignores credential-bearing URLs. It skips explicitly different environments and uses the supplied environment for untagged resources. Review URL paths for sensitive values. Use a separate index per environment. Imported observations describe past traffic. No collector runs in the background.
+The converter keeps the latest HTTP client span per service, method and URL, drops query strings and fragments and ignores credential-bearing URLs. It skips explicitly different environments and uses the supplied environment for untagged resources. Review URL paths for sensitive values. Use a separate index per environment. Imported observations describe past traffic. No collector runs in the background.
 
 ## Validation
 

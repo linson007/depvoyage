@@ -22,6 +22,7 @@ const groups = {
   "Get started": {
     "README.md": "Overview & setup",
     "architecture/README.md": "Product walkthrough",
+    CONTEXT: "Agent context",
     tools: "MCP reference",
     "CHANGELOG.md": "Project updates",
   },
@@ -41,6 +42,7 @@ const groups = {
     "SECURITY.md": "Security",
   },
   Evaluate: {
+    SHADOW: "Agent evaluation",
     PUBLIC_BENCHMARK: "Public benchmarks",
     EVALUATION: "Cross-repository study",
     TEAM: "Team load tests",

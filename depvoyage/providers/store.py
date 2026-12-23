@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS provider_links(
  key TEXT PRIMARY KEY,provider TEXT,src TEXT,rel TEXT,dst TEXT,path TEXT,line INTEGER,
  digest TEXT,peer TEXT,peer_digest TEXT,revision TEXT,peer_revision TEXT,
  confidence TEXT,ref TEXT,artifact TEXT,imported TEXT,verification TEXT);
+CREATE TABLE IF NOT EXISTS provider_details(key TEXT PRIMARY KEY, details TEXT);
 CREATE INDEX IF NOT EXISTS provider_src ON provider_links(src);
 CREATE INDEX IF NOT EXISTS provider_dst ON provider_links(dst);
 CREATE TABLE IF NOT EXISTS provider_terms(term TEXT,node TEXT,key TEXT,PRIMARY KEY(term,node,key));
@@ -72,6 +73,7 @@ class Index:
 
 def ingest(db, provider, artifact, *, attest=False):
     """Replace one export atomically. A failed import preserves the previous generation."""
+    from depvoyage.context import endpoint_key
     from depvoyage.graph import terms
 
     if not db.execute("SELECT 1 FROM sqlite_master WHERE name='files'").fetchone():
@@ -139,6 +141,12 @@ def ingest(db, provider, artifact, *, attest=False):
                     duplicates += 1
                     continue
                 seen.add(key)
+                db.execute(
+                    "INSERT OR REPLACE INTO provider_details VALUES(?,?)",
+                    (key, json.dumps(row.details or {})),
+                )
+                if route := endpoint_key(row.target, row.relation):
+                    db.execute("INSERT OR IGNORE INTO provider_terms VALUES(?,?,?)", (route, row.target, key))
                 if previous.get(key) == digest:
                     continue
                 db.execute(
@@ -154,7 +162,7 @@ def ingest(db, provider, artifact, *, attest=False):
         except (KeyError, TypeError, AttributeError, OverflowError) as exc:
             raise ValueError("Invalid provider record") from exc
         removed = previous.keys() - seen
-        for table in ("provider_terms", "provider_links"):
+        for table in ("provider_terms", "provider_details", "provider_links"):
             db.executemany(f"DELETE FROM {table} WHERE key=?", ((key,) for key in removed))
     return {
         "provider": provider,
@@ -253,4 +261,8 @@ def evidence(db, key):
     result = next(links(db, "p.key=?", (key,)), None)
     if result is None:
         raise ValueError("Provider evidence unavailable or changed")
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='provider_details'").fetchone():
+        row = db.execute("SELECT details FROM provider_details WHERE key=?", (key,)).fetchone()
+        if row:
+            result["details"] = json.loads(row[0])
     return result

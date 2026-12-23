@@ -171,7 +171,8 @@ class Federation(unittest.TestCase):
             data = subprocess.check_output(
                 [
                     sys.executable,
-                    "-m", "depvoyage.gateway",
+                    "-m",
+                    "depvoyage.gateway",
                     "relay",
                     "--socket",
                     str(self.address),
@@ -196,4 +197,68 @@ class Federation(unittest.TestCase):
         self.assertIn("error", invoke())
         self.token_file.write_text(self.sign(self.rotated))
         self.assertIn("result", invoke())
+        self.assertNotIn(token, self.audit.read_text())
+
+    def test_stateless_http_resource(self):
+        import asyncio
+
+        from depvoyage.http_gateway import DISCOVERY, Application
+
+        origin = "https://graph.example"
+        resource = origin + "/mcp"
+        app = Application(self.db, self.policy, self.audit, self.issuer, origin, "https://id.example")
+
+        def send_request(token=None, path="/mcp", method="POST", body=None, extra=()):
+            frames = []
+
+            async def receive():
+                return {
+                    "type": "http.request",
+                    "body": body if body is not None else json.dumps(self.request).encode(),
+                }
+
+            async def send(frame):
+                frames.append(frame)
+
+            headers = [
+                (b"host", b"graph.example"),
+                (b"accept", b"application/json, text/event-stream"),
+                (b"content-type", b"application/json"),
+                *extra,
+            ]
+            if token:
+                headers.append((b"authorization", b"Bearer " + token.encode()))
+            asyncio.run(
+                app({"type": "http", "method": method, "path": path, "headers": headers}, receive, send)
+            )
+            return frames[0]["status"], dict(frames[0]["headers"]), frames[1]["body"]
+
+        status, headers, _ = send_request()
+        self.assertEqual(status, 401)
+        self.assertIn(b"resource_metadata", headers[b"www-authenticate"])
+        self.assertEqual(
+            json.loads(send_request(path=DISCOVERY + "/mcp", method="GET")[2])["resource"], resource
+        )
+        self.assertEqual(send_request(method="GET")[0], 405)
+        self.assertEqual(send_request(self.sign())[0], 401)
+        policy = json.loads(self.issuer.read_text())
+        policy["audience"] = resource
+        self.issuer.write_text(json.dumps(policy))
+        token = self.sign(aud=resource)
+        status, _, output = send_request(token)
+        self.assertEqual(status, 200)
+        self.assertIn(b"fulfilment", output)
+        self.assertNotIn(b"shipping/", output)
+        self.assertNotIn(b"orders/", output)
+        self.assertEqual(
+            send_request(token, body=b'{"jsonrpc":"2.0","method":"notifications/initialized"}')[0], 202
+        )
+        self.assertEqual(send_request(token, extra=[(b"origin", b"https://unrelated.example")])[0], 403)
+        self.assertEqual(send_request(token, extra=[(b"authorization", b"Bearer other")])[0], 400)
+        self.assertEqual(send_request(token, extra=[(b"mcp-protocol-version", b"unknown")])[0], 400)
+        self.assertEqual(send_request(token, body=b"x" * 65537)[0], 413)
+        self.assertEqual(send_request(token, body=b"[]")[0], 400)
+        policy["subjects"] = {}
+        self.issuer.write_text(json.dumps(policy))
+        self.assertEqual(send_request(token)[0], 401)
         self.assertNotIn(token, self.audit.read_text())

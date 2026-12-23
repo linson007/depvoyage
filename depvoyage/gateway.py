@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from depvoyage import engine, graph
+from depvoyage.json_util import unique
 
 MAX_REQUEST = 65536
 
@@ -45,13 +46,6 @@ def check_file(info, private=False):
         or info.st_mode & (0o077 if private else 0o022)
     ):
         raise PermissionError("Check ownership and mode of gateway files")
-
-
-def unique(pairs):
-    obj = dict(pairs)
-    if len(obj) != len(pairs):
-        raise ValueError("Duplicate policy key")
-    return obj
 
 
 def grants(path, uid):
@@ -102,16 +96,20 @@ def audit(path, uid, request, outcome, elapsed):
             raise OSError("Incomplete audit entry")
 
 
-def authorized(db_path, policy, log, uid, request, federation=None, token=None):
+def authorized(
+    db_path, policy, log, uid, request, federation=None, token=None, *, resource=None, issuer=None
+):
     started = time.monotonic()
     try:
         allowed = grants(policy, uid)
         if federation is not None:
             from depvoyage import identity
 
-            subject = validated(identity.verify(federation, token, check_file, unique))
+            subject = validated(
+                identity.verify(federation, token, check_file, unique, resource=resource, issuer=issuer)
+            )
             allowed = validated(sorted(set(allowed).intersection(subject)))
-        elif token is not None:
+        elif token is not None or resource is not None:
             raise PermissionError("Federation is disabled")
     except (OSError, ValueError, RecursionError, ImportError):
         outcome = "denied"

@@ -65,11 +65,13 @@ def folders_for_token(policy, token):
     return policy["subjects"][claims["sub"]]
 
 
-def verify(path, token, check_file, unique):
+def verify(path, token, check_file, unique, *, resource=None, issuer=None):
     try:
         with path.open() as handle:
             check_file(os.fstat(handle.fileno()))
             policy = json.load(handle, object_pairs_hook=unique)
+        if resource is not None and (policy["audience"] != resource or policy["issuer"] != issuer):
+            raise PermissionError("Unexpected resource policy")
         return folders_for_token(policy, token)
     except (jwt.PyJWTError, ValueError, TypeError, AttributeError, KeyError, OverflowError) as exc:
         raise PermissionError("Invalid access grant") from exc

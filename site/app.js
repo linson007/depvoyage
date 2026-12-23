@@ -39,11 +39,13 @@ const dialog = one("dialog");
 const input = one("dialog input");
 const results = one(".results");
 function filter() {
-  const words = input.value.toLowerCase().trim().split(/\s+/);
+  const query = input.value.toLowerCase().trim().replaceAll("_", " ");
+  const words = query.split(/\s+/);
   results.replaceChildren();
   for (const [title, group, url] of window.sections) {
-    const text = (title + " " + group).toLowerCase().replaceAll("_", " ");
-    if (!words.every((word) => text.includes(word.replaceAll("_", " ")))) continue;
+    const name = title.toLowerCase().replaceAll("_", " ");
+    const text = name + " " + group.toLowerCase().replaceAll("_", " ");
+    if (!words.every((word) => text.includes(word))) continue;
     const link = document.createElement("a");
     link.href = url;
     link.textContent = title;
@@ -51,7 +53,8 @@ function filter() {
     subtitle.textContent = group;
     link.append(subtitle);
     link.onclick = () => dialog.close();
-    results.append(link);
+    if (name === query) results.prepend(link);
+    else results.append(link);
   }
   if (!results.children.length) results.textContent = "No matching sections. Try “gateway” or “impact”.";
   results.scrollTop = 0;

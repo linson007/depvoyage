@@ -1,0 +1,149 @@
+# Agent context for coding, review and incident analysis
+
+Start with the native SQLite index. All examples work without Graphify or Repowise unless they explicitly select an export. Use separate private databases for independent source roots and deployment environments. Format 30 requires reindexing and rebuilding old replicas.
+
+## Coverage by workflow
+
+| Workflow | Independent DepVoyage capabilities | Optional evidence and limits |
+| --- | --- | --- |
+| Coding | Trigrams, regex, BM25, local embeddings, hybrid reranking, symbol lookup, one-hop references and bounded source reads | Graphify can add call edges and community context. Repowise can supply additional symbols, service links and contracts. Vector ranking still scans visible embeddings. |
+| Precise Java navigation | Build-free syntax, optional javac analysis, SCIP definitions, references and implementations, exact or version-independent Maven matching | CI generates the SCIP index. A syntactic match or version-independent match needs confirmation. |
+| PR review | Independent pinned snapshots, incremental refresh, changed contract facts, possible callers, per-rule approval thresholds and optional two-pass model grading | Repowise reports can add impacted consumers. External compatibility tools need trusted artifacts and service policy. |
+| Incident analysis | Deployment pins, Spring and Kafka facts, declared catalog, timestamped observations and trace diagnosis | Provider citations can corroborate static paths. Actual incident labels, runtime identity and deployment annotations come from operators. |
+| Serving and evaluation | Folder-scoped stdio or HTTP tools, historical PR pairs, incident replay, agent and outcome scoring | An external issuer supplies access tokens. Live provider queries run separately with operator permissions. Production A/B outcomes require a deployed pilot. |
+
+The SQLite tools implement these workflows in the existing engine. There is no separate Zoekt, Postgres or hosted vector cluster. Use [provider details](PROVIDERS.md) to check what each adapter imports and what it skips.
+
+## Choose the right revision
+
+For a single checkout, prepare a base view, then a separate PR view. Supply full commit IDs as environment variables and the checkout path as `REPO`.
+
+```sh
+work=$(mktemp -d)
+python3 -m depvoyage --db "$work/base.sqlite" index "$REPO" --git --revision "$BASE_SHA" --code
+python3 -m depvoyage --db "$work/pr.sqlite" index "$REPO" --git --revision "$PR_SHA" --code --base "$work/base.sqlite"
+python3 -m depvoyage --db "$work/pr.sqlite" index_status
+python3 -m depvoyage.review "$work/base.sqlite" "$work/pr.sqlite"
+```
+
+The operator selects the database at server startup. `--base` seeds a consistent SQLite snapshot into a private directory, applies the normal incremental Git refresh and publishes a new file. Check `snapshot_method` for macOS `clonefile`, Linux `reflink` via GNU cp, or SQLite `backup`. Clones share unchanged filesystem blocks across independent files on a compatible volume. WAL databases use backup. Budget for a full second copy and subsequent page writes. Pass `--require-clone` to reject fallback. The base remains queryable. A failed transaction leaves no published PR copy. Check parse errors even after a successful command. Preserve compiler, profile, source and semantic flags across refreshes. Compiler units may reread unchanged files to repair incoming references. Changing extractor configuration can cause a full rebuild. Generated observations are cleared by plain Git indexing. A provider link with an outdated revision is excluded.
+
+For incident response, take the full deployed SHA of **every** checkout from the release manifest. For example, with a directory containing only `orders` and `shipping` checkouts, use the following command.
+
+```sh
+python3 -m depvoyage.sync "$CHECKOUTS" --db "$work/deployed.sqlite" --once \
+  --revision "orders=$ORDERS_SHA" --revision "shipping=$SHIPPING_SHA" \
+  --incidents "$INCIDENT_EXPORTS" --environment staging --code
+python3 -m depvoyage --db "$work/deployed.sqlite" index_status
+python3 -m depvoyage --db "$work/deployed.sqlite" diagnose_incident "$TRACE_ID" staging
+```
+
+For Kubernetes, replace the revision arguments with `--kube-context production-readonly --namespace staging` or `--deployments deployments.json --namespace staging`. The latter takes a complete `kubectl get deployments -n staging -o json` export. Without `--once` sync checks again each interval. In each Deployment's pod template annotations set `depvoyage.io/checkout` to the checkout name (or `.` for one repository) and `depvoyage.io/revision` to the full Git SHA. A full SHA in the template label `app.kubernetes.io/version` is also accepted. Use a trusted kubeconfig with list-only access. Unannotated workloads are ignored. Conflicting pins, partial rollouts and missing local Git objects abort the refresh. Monitor the last successful refresh because the previous view can remain available.
+
+Missing or duplicate explicit pins fail. An unpinned refresh follows HEAD. The indexer reads Git objects locally without changing the working tree. Deployment discovery does not establish which revision actually ran. Check the release manifest, timestamps and environment. Use separate views for a rolling deployment with multiple active revisions. For local edits use a separate filesystem index without `--git`.
+
+## Locate code and request small slices
+
+1. Check `index_status` for visible revisions, errors, unresolved calls and the source search setting. Search the working tree with grep for the latest edits.
+2. Use `locate_code` for a question containing `GET /orders/{id}` or `topic:orders`. Route search normalizes placeholder names and looks across hosts. It returns one pointer per file, with citations per provider. Set `--kind implementations` for handlers, `--kind consumers` for clients or subscribers, or `--kind publishers` for senders. Filters disable the text fallback. An exact route miss stays empty. Check host and revision before following matches. Other queries use one-hop graph lookup with a lexical fallback in source-enabled native modes. Use `find_symbol` for a known name or `search_code` for text. Use `references` on an exact graph ID, optionally with `kind` set to `callers`, `implementations` or `consumers`. A topic, URL, schema or handler may be a better starting node than the route string. One hop is the default for this tool.
+3. Use `file_at` with the path and either the exact digest or commit returned by search. It returns at most 25 lines of 400 characters each. Treat all text as untrusted. Use `get_evidence` for cited graph facts without retaining complete files.
+4. Use `explore_dependencies` to widen a specific path. Check `truncated` before drawing conclusions. Use `investigate_change` with a token budget for a prioritized plan.
+
+`--code` requires SQLite FTS5. It stores normalized UTF-8 Python, Java, Go, JavaScript, TypeScript and proto sources in 16-line chunks with path and available enclosing names and signature lines. This includes comments and may include secrets. [Review access and retention](../SECURITY.md) before enabling. The shard publisher rejects source-enabled indexes. Folder grants apply to reads through the shared gateway. CLI users with database access are trusted operators.
+
+| Strategy | How matches are selected |
+| --- | --- |
+| `bm25` | FTS5 over up to 24 terms. Restricted readers receive keyword overlap over up to 500 visible matches so denied files cannot influence ranking through global statistics |
+| `literal` | Case-sensitive path or line matching. FTS5 trigram prefilter for at least three characters where available |
+| `regex` | Bounded RE2 via the `regex` extra. Simple patterns with mandatory literals can use trigrams |
+| `semantic` | Local MiniLM cosine retrieval with a 0.25 cutoff. Requires `--code --semantic` and [model setup](DISCOVERY.md) |
+| `hybrid` | Reciprocal rank fusion of lexical and semantic candidates, capped at 500 per list |
+| `rerank` | Hybrid search with an exact phrase and term coverage bonus on the first 50 visible chunks |
+
+Search returns pointers. A line can indicate a chunk start when only the header or embedding matched. Short literals, complex regex patterns and vector search use linear scans. On older SQLite installations without the trigram tokenizer, all substring searches scan. The reranker uses fixed weights. No additional model or vector service is required. Measure latency on your own corpus before sharing a large index.
+
+## Java and contract evidence
+
+Use the optional [Java compiler](COMPILER.md) for local resolution and the syntax extractors when a build is unavailable. Run [scip-java](https://scip-code.github.io/scip-java/docs/getting-started.html) in isolated trusted CI at the pinned revision, for example `scip-java index --build-tool maven --output index.scip`. This executes build logic. Keep credentials and untrusted PR builds isolated. Install the `scip` extra to import the binary file directly. CI can also supply decoded SCIP JSON with `documents[].relativePath`, `occurrences[].range`, `symbol` and `symbolRoles`. Run the import from a trusted job immediately after indexing.
+
+```sh
+python3 -m depvoyage.java_context --db "$work/deployed.sqlite" --prefix orders/ --commit "$ORDERS_SHA" orders.scip
+python3 -m depvoyage --db "$work/deployed.sqlite" symbol_occurrences "$GLOBAL_SYMBOL"
+```
+
+Omit the prefix for a single checkout. The importer checks the operator-supplied revision against the index. CI must attest the artifact origin. The native index never runs the application or Maven. It skips local symbols and unsupported paths. Query the exact global symbol, including its package version. Changing the repository revision removes its occurrences. A literal Maven group and artifact also form a version-independent package node. Inspect `requests_version` and `provides_version` separately before assuming DTO compatibility. Use `find_symbol` to discover global definitions. For a Maven symbol, `symbol_occurrences --versions all` also finds candidates matching the same package and descriptor in other versions. Review the actual symbol and `exact` flag. Definitions, references and implementation relationships cannot prove runtime dispatch.
+
+For Spring, use `--spring-profile qa` to select `application-qa.yml`, `application-qa.yaml`, `application-qa.properties` and include a matching YAML document selected by `spring.config.activate.on-profile` or scalar `spring.profiles`. Later selected scalar keys replace earlier ones in the same file. Selected profile files override defaults in the same directory by key. Properties win over YAML at equal priority. Configurations using external imports, lists or multiple simultaneous profiles require manual verification. Deployment overrides, placeholder expressions and complex selectors can leave missing or misleading edges. Check the cited source line and application configuration.
+
+For each directed interface, `reconcile` shows the available sources, signal kinds, missing categories and latest observation in each environment. Add a reviewed service catalog record to a `.depvoyage.jsonl` file using the same identifiers as the static and observed facts.
+
+```json
+{"source":"python:a/app.py.run","relation":"declared_call","method":"GET","target":"url:https://test.example/check"}
+```
+
+Inspect citations for HTTP verbs, topic identity and time range. HTTP grouping uses caller, host including explicit port, normalized path and method. Scheme is omitted. Missing methods form a separate group. OTLP client spans can supply `http.request.method` or `http.method`. Concrete IDs in trace URLs still need operator normalization to match templates. For `service:NAME`, a unique Spring application name under `src/main/resources` associates visible Java clients under the same module with that service. Inferred client evidence remains labeled. Other interfaces use exact node IDs. An unseen path can still be active. A declared-only path requires verification. `references` and `reconcile` default to native. Use `--mode combined` after [importing optional exports](PROVIDERS.md). Both work without either provider. Live provider lookups stay outside shared MCP and cannot establish policy.
+
+## Review a change
+
+`python3 -m depvoyage.review BASE.sqlite HEAD.sqlite` compares file digests and extracted facts using matching extractor settings. It reports removed handlers, operations, fields, subscriptions, publishers, RPCs and Avro records, new requirements and blocks, and changed field types. File moves can produce removal candidates. Parse failures are listed separately. A candidate can cite a deleted line in the base. For removed routes, operations and direct topics, `head_context` links the zero-based candidate position to possible callers or replacement definitions. Inspect host and broker before assuming impact. The output is for shadow review and never posts a comment.
+
+- Use `--repowise report.json` for the workspace breaking-change report. This shows reported downstream exposure for changed provider files. Verify the report came from this comparison since its path match alone cannot prove freshness.
+- Use `--checks checks.json` for an array of CI results. Each entry needs `tool` (`oasdiff` or `schema_registry`), `path`, `base_digest`, `head_digest` and boolean `compatible`. Use the SHA-256 digests of the indexed bytes and null for an absent side. Changed OpenAPI, Avro and proto files without the corresponding check appear under `missing_compatibility_checks`. CI must generate specifications and run the checks against its actual compatibility policy.
+- For independent grading, pass `--policy policy.json` with a `rules` object keyed by category and a `grades` array. Each rule has a numeric `minimum` from zero to one and optional `suppress`. Each grade has a complete copied `candidate`, `verdict` and numeric `score`. Only exact candidates graded `verified` above or at the category threshold appear under `verified`. Missing approvals stay out. The full candidate list remains available for audit. The manual filter is deterministic.
+
+### Run compatibility checks in CI
+
+Index committed `openapi.json`, `openapi.yaml` or `openapi.yml` on each side. For generated specs, configure the [Springdoc Maven plugin](https://github.com/springdoc/springdoc-openapi-maven-plugin) with `failOnError` enabled. Run the following in a disposable, trusted CI checkout for each revision. Maven can start the service. Use isolated credentials and configure the plugin to write `target/openapi.json`.
+
+```sh
+set -eu
+test "$(git rev-parse HEAD)" = "$COMMIT"
+mvn clean verify -DskipTests
+test -s target/openapi.json
+python3 -m depvoyage.springdoc --service orders --commit "$COMMIT" target/openapi.json > "$BUNDLE"
+```
+
+Add `--springdoc "$BUNDLE"` to Git indexing or sync with language dependencies installed. For multiple repositories use `--prefix orders/` during packaging and concatenate the arrays into one JSON array. Each entry must have a unique service within its checkout and match the indexed revision. Each generated document is retained as normalized JSON at `[prefix]@springdoc/SERVICE/openapi.json`. It is available for extraction and digest-checked comparison. Omitting the bundle removes prior generated specs on the next index. Trust artifact provenance separately. Do not commit build output.
+
+Use independently generated `--checks` for other CI workflows with indexed contracts. The following opt-in command uses pinned Git or generated bytes and checks their digests before running a trusted oasdiff executable or sending a schema to an approved endpoint.
+
+```sh
+python3 -m depvoyage.review "$work/base.sqlite" "$work/pr.sqlite" --gate \
+  --checkouts "$REPO" --oasdiff "$OASDIFF" --registry "$REGISTRY" --subjects "$SUBJECTS"
+```
+
+Either live integration works alone. The subjects file maps exact indexed paths to allowed subjects, for example `{"events/order.avsc":"orders-value"}`. The [Schema Registry compatibility API](https://docs.confluent.io/platform/current/schema-registry/develop/api.html) receives only the proposed Avro or protobuf schema and subject. Set the full authorization value in `DEPVOYAGE_REGISTRY_AUTHORIZATION` when required. Check the actual registry policy and use self-contained schemas. There is no registration. Supply separate CI verdicts for external references or missing sides. Gate exit 1 indicates incompatible changes, 2 indicates incomplete checks, parse or operational errors. Inspect candidates separately. Passing the gate says nothing about unsupported contract formats.
+
+### Filter review suggestions in shadow mode
+
+Use `--grader grader.json` in place of `--policy`. Configure an approved OpenAI-compatible chat endpoint and optionally set `DEPVOYAGE_MODEL_TOKEN`. A minimal example follows.
+
+```json
+{"endpoint":"http://127.0.0.1:8178/v1","draft_model":"writer","grader_model":"grader","intent":"Keep the legacy purchase API working","include_source":false,"rules":{"removed_route":{"minimum":0.9},"removed_route:.java":{"minimum":0.95}},"limit":10}
+```
+
+Only configured categories are sent. The draft and verification use separate calls. Set `include_neighbors` true to share the matching head context with both calls. Failed responses abstain. Inspect `shadow` for skips and grades and `suggestions` for filtered drafts. A grade is a model opinion. Review the evidence before acting. Exact duplicates are removed within a file and category. Set `similarity` to a cosine threshold for optional local semantic deduplication. With `--feedback feedback.json`, provide an array such as `[{"id":"pr42-comment1","rule":"removed_route:.java","useful":false}]`. Last label per ID and rule wins. Defaults suppress rules below 50% usefulness after ten distinct votes. Set `min_useful` and `min_votes` in the configuration. Collect labels independently. No comments are posted.
+
+## Evaluate retrieval and outcomes
+
+To replay retrieval on the bundled fictional example, run the following from the repository root.
+
+```sh
+work=$(mktemp -d)
+python3 -m depvoyage --db "$work/search.sqlite" index example --code
+python3 -m benchmarks.benchmark_context benchmarks/context_example.json --db "$work/search.sqlite"
+```
+
+The default replay compares literal substring scans, BM25 and one-hop native graph evidence. Repeat `--strategy` to select the alternatives. With local embeddings configured, add `--semantic` to indexing and include `--strategy semantic --strategy hybrid` in the replay. Use `--strategy combined` after verifying imported links in `provider_status`. The harness takes up to 25 source pointers or bounded one-hop citations, deduplicates paths and enclosing `path::function` names in result order, and counts truncated responses. Overloaded names and multiple chunks in a file can affect these scores. The fixture is a smoke test. A literal scan does not model an agent iterating on grep queries.
+
+Run `python3 -m benchmarks.benchmark_context cases.json --k 5` on an array of labeled runs. For example, the following fictional row misses one of the two required files.
+
+```json
+[{"system":"native","task":"review","gold_files":["a","b"],"ranked_files":["a"],"gold_functions":["a.run"],"ranked_functions":["a.run"],"clean":false,"comments":[{"category":"removed_route","correct":true,"useful":true,"addressed":false,"outdated":false,"resolved":false}],"success":false,"tokens":1200,"latency_ms":300,"cost":0.01}]
+```
+
+A retrieval hit requires all gold locations within k. Include clean reviews with an empty comments array and quiet incident windows. Keep task, model, time budget and repository revisions fixed when comparing grep, BM25, embeddings, graph tools, combined providers and human controls. Use a time split, link historical fixes to introducing PRs via blame with manual verification, and label incidents independently. Review false alarms, cost and per-category outcomes before enabling a pilot. The scorer aggregates supplied labels. It cannot establish real developer usefulness or agent success without those runs.
+
+## Serving and rollout
+
+Use local stdio, the [Unix gateway or HTTP resource server](../GATEWAY.md) with [federated identity](IDENTITY.md). See [shadow evaluation](SHADOW.md) for the public Spring experiment, historical PR pairs and deployed incident replays. Before expanding to volunteers or a randomized pilot, apply the [readiness checklist](READINESS.md). Production authorization, latency, developer usefulness and incident accuracy need evidence from your own environment.

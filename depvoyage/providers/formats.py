@@ -2,6 +2,7 @@
 
 import re
 from dataclasses import dataclass
+from itertools import chain
 from typing import Protocol
 from urllib.parse import urlsplit
 
@@ -16,6 +17,7 @@ class Relationship:
     peer: str
     confidence: str
     reference: str
+    details: dict = None
 
 
 class Provider(Protocol):
@@ -41,12 +43,15 @@ class Graphify:
         ):
             raise ValueError("Expected Graphify graph.json schema 1")
         symbols = {}
+        communities = {}
         for item in nodes:
             key = item["id"]
             if not text(key) or key in symbols:
                 raise ValueError("Invalid or duplicate Graphify node")
             path = item.get("source_file")
             label = item.get("label")
+            if type(item.get("community")) is int:
+                communities[key] = item["community"]
             symbols[key] = None
             if path not in index.files or not text(label):
                 continue
@@ -70,7 +75,33 @@ class Graphify:
                 b[0],
                 str(row.get("confidence", "unknown"))[:40],
                 f"links/{pos}",
+                {
+                    side + "_community": communities[row[side]]
+                    for side in ("source", "target")
+                    if row[side] in communities
+                },
             )
+
+
+def contract_details(row):
+    """Retain bounded field descriptions on their cited contract, never as executable links."""
+    details = {"kind": row["contract_type"], "role": row["role"]}
+    for key in ("service", "origin"):
+        if text(row.get(key)):
+            details[key] = row[key]
+    schema = row.get("schema") or {}
+    if schema:
+        details["comparison_ready"] = schema.get("comparison_ready", True) is True
+        for side in ("request_fields", "response_fields"):
+            fields = schema.get(side, [])
+            details[side] = [
+                {"name": f["name"][:128], "type": f["type"][:128], "required": f.get("required") is True}
+                for f in fields[:32]
+                if text(f.get("name")) and text(f.get("type"))
+            ]
+            if len(details[side]) != len(fields) or any(f.get("children") or f.get("items") for f in fields):
+                details["partial"] = True
+    return details
 
 
 class Repowise:
@@ -146,10 +177,14 @@ class Repowise:
                 path,
                 str(row.get("confidence", "unknown"))[:40],
                 f"contracts/{pos}",
+                contract_details(row),
             )
 
         # Use only explicit workspace matches. Never join two different hosts by suffix.
-        for pos, link in enumerate(document.get("contract_links", [])):
+        for group, pos, link in chain.from_iterable(
+            ((key, i, item) for i, item in enumerate(document.get(key, [])))
+            for key in ("contract_links", "service_links")
+        ):
 
             def resolve(role, link=link):
                 path = link[role + "_repo"] + "/" + link[role + "_file"]
@@ -181,5 +216,10 @@ class Repowise:
                 client[2],
                 server[1],
                 str(link.get("confidence", "unknown"))[:40],
-                f"contract_links/{pos}",
+                f"{group}/{pos}",
+                {
+                    k: link[k]
+                    for k in ("strategy", "contract_type", "consumer_service", "provider_service")
+                    if text(link.get(k))
+                },
             )

@@ -7,7 +7,7 @@ import os
 import sqlite3
 import subprocess
 import sys
-from contextlib import ExitStack
+from contextlib import ExitStack, closing, contextmanager
 from datetime import datetime, timezone
 from functools import partial
 from importlib.util import find_spec
@@ -16,6 +16,7 @@ from tempfile import TemporaryDirectory
 
 from depvoyage import (
     __version__,
+    context,
     deployment,
     git_sources,
     go_analysis,
@@ -25,17 +26,20 @@ from depvoyage import (
     incidents,
     java_analysis,
     semantic,
+    snapshots,
     spring_links,
+    springdoc,
     ts_analysis,
 )
-from depvoyage.extractors import extract, supported
+from depvoyage.extractors import PROFILE_FILE, extract, supported
 
-INDEX_FORMAT = "29"
+INDEX_FORMAT = "30"
 RUNTIME = "@runtime/observations.depvoyage.jsonl"
 INCIDENTS = "@incidents/runtime.incident.jsonl"
 SKIP = {
     "@incidents",
     "@runtime",
+    "@springdoc",
     ".depvoyage",
     ".repowise",
     ".repowise-workspace",
@@ -64,10 +68,32 @@ def sources(root):
 
 
 def index(
-    db, root, git_mode=False, *, runtime_update=None, typescript=False, java=False,
-    java_modules=False, java_groups=(), go=False, embeddings=False,
+    db,
+    root,
+    git_mode=False,
+    *,
+    runtime_update=None,
+    typescript=False,
+    java=False,
+    java_modules=False,
+    java_groups=(),
+    go=False,
+    embeddings=False,
+    code=False,
+    pins=(),
+    profile=None,
+    generated=None,
 ):
     db.executescript("""
+        CREATE TABLE IF NOT EXISTS spring_settings(path TEXT,src TEXT,rel TEXT,dst TEXT,line INTEGER);
+        CREATE INDEX IF NOT EXISTS spring_setting_paths ON spring_settings(path);
+        CREATE TABLE IF NOT EXISTS spring_specs(path TEXT PRIMARY KEY,body BLOB);
+        CREATE TABLE IF NOT EXISTS occurrences(prefix TEXT,head TEXT,path TEXT,line INTEGER,col INTEGER,symbol TEXT,role TEXT);
+        CREATE INDEX IF NOT EXISTS occurrence_locations ON occurrences(path,line);
+        CREATE INDEX IF NOT EXISTS occurrence_ids ON occurrences(symbol);
+        CREATE INDEX IF NOT EXISTS occurrence_paths ON occurrences(prefix,head);
+        CREATE TABLE IF NOT EXISTS chunks(id INTEGER PRIMARY KEY,path TEXT,start INTEGER,vector BLOB,UNIQUE(path,start));
+        CREATE INDEX IF NOT EXISTS pending_chunks ON chunks(id) WHERE vector IS NULL;
         CREATE TABLE IF NOT EXISTS bindings(path TEXT, symbol TEXT, role TEXT, node TEXT, line INTEGER);
         CREATE INDEX IF NOT EXISTS deploy_facts ON bindings(role) WHERE role GLOB 'deploy_*';
         CREATE INDEX IF NOT EXISTS kit_facts ON bindings(role) WHERE role GLOB 'kit_*';
@@ -106,6 +132,7 @@ def index(
         CREATE INDEX IF NOT EXISTS incoming ON edges(dst);
         CREATE INDEX IF NOT EXISTS origin ON edges(path);
         CREATE TABLE IF NOT EXISTS words(path TEXT, term TEXT, node TEXT, PRIMARY KEY(path,term,node));
+        CREATE INDEX IF NOT EXISTS symbol_names ON regions(name,path,start);
         CREATE INDEX IF NOT EXISTS errors ON files(error) WHERE error IS NOT NULL;
         CREATE INDEX IF NOT EXISTS unresolved_edges ON edges(path) WHERE dst GLOB 'unresolved:*';
         CREATE INDEX IF NOT EXISTS embedded ON concepts(path) WHERE vector IS NOT NULL;
@@ -122,6 +149,17 @@ def index(
             raise ValueError("Published replicas are read-only. Refresh the original shards.")
         parsers = ("yaml", "tree_sitter", "tree_sitter_java", "tree_sitter_go", "tree_sitter_typescript")
         version = INDEX_FORMAT + ":" + "".join(str(int(find_spec(mod) is not None)) for mod in parsers)
+        if generated and not git_mode:
+            raise ValueError("Springdoc requires Git mode")
+        if pins and not git_mode:
+            raise ValueError("Revision pins require Git mode")
+        if profile:
+            if not profile.replace("-", "").replace("_", "").isalnum():
+                raise ValueError("Expected one Spring profile name")
+            version += ":profile=" + profile
+        db.execute("INSERT OR REPLACE INTO metadata VALUES('spring_profile',?)", (profile or "",))
+        if code:
+            version += ":code"
         compilers = {}
         if typescript:
             if not find_spec("tree_sitter") or not find_spec("tree_sitter_typescript"):
@@ -144,7 +182,11 @@ def index(
                 helper = stack.enter_context(TemporaryDirectory())
                 compilers[".java"] = partial(java_analysis.compile_files, helper=helper)
         if db.execute("SELECT value FROM metadata WHERE key='extractors'").fetchone() != (version,):
+            context.clear(db)
+            db.execute("DELETE FROM occurrences")
             for table in (
+                "spring_settings",
+                "spring_specs",
                 "revisions",
                 "changes_at_head",
                 "edges",
@@ -160,8 +202,12 @@ def index(
             ):
                 db.execute(f"DELETE FROM {table}")
             db.execute("INSERT OR REPLACE INTO metadata VALUES('extractors',?)", (version,))
+        context.configure(db, code)
         if git_mode:
-            changed, removed = refresh_git(db, root, compilers, java_modules)
+            changed, removed = refresh_git(db, root, compilers, java_modules, pins)
+            added, expired = springdoc.refresh(db, generated)
+            changed += added
+            removed += expired
             if runtime_update:
                 runtime_update()
             else:
@@ -169,19 +215,26 @@ def index(
                 clear(db, INCIDENTS)
         else:
             db.execute("DELETE FROM revisions")
+            db.execute("DELETE FROM occurrences")
             db.execute("DELETE FROM changes_at_head")
             changed, removed = refresh_files(db, root, compilers, java_modules)
+
         if changed or removed:
+            if profile:
+                spring_links.apply_profile(db)
             grpc_links.resolve(db)
             spring_links.resolve(db)
             go_http.resolve(db)
             deployment.resolve(db)
         model_key = semantic.REVISION if embeddings else "disabled"
         if db.execute("SELECT value FROM metadata WHERE key='model'").fetchone() != (model_key,):
+            db.execute("UPDATE chunks SET vector=NULL WHERE vector IS NOT NULL")
             db.execute("UPDATE concepts SET vector=NULL WHERE vector IS NOT NULL")
             db.execute("INSERT OR REPLACE INTO metadata VALUES('model',?)", (model_key,))
         if embeddings:
             semantic.build(db)
+            if code:
+                context.embed(db)
         metadata = {
             "refreshed_at": datetime.now(timezone.utc).isoformat(),
             "mode": "git" if git_mode else "filesystem",
@@ -240,7 +293,7 @@ def refresh_files(db, root, compilers, java_modules=False):
     return changed, len(old)
 
 
-def refresh_git(db, root, compilers, java_modules=False):
+def refresh_git(db, root, compilers, java_modules=False, pins=()):
     repos = git_sources.repositories(root, SKIP)
     revisions = dict(db.execute("SELECT prefix,head FROM revisions"))
     # A filesystem index or a switch between single and multiple checkouts
@@ -255,8 +308,9 @@ def refresh_git(db, root, compilers, java_modules=False):
         }
     changed = removed = 0
     for removed_prefix in revisions.keys() - repos.keys():
+        db.execute("DELETE FROM occurrences WHERE prefix=?", (removed_prefix,))
         db.execute("DELETE FROM changes_at_head WHERE prefix=?", (removed_prefix,))
-    heads = git_sources.heads(repos)
+    heads = git_sources.pinned_heads(repos, pins)
     db.execute("DELETE FROM revisions")
     for prefix, repo in repos.items():
         head = heads[prefix]
@@ -264,6 +318,7 @@ def refresh_git(db, root, compilers, java_modules=False):
         db.execute("INSERT INTO revisions VALUES(?,?)", (prefix, head))
         if head == previous:
             continue
+        db.execute("DELETE FROM occurrences WHERE prefix=?", (prefix,))
         if (
             previous
             and subprocess.run(
@@ -277,7 +332,9 @@ def refresh_git(db, root, compilers, java_modules=False):
         if compilers:
             entries = list(entries)
             dirty = {
-                compilation_unit(prefix + name, java_modules) for name, _ in entries if source_suffix(name) in compilers
+                compilation_unit(prefix + name, java_modules)
+                for name, _ in entries
+                if source_suffix(name) in compilers
             }
             # A deletion can invalidate facts whose evidence lives in an unchanged caller.
             if dirty:
@@ -285,7 +342,9 @@ def refresh_git(db, root, compilers, java_modules=False):
                 selected = [
                     (name, oid)
                     for name, oid in snapshot
-                    if source_suffix(name) in compilers and oid and compilation_unit(prefix + name, java_modules) in dirty
+                    if source_suffix(name) in compilers
+                    and oid
+                    and compilation_unit(prefix + name, java_modules) in dirty
                 ]
                 units = {}
                 for name, data in git_sources.blobs(repo, selected):
@@ -327,6 +386,7 @@ def store_compiled(db, files, analyze):
 def store_file(db, path, data, digest, extra=(), *, gaps=None):
     clear(db, path)
     error = None
+    source = None
     try:
         source = data.decode().replace("\r\n", "\n").replace("\r", "\n")
         regions = []
@@ -339,17 +399,34 @@ def store_file(db, path, data, digest, extra=(), *, gaps=None):
                 ((path, i, line) for i, line in enumerate(source.split("\n"), 1) if line.strip()),
             )
         flows = []
-        edges = extract(path, source, regions, ports, flows)
+        profile = None
+        if Path(path).name in (
+            "application.yml",
+            "application.yaml",
+            "application.properties",
+        ) or PROFILE_FILE.fullmatch(Path(path).name):
+            profile = db.execute("SELECT value FROM metadata WHERE key='spring_profile'").fetchone()[0]
+        options = {"profile": profile} if profile else {}
+        edges = extract(path, source, regions, ports, flows, **options)
         db.executemany("INSERT INTO flows VALUES(?,?,?,?,?)", ((path, *f) for f in flows))
+        if profile and edges and not deployment.manifest(path):
+            db.executemany("INSERT INTO spring_settings VALUES(?,?,?,?,?)", ((path, *edge) for edge in edges))
+            edges = []
         edges.extend(extra)
-        if edges or ports:
+        if regions:
             db.executemany("INSERT INTO regions VALUES(?,?,?,?,?)", ((path, *r) for r in regions))
     except (ValueError, SyntaxError, RecursionError, ImportError) as exc:
         edges, ports, error = [], [], type(exc).__name__
+    if source is not None:
+        context.add(db, path, source, regions)
     db.execute("INSERT INTO files VALUES(?,?,?)", (path, digest, error))
     lines = source.split("\n") if edges or ports or gaps else []
-    if (ports or edges) and deployment.manifest(path):
-        # A single YAML line may also contain unrelated environment values.
+    if (ports or edges) and (
+        deployment.manifest(path)
+        or path.endswith(".avsc")
+        or Path(path).name in ("pom.xml", "application.yml", "application.yaml")
+    ):
+        # Configuration and schema lines may contain unrelated private values.
         lines = ["[deployment metadata omitted]"] * len(lines)
     if gaps:
         for sample in gaps["samples"]:
@@ -367,16 +444,25 @@ def store_file(db, path, data, digest, extra=(), *, gaps=None):
             )
     for src, rel, dst, line in edges:
         db.execute("INSERT OR IGNORE INTO excerpts VALUES(?,?,?)", (path, line, lines[line - 1][:400]))
-        db.execute("INSERT INTO edges VALUES(?,?,?,?,?)", (path, src, rel, dst, line))
-        semantic.record(db, path, src, rel, dst, line)
-        for node in (src, dst):
-            db.executemany(
-                "INSERT OR IGNORE INTO words VALUES(?,?,?)", ((path, t, node) for t in graph.terms(node))
-            )
+        store_edge(db, path, src, rel, dst, line)
+
+
+def store_edge(db, path, src, rel, dst, line):
+    db.execute("INSERT INTO edges VALUES(?,?,?,?,?)", (path, src, rel, dst, line))
+    semantic.record(db, path, src, rel, dst, line)
+    for node in (src, dst):
+        if key := context.endpoint_key(node, rel):
+            db.execute("INSERT OR IGNORE INTO words VALUES(?,?,?)", (path, key, node))
+        db.executemany(
+            "INSERT OR IGNORE INTO words VALUES(?,?,?)", ((path, t, node) for t in graph.terms(node))
+        )
 
 
 def clear(db, path):
+    context.clear(db, path)
     for table in (
+        "spring_settings",
+        "spring_specs",
         "words",
         "edges",
         "files",
@@ -445,6 +531,29 @@ def require_current_index(db):
         raise ValueError("Index format is outdated. Run index again.")
 
 
+@contextmanager
+def index_target(path, base=None, *, require_clone=False, report=None):
+    """Publish a seeded database only after indexing succeeds. Never overwrite another view."""
+    if base is None:
+        if not path.exists():
+            path.touch(mode=0o600, exist_ok=False)
+        with closing(sqlite3.connect(path)) as db:
+            yield db
+        return
+    with TemporaryDirectory(dir=path.parent) as tmp:
+        copy = Path(tmp) / "index.sqlite"
+        method = snapshots.seed(base, copy, require_clone)
+        if report is not None:
+            report["snapshot_method"] = method
+        with closing(sqlite3.connect(copy)) as target:
+            require_current_index(target)
+            if not target.execute("SELECT 1 FROM revisions").fetchone():
+                raise ValueError("Expected a Git base")
+            target.execute("PRAGMA journal_mode=DELETE")
+            yield target
+        os.link(copy, path)
+
+
 def main():
     parser = argparse.ArgumentParser(prog="depvoyage", description=__doc__)
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -456,14 +565,30 @@ def main():
     indexing = actions.add_parser("index")
     indexing.add_argument("root", type=Path)
     indexing.add_argument("--go", action="store_true", help="Resolve Go packages with go/types")
-    indexing.add_argument("--java-modules", action="store_true", help="Run javac separately per src/<set>/java tree")
-    indexing.add_argument("--java-group", action="append", default=[],
-                          help="Compile comma-separated src/<set>/java roots together (repeatable, implies --java-modules)")
+    indexing.add_argument(
+        "--java-modules", action="store_true", help="Run javac separately per src/<set>/java tree"
+    )
+    indexing.add_argument(
+        "--java-group",
+        action="append",
+        default=[],
+        help="Compile comma-separated src/<set>/java roots together (repeatable, implies --java-modules)",
+    )
     indexing.add_argument("--java", action="store_true", help="Resolve local methods with javac")
     indexing.add_argument("--semantic", action="store_true", help="Embed local capability labels")
     indexing.add_argument(
         "--typescript", action="store_true", help="Resolve calls with the TypeScript compiler"
     )
+    indexing.add_argument("--spring-profile")
+    indexing.add_argument("--springdoc", type=Path, help="Revision-bound generated OpenAPI bundle")
+    indexing.add_argument("--code", action="store_true", help="Retain searchable source chunks in SQLite")
+    indexing.add_argument(
+        "--revision", action="append", default=[], help="Pin [checkout=]full_SHA for every Git checkout"
+    )
+    indexing.add_argument(
+        "--require-clone", action="store_true", help="Require copy-on-write storage with --base"
+    )
+    indexing.add_argument("--base", type=Path, help="Seed a new Git index from a private base snapshot")
     indexing.add_argument("--git", action="store_true", help="Index committed HEAD snapshots only")
     for tool in graph.TOOLS:
         action = actions.add_parser(
@@ -486,19 +611,28 @@ def main():
             parser.error("--allow only applies to queries and serve")
         if not args.root.is_dir():
             parser.error("Expected an existing root directory")
-        if not args.db.exists():
-            args.db.touch(mode=0o600, exist_ok=False)
-        with sqlite3.connect(args.db) as db:
+        if args.base and (not args.git or args.db.exists() or not args.base.is_file()):
+            parser.error("--base requires --git, an existing base and a new output database")
+        if args.require_clone and not args.base:
+            parser.error("--require-clone needs --base")
+        report = {}
+        with index_target(args.db, args.base, require_clone=args.require_clone, report=report) as db:
             result = index(
                 db,
                 args.root.resolve(),
                 args.git,
                 typescript=args.typescript,
                 java=args.java,
-                java_modules=args.java_modules, java_groups=args.java_group,
+                java_modules=args.java_modules,
+                java_groups=args.java_group,
                 go=args.go,
                 embeddings=args.semantic,
+                code=args.code,
+                pins=args.revision,
+                profile=args.spring_profile,
+                generated=args.springdoc,
             )
+            result.update(report)
     else:
         if not args.db.is_file():
             parser.error("Database missing. Run index first.")

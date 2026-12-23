@@ -8,7 +8,18 @@ The project is in developer preview. Security fixes target the main branch. Ther
 
 ## Operating boundaries
 
+- With `--code`, every authorized source reader can retrieve complete indexed code in bounded requests. Source chunks, their search index and optional embeddings require the same access controls as the checkout. Disabling the flag removes searchable chunks on refresh. Old pages, WAL files and backups can retain content. Use a new evidence-only database when changing retention boundaries.
+- Import SCIP and provider artifacts only from trusted jobs for the exact checkout revisions and access scope. Review reports and live provider CLI queries run with the operator’s full access.
+
 - Treat the SQLite index, replicas, backups, reports and MCP output as sensitive as the source they contain. Restrict file access and define retention before indexing.
 - Local CLI access assumes a trusted operator. A reader who can open the database directly can bypass gateway restrictions. Use the [gateway](GATEWAY.md) and [identity guide](architecture/IDENTITY.md) for shared access.
 - Isolate indexing from serving. Run optional tools with limited privileges and only use trusted helper binaries, models and configurations.
 - Treat indexed documents and code as untrusted input to agents. Review citations before acting on recommendations. Keep write credentials away from read-only query processes.
+
+### Optional outbound operations
+
+Indexing and query tools never need model or registry credentials. Keep operator jobs and their environment separate from [MCP serving](GATEWAY.md#streamable-http). Only use operator-controlled configurations and approved endpoints. Live registry checks transmit schema bytes. Shadow grading transmits paths, symbols, digests, intent and related facts. Setting `include_neighbors` true can transmit identifiers and paths from related repositories. Setting `include_source` true adds up to seven source lines per side when retained. The shadow benchmark can send search results and source excerpts from the allowed scope. Keep reports private and treat every response as untrusted. The HTTP clients accept HTTPS or loopback HTTP and do not follow redirects.
+
+Run Maven, Springdoc and SCIP builds in isolated CI with appropriate trust boundaries. Review any kubeconfig credential plugins and restrict the deployment reader to the required namespace. Protect copied snapshots and backups with the same controls as the original, including after access grants change.
+
+The optional `--springdoc` bundle retains complete normalized specifications even with source search disabled. Review examples, server URLs and descriptions for sensitive data. A single-checkout gateway must grant the synthetic `@springdoc` folder separately. In multi-checkout indexes each spec inherits the checkout grant.

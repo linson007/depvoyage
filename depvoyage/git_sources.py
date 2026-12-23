@@ -63,12 +63,18 @@ def entry(name, mode, oid, skip):
 
 def blobs(repo, entries):
     """One persistent Git process, at most one outstanding request."""
+    # Repeated Git objects share bytes within this batch. Parsing remains path-specific.
+    cache = {}
+    used = 0
     with subprocess.Popen(
         ["git", "-C", str(repo), "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE
     ) as proc:
         for path, oid in entries:
             if oid is None:
                 yield path, None
+                continue
+            if oid in cache:
+                yield path, cache[oid]
                 continue
             proc.stdin.write(oid + b"\n")
             proc.stdin.flush()
@@ -78,6 +84,11 @@ def blobs(repo, entries):
             data = proc.stdout.read(int(header[2]))
             if proc.stdout.read(1) != b"\n":
                 raise ValueError(f"Incomplete Git blob for {path}")
+            if len(data) <= 1024 * 1024:
+                while len(cache) >= 256 or used + len(data) > 8 * 1024 * 1024:
+                    used -= len(cache.pop(next(iter(cache))))
+                cache[oid] = data
+                used += len(data)
             yield path, data
     if proc.returncode:
         raise subprocess.CalledProcessError(proc.returncode, proc.args)
@@ -126,10 +137,28 @@ def index_changes(db, repo, prefix, head, skip):
             "--",
             name,
         )
-        for match in re.finditer(rb"^@@ -[0-9,]+ \+([0-9]+)(?:,([0-9]+))? @@", diff, re.M):
+        for match in re.finditer(rb"^@@ -[0-9,]+ \+([0-9]+)(?:,([0-9]+))? @@", diff, re.MULTILINE):
             start, size = int(match[1]), int(match[2] or 1)
             if size:
                 db.execute(
                     "INSERT INTO changes_at_head VALUES(?,?,?,?,?)",
                     (prefix + name, prefix, parent, start, start + size - 1),
                 )
+
+
+def pinned_heads(repos, pins):
+    """Pins are full commit IDs. Never interpret user input as a revision expression."""
+    if not pins:
+        return heads(repos)
+    result = {}
+    for pin in pins:
+        repo, sep, oid = pin.rpartition("=")
+        prefix = repo + "/" if sep else ""
+        if prefix in result or prefix not in repos or not re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", oid):
+            raise ValueError("Expected unique [checkout=]full_commit_sha pins")
+        if git(repos[prefix], "cat-file", "-t", oid).strip() != b"commit":
+            raise ValueError("Expected a commit object")
+        result[prefix] = oid
+    if result.keys() != repos.keys():
+        raise ValueError("Pin every checkout to avoid mixing deployed revisions with HEAD")
+    return result

@@ -53,3 +53,16 @@ Ask for the impact of order cancellation. Only evidence originating under `fulfi
 - Update the service-owned JSON policy by atomic replacement. Empty or invalid grants, unknown UIDs and unreadable policies deny access. Review grants when a directory or UID changes ownership. Allowed source lines can still mention other services. Shared identifiers such as topic names can connect permitted sources.
 - The audit file records UID, timestamp, method, recognized tool, processing duration and outcome for tool calls and denied requests. Arguments and returned data are excluded. If the log cannot be written, the gateway withholds tool results. Rotate it in a protected directory. Local logs can be modified by the service account.
 - The relay accepts newline-delimited MCP messages up to 64 KiB. The default is 16 active handlers. Configure 1–128 with `--workers`. See [capacity testing and rollout](architecture/TEAM.md). Keep the socket local. The optional token check runs on the same host. For SSH session selection and publishing read replicas, see [operations](architecture/OPERATIONS.md).
+
+## Streamable HTTP
+
+Install the optional `http` extra. Configure the [issuer policy](architecture/IDENTITY.md) with audience `https://context.example/mcp`, trusted public keys, subject grants and issuer `https://id.example`. Grant the dedicated service UID only the folders the server may expose. Each request intersects that ceiling with the authenticated subject's folders and requires the `depvoyage:read` scope.
+
+```sh
+python3 -m depvoyage.http_gateway --db "$DB" --policy "$UID_POLICY" --audit "$AUDIT" \
+  --federation "$ISSUER_POLICY" --origin https://context.example --issuer https://id.example --port 8177
+```
+
+The service binds to 127.0.0.1. Terminate TLS at a trusted reverse proxy, preserve the public Host, enforce body, rate and timeout limits, and disable logging of authorization headers and request bodies. Expose POST `/mcp` and GET `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-protected-resource`. Any Origin header must exactly match the configured origin. The external authorization server handles client registration, interactive sign-in and token issuance. Use a short-lived access token in the Authorization bearer header. Never place credentials in URLs.
+
+This stateless [MCP HTTP transport](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports) accepts JSON requests with Accept listing both application/json and text/event-stream. It supports version 2025-06-18, JSON responses and 202 for accepted notifications. GET streams are disabled. [Resource discovery](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization) points to the configured issuer. Verify user revocation, key rollover and audit availability with the actual proxy and identity provider before rollout.

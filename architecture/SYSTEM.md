@@ -5,6 +5,7 @@
 ```mermaid
 flowchart TB
     subgraph Refresh
+        Pins["Revision pins or Kubernetes deployments"] --> Git
         Git["Local Git commits"] --> Reader["Changed blobs"]
         Tree["Working files"] --> Reader2["File hashes"]
         Reader --> X["Source and contract extractors"]
@@ -20,6 +21,8 @@ flowchart TB
     V --> H["Private HTML snapshot"]
     subgraph Query
         Agent["Coding agent"] --> M["MCP stdio"]
+        Agent --> HTTP["Streamable HTTP and bearer token"]
+        HTTP --> G
         M -->|shared host| G["Gateway and policy"]
         M -->|private index| Q["Graph tools"]
         G --> Q
@@ -28,7 +31,7 @@ flowchart TB
     Q -->|read snapshot| DB
 ```
 
-Use local working files for unfinished edits. Use Git mode for reproducible committed snapshots. The optional poller watches local Git HEADs and a directory of telemetry exports. It does not clone repositories or send source code to an LLM.
+Use local working files for unfinished edits. Use Git mode for reproducible committed snapshots. The optional poller reads local Git revisions and telemetry exports. It can select revisions from [Kubernetes deployment metadata](CONTEXT.md#choose-the-right-revision). For shared access, configure the [HTTP resource server](../GATEWAY.md#streamable-http) or Unix gateway. Only separate operator commands can request [model grading](CONTEXT.md#filter-review-suggestions-in-shadow-mode).
 
 ## Why an index is useful
 
@@ -45,6 +48,9 @@ Imagine 500 checkouts and 100 agent questions. A full search for each question r
 | regions | Group evidence by enclosing syntax | function → if block |
 | concepts | Authorized label candidates and optional embeddings | order cancellation |
 | call_gaps | Unresolved compiler calls and bounded location samples | external library call |
+| chunks, code_search, code_trigrams | Optional source slices, full-text search and substring lookup | A 16-line chunk with a declaration header |
+| occurrences | Optional SCIP symbol locations bound to Git revisions | A Java interface implementation |
+| spring_settings, spring_specs | Selected profile settings and generated API documents | A QA topic override and a pinned OpenAPI spec |
 | provider_links | Optional imported edges bound to both indexed files | Graphify caller and callee |
 | provider_terms | Lookup terms for visible imported relationships | Repowise contract ID |
 | metadata | Extraction format and parser availability | change triggers rebuild |

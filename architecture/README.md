@@ -7,6 +7,8 @@ Already using Graphify or Repowise and still piecing together changes or failure
 | Choose between DepVoyage, Repowise, Graphify and text search | [Product comparison](../README.md#depvoyage-vs-repowise-vs-graphify) |
 | Understand the product in five minutes | [Follow a customer request](#follow-a-customer-request) |
 | Plan a change with optional Graphify and Repowise exports | [Provider adapters, policy registry and dashboard](PROVIDERS.md) |
+| Find a caller or review a pinned change | [Agent context and contract checks](CONTEXT.md) |
+| Compare native and enriched retrieval on Spring services | [Agent evaluation and incident replay](SHADOW.md) |
 | Understand what gets indexed and when | [System design](SYSTEM.md) |
 | Follow a compiler-resolved call | [Compiler analysis](COMPILER.md) |
 | Explore nested code decisions | [Directional slices](SLICES.md) |

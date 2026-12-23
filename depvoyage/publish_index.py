@@ -11,6 +11,8 @@ from depvoyage import engine
 TABLES = (
     "revisions",
     "changes_at_head",
+    "occurrences",
+    "spring_specs",
     "files",
     "excerpts",
     "edges",
@@ -46,6 +48,7 @@ def merge(out, shards):
                 or "" in roots
                 or roots & prefixes
                 or metadata.get("mode") != "git"
+                or metadata.get("source_search") == "1"
                 or "replica" in metadata
                 or expected is not None
                 and expected != metadata

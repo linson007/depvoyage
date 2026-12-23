@@ -1,6 +1,7 @@
 """Join Spring WebClient defaults to service names and controller mappings."""
 
 import re
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from depvoyage.languages import field, string, text
@@ -8,32 +9,48 @@ from depvoyage.languages import field, string, text
 HOST = re.compile(r"[a-z][a-z0-9-]*")
 
 
-def application(path, source):
-    if "/src/main/resources/" not in "/" + path or "spring" not in source:
-        return
+def application(path, source, profile=None):
+    """Read scalar paths in default and simple on-profile YAML documents only."""
     import yaml
 
+    from depvoyage.extractors import config, destination
+
+    def flatten(node, prefix="", depth=0):
+        if depth > 16 or not isinstance(node, yaml.MappingNode):
+            return
+        if id(node) in visited:
+            raise ValueError("Repeated YAML mapping")
+        visited.add(id(node))
+        for key, value in node.value:
+            if not isinstance(key, yaml.ScalarNode):
+                continue
+            name = prefix + key.value
+            if isinstance(value, yaml.ScalarNode):
+                yield name, (value.value, value.start_mark.line + 1)
+            else:
+                yield from flatten(value, name + ".", depth + 1)
+
+    values = {}
     try:
-        # Read scalar nodes only. Never construct application-specific YAML objects.
-        docs = list(yaml.compose_all(source, Loader=yaml.BaseLoader))
+        for doc in yaml.compose_all(source, Loader=yaml.BaseLoader):
+            visited = set()
+            fields = dict(flatten(doc))
+            selector = fields.get("spring.config.activate.on-profile", fields.get("spring.profiles"))
+            if selector and selector[0] != profile:
+                continue
+            values.update(fields)
     except yaml.YAMLError as exc:
         raise ValueError("Invalid application YAML") from exc
-    names = []
-    for i, node in enumerate(docs):
-        for key in ("spring", "application", "name"):
-            if not isinstance(node, yaml.MappingNode):
-                break
-            values = [v for k, v in node.value if isinstance(k, yaml.ScalarNode) and k.value == key]
-            if len(values) != 1:
-                break
-            node = values[0]
-        else:
-            if i or not isinstance(node, yaml.ScalarNode) or not HOST.fullmatch(node.value):
-                return
-            names.append((node.value, node.start_mark.line + 1))
-    if names:
-        name, line = names[0]
-        yield "spring:" + path, "application_name", "service:" + name, line
+    for key, (value, line) in values.items():
+        if key == "spring.application.name" and HOST.fullmatch(value):
+            yield "spring:" + path, "application_name", "service:" + value, line
+        elif profile and key == "spring.application.name":
+            yield "spring:" + path, "unresolved_application", f"unresolved:{path}:{line}", line
+        match = re.fullmatch(r"[\w.-]+[._](topic|url)", key, re.IGNORECASE)
+        if match and (target := destination(path, match[1].lower(), value)):
+            yield config(path, key), "resolves_to", target, line
+        elif match and profile:
+            yield config(path, key), "resolves_to", f"unresolved:{path}:{line}", line
 
 
 def endpoint(verb, host, route):
@@ -128,3 +145,62 @@ def resolve(db):
         if key:
             edges.append((path, key, "spring_handler", src, line))
     db.executemany("INSERT INTO edges VALUES(?,?,?,?,?)", edges)
+
+
+def feign(node, verb, value):
+    """None means a server mapping. Empty means an unresolved client."""
+    parent = node.parent.parent
+    if not parent or parent.type != "interface_declaration":
+        return None
+    for child in parent.named_children:
+        if child.type != "modifiers":
+            continue
+        for ann in child.named_children:
+            if text(field(ann, "name")).split(".")[-1] != "FeignClient":
+                continue
+            args = field(ann, "arguments")
+            opts = {}
+            for arg in args.named_children if args else []:
+                if arg.type == "element_value_pair":
+                    opts[text(field(arg, "key"))] = string(field(arg, "value"))
+                else:
+                    opts["value"] = string(arg)
+            host = opts.get("name", opts.get("value"))
+            prefix = opts.get("path", "")
+            if "url" in opts or not host or not HOST.fullmatch(host) or prefix is None or value is None:
+                return ""
+            return endpoint(verb, host, "/" + (prefix.strip("/") + "/" + value.lstrip("/")).lstrip("/")) or ""
+    return None
+
+
+def apply_profile(db):
+    """Materialize per-directory overrides and restore defaults when overrides disappear."""
+    from depvoyage.engine import store_edge
+
+    settings = {}
+    paths = set()
+    for row in db.execute("""SELECT path,src,rel,dst,line FROM spring_settings ORDER BY path,line"""):
+        path, src, rel, dst, line = row
+        file = Path(path)
+        paths.add(path)
+        key = (
+            (file.parent, "application")
+            if rel in ("application_name", "unresolved_application")
+            else (file.parent, rel, src)
+        )
+        priority = (file.name.startswith("application-"), file.suffix == ".properties", path, line)
+        if key not in settings or priority > settings[key][0]:
+            settings[key] = priority, row
+    expected = {path: set() for path in paths}
+    for _, row in settings.values():
+        expected[row[0]].add(row[1:])
+    for path, rows in expected.items():
+        if rows == set(db.execute("SELECT src,rel,dst,line FROM edges WHERE path=?", (path,))):
+            continue
+        for table in ("edges", "words", "concepts", "excerpts"):
+            db.execute(f"DELETE FROM {table} WHERE path=?", (path,))
+        for src, rel, dst, line in sorted(rows):
+            db.execute(
+                "INSERT OR IGNORE INTO excerpts VALUES(?,?,?)", (path, line, "[configuration value omitted]")
+            )
+            store_edge(db, path, src, rel, dst, line)

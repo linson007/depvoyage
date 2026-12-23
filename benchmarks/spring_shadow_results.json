@@ -1,0 +1,1831 @@
+{
+  "model": "Qwen3.6-35B-A3B-Q4_K_M",
+  "reasoning": false,
+  "providers": {
+    "graphify": "0.9.132",
+    "repowise": "0.65.0"
+  },
+  "conditions": [
+    {
+      "revisions": {
+        "petclinic/": "d7f2bb11fb82f8d9de7ce894f920fa8ca5dfda63"
+      },
+      "model": "local-review",
+      "providers": {
+        "graphify": {
+          "active": 1021,
+          "stale": 0,
+          "attested": 1021
+        },
+        "repowise": {
+          "active": 47,
+          "stale": 0,
+          "attested": 0
+        }
+      },
+      "seed": 42,
+      "turn_limit": 5,
+      "summary": [
+        {
+          "system": "bm25",
+          "task": "localization",
+          "count": 5,
+          "files@5": {
+            "hits": 3,
+            "total": 4
+          },
+          "success": 0.8,
+          "tokens": 4093.6,
+          "latency_ms": 2452.56
+        },
+        {
+          "system": "combined",
+          "task": "localization",
+          "count": 5,
+          "files@5": {
+            "hits": 3,
+            "total": 4
+          },
+          "success": 0.8,
+          "tokens": 4469.4,
+          "latency_ms": 1996.898
+        },
+        {
+          "system": "hybrid",
+          "task": "localization",
+          "count": 5,
+          "files@5": {
+            "hits": 3,
+            "total": 4
+          },
+          "success": 0.6,
+          "tokens": 3851.0,
+          "latency_ms": 2403.718
+        },
+        {
+          "system": "literal",
+          "task": "localization",
+          "count": 5,
+          "files@5": {
+            "hits": 1,
+            "total": 4
+          },
+          "success": 0.4,
+          "tokens": 1877.6,
+          "latency_ms": 1598.946
+        },
+        {
+          "system": "native",
+          "task": "localization",
+          "count": 5,
+          "files@5": {
+            "hits": 3,
+            "total": 4
+          },
+          "success": 0.8,
+          "tokens": 4469.4,
+          "latency_ms": 1731.068
+        },
+        {
+          "system": "native+graphify",
+          "task": "localization",
+          "count": 5,
+          "files@5": {
+            "hits": 3,
+            "total": 4
+          },
+          "success": 0.8,
+          "tokens": 4469.4,
+          "latency_ms": 1704.908
+        },
+        {
+          "system": "native+repowise",
+          "task": "localization",
+          "count": 5,
+          "files@5": {
+            "hits": 3,
+            "total": 4
+          },
+          "success": 0.8,
+          "tokens": 4469.4,
+          "latency_ms": 1568.2060000000001
+        },
+        {
+          "system": "semantic",
+          "task": "localization",
+          "count": 5,
+          "files@5": {
+            "hits": 3,
+            "total": 4
+          },
+          "success": 0.8,
+          "tokens": 3604.8,
+          "latency_ms": 2507.022
+        }
+      ],
+      "runs": [
+        {
+          "case": "petclinic-1",
+          "system": "hybrid",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/application/CustomersServiceClient.java",
+            "petclinic/spring-petclinic-customers-service/src/main/java/org/springframework/samples/petclinic/customers/web/OwnerResource.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "hybrid",
+            "read",
+            "read",
+            "read",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 3184.38,
+          "tokens": 5427
+        },
+        {
+          "case": "petclinic-1",
+          "system": "native",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/application/CustomersServiceClient.java",
+            "petclinic/spring-petclinic-customers-service/src/main/java/org/springframework/samples/petclinic/customers/web/OwnerResource.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "bm25",
+            "read",
+            "read",
+            "read",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 3124.87,
+          "tokens": 5682
+        },
+        {
+          "case": "petclinic-1",
+          "system": "native+repowise",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/application/CustomersServiceClient.java",
+            "petclinic/spring-petclinic-customers-service/src/main/java/org/springframework/samples/petclinic/customers/web/OwnerResource.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "bm25",
+            "read",
+            "read",
+            "read",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 2550.76,
+          "tokens": 5682
+        },
+        {
+          "case": "petclinic-1",
+          "system": "combined",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/application/CustomersServiceClient.java",
+            "petclinic/spring-petclinic-customers-service/src/main/java/org/springframework/samples/petclinic/customers/web/OwnerResource.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "bm25",
+            "read",
+            "read",
+            "read",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 2131.48,
+          "tokens": 5682
+        },
+        {
+          "case": "petclinic-1",
+          "system": "semantic",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/application/CustomersServiceClient.java",
+            "petclinic/spring-petclinic-customers-service/src/main/java/org/springframework/samples/petclinic/customers/web/OwnerResource.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "semantic",
+            "read",
+            "read",
+            "read",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 3049.18,
+          "tokens": 5145
+        },
+        {
+          "case": "petclinic-1",
+          "system": "native+graphify",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/application/CustomersServiceClient.java",
+            "petclinic/spring-petclinic-customers-service/src/main/java/org/springframework/samples/petclinic/customers/web/OwnerResource.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "bm25",
+            "read",
+            "read",
+            "read",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 1839.35,
+          "tokens": 5682
+        },
+        {
+          "case": "petclinic-1",
+          "system": "literal",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/application/CustomersServiceClient.java"
+          ],
+          "success": false,
+          "completed": true,
+          "actions": [
+            "literal",
+            "read",
+            "read",
+            "read",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 2703.04,
+          "tokens": 4850
+        },
+        {
+          "case": "petclinic-1",
+          "system": "bm25",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/application/CustomersServiceClient.java",
+            "petclinic/spring-petclinic-customers-service/src/main/java/org/springframework/samples/petclinic/customers/web/OwnerResource.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "bm25",
+            "read",
+            "read",
+            "read",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 3113.75,
+          "tokens": 5587
+        },
+        {
+          "case": "petclinic-2",
+          "system": "hybrid",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/application/VisitsServiceClient.java",
+            "petclinic/spring-petclinic-visits-service/src/test/java/org/springframework/samples/petclinic/visits/web/VisitResourceTest.java"
+          ],
+          "success": false,
+          "completed": true,
+          "actions": [
+            "hybrid",
+            "read",
+            "read",
+            "read",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 3132.63,
+          "tokens": 5583
+        },
+        {
+          "case": "petclinic-2",
+          "system": "combined",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/application/VisitsServiceClient.java"
+          ],
+          "success": false,
+          "completed": true,
+          "actions": [
+            "bm25",
+            "read",
+            "read",
+            "read",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 3100.19,
+          "tokens": 5644
+        },
+        {
+          "case": "petclinic-2",
+          "system": "semantic",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/application/VisitsServiceClient.java"
+          ],
+          "success": false,
+          "completed": true,
+          "actions": [
+            "semantic",
+            "read",
+            "read",
+            "read",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 3044.32,
+          "tokens": 5139
+        },
+        {
+          "case": "petclinic-2",
+          "system": "literal",
+          "ranked_files": [],
+          "success": false,
+          "completed": false,
+          "actions": [
+            "literal",
+            "literal",
+            "literal",
+            "literal",
+            "literal"
+          ],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 1675.44,
+          "tokens": 1357
+        },
+        {
+          "case": "petclinic-2",
+          "system": "native",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/application/VisitsServiceClient.java"
+          ],
+          "success": false,
+          "completed": true,
+          "actions": [
+            "bm25",
+            "read",
+            "read",
+            "read",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 2694.04,
+          "tokens": 5644
+        },
+        {
+          "case": "petclinic-2",
+          "system": "native+repowise",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/application/VisitsServiceClient.java"
+          ],
+          "success": false,
+          "completed": true,
+          "actions": [
+            "bm25",
+            "read",
+            "read",
+            "read",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 2100.51,
+          "tokens": 5644
+        },
+        {
+          "case": "petclinic-2",
+          "system": "native+graphify",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/application/VisitsServiceClient.java"
+          ],
+          "success": false,
+          "completed": true,
+          "actions": [
+            "bm25",
+            "read",
+            "read",
+            "read",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 1658.38,
+          "tokens": 5644
+        },
+        {
+          "case": "petclinic-2",
+          "system": "bm25",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/application/VisitsServiceClient.java",
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/boundary/web/ApiGatewayController.java"
+          ],
+          "success": false,
+          "completed": true,
+          "actions": [
+            "bm25",
+            "read",
+            "read",
+            "read",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 3129.78,
+          "tokens": 5551
+        },
+        {
+          "case": "petclinic-3",
+          "system": "hybrid",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/boundary/web/ApiGatewayController.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "literal",
+            "literal",
+            "hybrid",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 4,
+          "latency_ms": 1718.22,
+          "tokens": 1800
+        },
+        {
+          "case": "petclinic-3",
+          "system": "native+graphify",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/boundary/web/ApiGatewayController.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "bm25",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 2,
+          "latency_ms": 1019.8,
+          "tokens": 1320
+        },
+        {
+          "case": "petclinic-3",
+          "system": "semantic",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/boundary/web/ApiGatewayController.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "semantic",
+            "literal",
+            "literal",
+            "read",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 2969.63,
+          "tokens": 4156
+        },
+        {
+          "case": "petclinic-3",
+          "system": "native",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/boundary/web/ApiGatewayController.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "bm25",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 2,
+          "latency_ms": 671.98,
+          "tokens": 1320
+        },
+        {
+          "case": "petclinic-3",
+          "system": "bm25",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/boundary/web/ApiGatewayController.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "bm25",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 2,
+          "latency_ms": 1160.54,
+          "tokens": 1282
+        },
+        {
+          "case": "petclinic-3",
+          "system": "native+repowise",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/boundary/web/ApiGatewayController.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "bm25",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 2,
+          "latency_ms": 444.8,
+          "tokens": 1320
+        },
+        {
+          "case": "petclinic-3",
+          "system": "combined",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/boundary/web/ApiGatewayController.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "bm25",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 2,
+          "latency_ms": 440.99,
+          "tokens": 1320
+        },
+        {
+          "case": "petclinic-3",
+          "system": "literal",
+          "ranked_files": [],
+          "success": false,
+          "completed": true,
+          "actions": [
+            "literal",
+            "literal",
+            "literal",
+            "literal",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 1601.33,
+          "tokens": 1337
+        },
+        {
+          "case": "petclinic-4",
+          "system": "semantic",
+          "ranked_files": [
+            "petclinic/spring-petclinic-customers-service/src/main/java/org/springframework/samples/petclinic/customers/web/PetResource.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "semantic",
+            "read",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 3,
+          "latency_ms": 1658.84,
+          "tokens": 2171
+        },
+        {
+          "case": "petclinic-4",
+          "system": "bm25",
+          "ranked_files": [
+            "petclinic/spring-petclinic-customers-service/src/main/java/org/springframework/samples/petclinic/customers/web/PetResource.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "bm25",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 2,
+          "latency_ms": 1121.49,
+          "tokens": 1264
+        },
+        {
+          "case": "petclinic-4",
+          "system": "literal",
+          "ranked_files": [
+            "petclinic/spring-petclinic-customers-service/src/main/java/org/springframework/samples/petclinic/customers/web/PetResource.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "literal",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 2,
+          "latency_ms": 529.42,
+          "tokens": 557
+        },
+        {
+          "case": "petclinic-4",
+          "system": "combined",
+          "ranked_files": [
+            "petclinic/spring-petclinic-customers-service/src/main/java/org/springframework/samples/petclinic/customers/web/PetResource.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "bm25",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 2,
+          "latency_ms": 1110.1,
+          "tokens": 1282
+        },
+        {
+          "case": "petclinic-4",
+          "system": "native",
+          "ranked_files": [
+            "petclinic/spring-petclinic-customers-service/src/main/java/org/springframework/samples/petclinic/customers/web/PetResource.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "bm25",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 2,
+          "latency_ms": 460.04,
+          "tokens": 1282
+        },
+        {
+          "case": "petclinic-4",
+          "system": "native+repowise",
+          "ranked_files": [
+            "petclinic/spring-petclinic-customers-service/src/main/java/org/springframework/samples/petclinic/customers/web/PetResource.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "bm25",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 2,
+          "latency_ms": 384.04,
+          "tokens": 1282
+        },
+        {
+          "case": "petclinic-4",
+          "system": "native+graphify",
+          "ranked_files": [
+            "petclinic/spring-petclinic-customers-service/src/main/java/org/springframework/samples/petclinic/customers/web/PetResource.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "bm25",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 2,
+          "latency_ms": 382.02,
+          "tokens": 1282
+        },
+        {
+          "case": "petclinic-4",
+          "system": "hybrid",
+          "ranked_files": [
+            "petclinic/spring-petclinic-customers-service/src/main/java/org/springframework/samples/petclinic/customers/web/PetResource.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "literal",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 2,
+          "latency_ms": 677.6,
+          "tokens": 595
+        },
+        {
+          "case": "petclinic-5",
+          "system": "native+graphify",
+          "ranked_files": [],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "bm25",
+            "bm25",
+            "bm25",
+            "bm25",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 3624.99,
+          "tokens": 8419
+        },
+        {
+          "case": "petclinic-5",
+          "system": "semantic",
+          "ranked_files": [],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "literal",
+            "semantic",
+            "semantic",
+            "semantic",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 1813.14,
+          "tokens": 1413
+        },
+        {
+          "case": "petclinic-5",
+          "system": "combined",
+          "ranked_files": [],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "bm25",
+            "bm25",
+            "bm25",
+            "bm25",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 3201.73,
+          "tokens": 8419
+        },
+        {
+          "case": "petclinic-5",
+          "system": "hybrid",
+          "ranked_files": [],
+          "success": false,
+          "completed": false,
+          "actions": [
+            "literal",
+            "hybrid",
+            "hybrid",
+            "hybrid",
+            "hybrid"
+          ],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 3305.76,
+          "tokens": 5850
+        },
+        {
+          "case": "petclinic-5",
+          "system": "bm25",
+          "ranked_files": [],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "bm25",
+            "literal",
+            "bm25",
+            "bm25",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 3737.24,
+          "tokens": 6784
+        },
+        {
+          "case": "petclinic-5",
+          "system": "literal",
+          "ranked_files": [],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "literal",
+            "literal",
+            "literal",
+            "literal",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 1485.5,
+          "tokens": 1287
+        },
+        {
+          "case": "petclinic-5",
+          "system": "native+repowise",
+          "ranked_files": [],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "bm25",
+            "bm25",
+            "bm25",
+            "bm25",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 2360.92,
+          "tokens": 8419
+        },
+        {
+          "case": "petclinic-5",
+          "system": "native",
+          "ranked_files": [],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "bm25",
+            "bm25",
+            "bm25",
+            "bm25",
+            "answer"
+          ],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 1704.41,
+          "tokens": 8419
+        }
+      ],
+      "first_lookup": false
+    },
+    {
+      "revisions": {
+        "petclinic/": "d7f2bb11fb82f8d9de7ce894f920fa8ca5dfda63"
+      },
+      "model": "local-review",
+      "providers": {
+        "graphify": {
+          "active": 1021,
+          "stale": 0,
+          "attested": 1021
+        },
+        "repowise": {
+          "active": 47,
+          "stale": 0,
+          "attested": 0
+        }
+      },
+      "seed": 42,
+      "turn_limit": 5,
+      "first_lookup": true,
+      "summary": [
+        {
+          "system": "bm25",
+          "task": "localization",
+          "count": 5,
+          "files@5": {
+            "hits": 2,
+            "total": 4
+          },
+          "success": 0.6,
+          "tokens": 2959.6,
+          "latency_ms": 1780.7279999999998
+        },
+        {
+          "system": "combined",
+          "task": "localization",
+          "count": 5,
+          "files@5": {
+            "hits": 4,
+            "total": 4
+          },
+          "success": 1.0,
+          "tokens": 4275.8,
+          "latency_ms": 1705.834
+        },
+        {
+          "system": "hybrid",
+          "task": "localization",
+          "count": 5,
+          "files@5": {
+            "hits": 3,
+            "total": 4
+          },
+          "success": 0.8,
+          "tokens": 3130.2,
+          "latency_ms": 1799.3600000000001
+        },
+        {
+          "system": "literal",
+          "task": "localization",
+          "count": 5,
+          "files@5": {
+            "hits": 1,
+            "total": 4
+          },
+          "success": 0.4,
+          "tokens": 1748.4,
+          "latency_ms": 1435.282
+        },
+        {
+          "system": "native",
+          "task": "localization",
+          "count": 5,
+          "files@5": {
+            "hits": 4,
+            "total": 4
+          },
+          "success": 1.0,
+          "tokens": 2341.4,
+          "latency_ms": 932.75
+        },
+        {
+          "system": "native+graphify",
+          "task": "localization",
+          "count": 5,
+          "files@5": {
+            "hits": 4,
+            "total": 4
+          },
+          "success": 1.0,
+          "tokens": 5208.6,
+          "latency_ms": 2248.056
+        },
+        {
+          "system": "native+repowise",
+          "task": "localization",
+          "count": 5,
+          "files@5": {
+            "hits": 4,
+            "total": 4
+          },
+          "success": 1.0,
+          "tokens": 3086.8,
+          "latency_ms": 1234.304
+        },
+        {
+          "system": "semantic",
+          "task": "localization",
+          "count": 5,
+          "files@5": {
+            "hits": 3,
+            "total": 4
+          },
+          "success": 0.8,
+          "tokens": 3590.4,
+          "latency_ms": 2113.624
+        }
+      ],
+      "runs": [
+        {
+          "case": "petclinic-1",
+          "system": "hybrid",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/application/CustomersServiceClient.java"
+          ],
+          "success": false,
+          "completed": true,
+          "actions": [
+            "hybrid",
+            "read",
+            "read",
+            "answer"
+          ],
+          "graph_sources": [],
+          "invalid_turns": 0,
+          "turns": 4,
+          "latency_ms": 2110.03,
+          "tokens": 3461
+        },
+        {
+          "case": "petclinic-1",
+          "system": "native",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/application/CustomersServiceClient.java",
+            "petclinic/spring-petclinic-customers-service/src/main/java/org/springframework/samples/petclinic/customers/web/OwnerResource.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "graph",
+            "answer"
+          ],
+          "graph_sources": [
+            "native"
+          ],
+          "invalid_turns": 0,
+          "turns": 2,
+          "latency_ms": 645.88,
+          "tokens": 983
+        },
+        {
+          "case": "petclinic-1",
+          "system": "native+repowise",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/application/CustomersServiceClient.java",
+            "petclinic/spring-petclinic-customers-service/src/main/java/org/springframework/samples/petclinic/customers/web/OwnerResource.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "graph",
+            "graph",
+            "read",
+            "answer"
+          ],
+          "graph_sources": [
+            "native",
+            "repowise"
+          ],
+          "invalid_turns": 0,
+          "turns": 4,
+          "latency_ms": 2547.26,
+          "tokens": 6199
+        },
+        {
+          "case": "petclinic-1",
+          "system": "combined",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/application/CustomersServiceClient.java",
+            "petclinic/spring-petclinic-customers-service/src/main/java/org/springframework/samples/petclinic/customers/web/OwnerResource.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "graph",
+            "graph",
+            "graph",
+            "read",
+            "answer"
+          ],
+          "graph_sources": [
+            "graphify",
+            "native",
+            "repowise"
+          ],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 3708.78,
+          "tokens": 11576
+        },
+        {
+          "case": "petclinic-1",
+          "system": "semantic",
+          "ranked_files": [
+            "petclinic/spring-petclinic-customers-service/src/main/java/org/springframework/samples/petclinic/customers/web/OwnerResource.java"
+          ],
+          "success": false,
+          "completed": true,
+          "actions": [
+            "semantic",
+            "read",
+            "read",
+            "read",
+            "answer"
+          ],
+          "graph_sources": [],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 2497.43,
+          "tokens": 4757
+        },
+        {
+          "case": "petclinic-1",
+          "system": "native+graphify",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/application/CustomersServiceClient.java",
+            "petclinic/spring-petclinic-customers-service/src/main/java/org/springframework/samples/petclinic/customers/web/OwnerResource.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "graph",
+            "bm25",
+            "read",
+            "read",
+            "answer"
+          ],
+          "graph_sources": [
+            "graphify"
+          ],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 3386.27,
+          "tokens": 9595
+        },
+        {
+          "case": "petclinic-1",
+          "system": "literal",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/application/CustomersServiceClient.java"
+          ],
+          "success": false,
+          "completed": true,
+          "actions": [
+            "literal",
+            "literal",
+            "read",
+            "read",
+            "answer"
+          ],
+          "graph_sources": [],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 2163.46,
+          "tokens": 3581
+        },
+        {
+          "case": "petclinic-1",
+          "system": "bm25",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/application/CustomersServiceClient.java"
+          ],
+          "success": false,
+          "completed": true,
+          "actions": [
+            "bm25",
+            "read",
+            "read",
+            "answer"
+          ],
+          "graph_sources": [],
+          "invalid_turns": 0,
+          "turns": 4,
+          "latency_ms": 2009.68,
+          "tokens": 3524
+        },
+        {
+          "case": "petclinic-2",
+          "system": "hybrid",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/application/VisitsServiceClient.java",
+            "petclinic/spring-petclinic-visits-service/src/main/java/org/springframework/samples/petclinic/visits/web/VisitResource.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "hybrid",
+            "read",
+            "read",
+            "read",
+            "answer"
+          ],
+          "graph_sources": [],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 2668.26,
+          "tokens": 5183
+        },
+        {
+          "case": "petclinic-2",
+          "system": "combined",
+          "ranked_files": [
+            "petclinic/spring-petclinic-visits-service/src/main/java/org/springframework/samples/petclinic/visits/web/VisitResource.java",
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/application/VisitsServiceClient.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "graph",
+            "answer"
+          ],
+          "graph_sources": [
+            "native",
+            "repowise"
+          ],
+          "invalid_turns": 0,
+          "turns": 2,
+          "latency_ms": 788.23,
+          "tokens": 993
+        },
+        {
+          "case": "petclinic-2",
+          "system": "semantic",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/application/VisitsServiceClient.java",
+            "petclinic/spring-petclinic-visits-service/src/main/java/org/springframework/samples/petclinic/visits/web/VisitResource.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "semantic",
+            "semantic",
+            "read",
+            "read",
+            "answer"
+          ],
+          "graph_sources": [],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 3032.79,
+          "tokens": 6370
+        },
+        {
+          "case": "petclinic-2",
+          "system": "literal",
+          "ranked_files": [
+            "petclinic/spring-petclinic-visits-service/src/main/java/org/springframework/samples/petclinic/visits/web/VisitResource.java"
+          ],
+          "success": false,
+          "completed": true,
+          "actions": [
+            "literal",
+            "literal",
+            "literal",
+            "literal",
+            "answer"
+          ],
+          "graph_sources": [],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 1800.15,
+          "tokens": 2018
+        },
+        {
+          "case": "petclinic-2",
+          "system": "native",
+          "ranked_files": [
+            "petclinic/spring-petclinic-visits-service/src/main/java/org/springframework/samples/petclinic/visits/web/VisitResource.java",
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/application/VisitsServiceClient.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "graph",
+            "read",
+            "read",
+            "answer"
+          ],
+          "graph_sources": [
+            "native"
+          ],
+          "invalid_turns": 0,
+          "turns": 4,
+          "latency_ms": 1780.13,
+          "tokens": 2800
+        },
+        {
+          "case": "petclinic-2",
+          "system": "native+repowise",
+          "ranked_files": [
+            "petclinic/spring-petclinic-visits-service/src/main/java/org/springframework/samples/petclinic/visits/web/VisitResource.java",
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/application/VisitsServiceClient.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "graph",
+            "answer"
+          ],
+          "graph_sources": [
+            "native",
+            "repowise"
+          ],
+          "invalid_turns": 0,
+          "turns": 2,
+          "latency_ms": 599.41,
+          "tokens": 993
+        },
+        {
+          "case": "petclinic-2",
+          "system": "native+graphify",
+          "ranked_files": [
+            "petclinic/spring-petclinic-visits-service/src/main/java/org/springframework/samples/petclinic/visits/web/VisitResource.java",
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/application/VisitsServiceClient.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "graph",
+            "read",
+            "read",
+            "read",
+            "answer"
+          ],
+          "graph_sources": [
+            "graphify",
+            "native"
+          ],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 2698.56,
+          "tokens": 7412
+        },
+        {
+          "case": "petclinic-2",
+          "system": "bm25",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/application/VisitsServiceClient.java",
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/boundary/web/ApiGatewayController.java"
+          ],
+          "success": false,
+          "completed": true,
+          "actions": [
+            "bm25",
+            "read",
+            "read",
+            "read",
+            "answer"
+          ],
+          "graph_sources": [],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 2691.92,
+          "tokens": 5267
+        },
+        {
+          "case": "petclinic-3",
+          "system": "hybrid",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/boundary/web/ApiGatewayController.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "hybrid",
+            "answer"
+          ],
+          "graph_sources": [],
+          "invalid_turns": 0,
+          "turns": 2,
+          "latency_ms": 753.0,
+          "tokens": 971
+        },
+        {
+          "case": "petclinic-3",
+          "system": "native+graphify",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/boundary/web/ApiGatewayController.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "graph",
+            "answer"
+          ],
+          "graph_sources": [
+            "graphify",
+            "native"
+          ],
+          "invalid_turns": 0,
+          "turns": 2,
+          "latency_ms": 1076.88,
+          "tokens": 1602
+        },
+        {
+          "case": "petclinic-3",
+          "system": "semantic",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/boundary/web/ApiGatewayController.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "semantic",
+            "read",
+            "read",
+            "read",
+            "answer"
+          ],
+          "graph_sources": [],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 2572.35,
+          "tokens": 4450
+        },
+        {
+          "case": "petclinic-3",
+          "system": "native",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/boundary/web/ApiGatewayController.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "graph",
+            "answer"
+          ],
+          "graph_sources": [
+            "native"
+          ],
+          "invalid_turns": 0,
+          "turns": 2,
+          "latency_ms": 746.28,
+          "tokens": 1232
+        },
+        {
+          "case": "petclinic-3",
+          "system": "bm25",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/boundary/web/ApiGatewayController.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "bm25",
+            "read",
+            "answer"
+          ],
+          "graph_sources": [],
+          "invalid_turns": 0,
+          "turns": 3,
+          "latency_ms": 1404.36,
+          "tokens": 2152
+        },
+        {
+          "case": "petclinic-3",
+          "system": "native+repowise",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/boundary/web/ApiGatewayController.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "graph",
+            "answer"
+          ],
+          "graph_sources": [
+            "native",
+            "repowise"
+          ],
+          "invalid_turns": 0,
+          "turns": 2,
+          "latency_ms": 723.25,
+          "tokens": 1228
+        },
+        {
+          "case": "petclinic-3",
+          "system": "combined",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/boundary/web/ApiGatewayController.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "graph",
+            "answer"
+          ],
+          "graph_sources": [
+            "graphify",
+            "native",
+            "repowise"
+          ],
+          "invalid_turns": 0,
+          "turns": 2,
+          "latency_ms": 647.11,
+          "tokens": 1567
+        },
+        {
+          "case": "petclinic-3",
+          "system": "literal",
+          "ranked_files": [
+            "petclinic/spring-petclinic-api-gateway/src/test/java/org/springframework/samples/petclinic/api/boundary/web/ApiGatewayControllerTest.java"
+          ],
+          "success": false,
+          "completed": true,
+          "actions": [
+            "literal",
+            "literal",
+            "literal",
+            "literal",
+            "answer"
+          ],
+          "graph_sources": [],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 1526.49,
+          "tokens": 1716
+        },
+        {
+          "case": "petclinic-4",
+          "system": "semantic",
+          "ranked_files": [
+            "petclinic/spring-petclinic-customers-service/src/main/java/org/springframework/samples/petclinic/customers/web/PetResource.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "semantic",
+            "literal",
+            "read",
+            "answer"
+          ],
+          "graph_sources": [],
+          "invalid_turns": 0,
+          "turns": 4,
+          "latency_ms": 1175.29,
+          "tokens": 1223
+        },
+        {
+          "case": "petclinic-4",
+          "system": "bm25",
+          "ranked_files": [
+            "petclinic/spring-petclinic-customers-service/src/main/java/org/springframework/samples/petclinic/customers/web/PetResource.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "bm25",
+            "answer"
+          ],
+          "graph_sources": [],
+          "invalid_turns": 0,
+          "turns": 2,
+          "latency_ms": 439.82,
+          "tokens": 377
+        },
+        {
+          "case": "petclinic-4",
+          "system": "literal",
+          "ranked_files": [
+            "petclinic/spring-petclinic-customers-service/src/main/java/org/springframework/samples/petclinic/customers/web/PetResource.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "literal",
+            "answer"
+          ],
+          "graph_sources": [],
+          "invalid_turns": 0,
+          "turns": 2,
+          "latency_ms": 431.86,
+          "tokens": 353
+        },
+        {
+          "case": "petclinic-4",
+          "system": "combined",
+          "ranked_files": [
+            "petclinic/spring-petclinic-customers-service/src/main/java/org/springframework/samples/petclinic/customers/web/PetResource.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "graph",
+            "answer"
+          ],
+          "graph_sources": [
+            "graphify",
+            "native",
+            "repowise"
+          ],
+          "invalid_turns": 0,
+          "turns": 2,
+          "latency_ms": 1025.33,
+          "tokens": 1400
+        },
+        {
+          "case": "petclinic-4",
+          "system": "native",
+          "ranked_files": [
+            "petclinic/spring-petclinic-customers-service/src/main/java/org/springframework/samples/petclinic/customers/web/PetResource.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "graph",
+            "answer"
+          ],
+          "graph_sources": [
+            "native"
+          ],
+          "invalid_turns": 0,
+          "turns": 2,
+          "latency_ms": 562.13,
+          "tokens": 849
+        },
+        {
+          "case": "petclinic-4",
+          "system": "native+repowise",
+          "ranked_files": [
+            "petclinic/spring-petclinic-customers-service/src/main/java/org/springframework/samples/petclinic/customers/web/PetResource.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "graph",
+            "answer"
+          ],
+          "graph_sources": [
+            "native",
+            "repowise"
+          ],
+          "invalid_turns": 0,
+          "turns": 2,
+          "latency_ms": 701.48,
+          "tokens": 1171
+        },
+        {
+          "case": "petclinic-4",
+          "system": "native+graphify",
+          "ranked_files": [
+            "petclinic/spring-petclinic-customers-service/src/main/java/org/springframework/samples/petclinic/customers/web/PetResource.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "graph",
+            "answer"
+          ],
+          "graph_sources": [
+            "graphify",
+            "native"
+          ],
+          "invalid_turns": 0,
+          "turns": 2,
+          "latency_ms": 900.74,
+          "tokens": 1591
+        },
+        {
+          "case": "petclinic-4",
+          "system": "hybrid",
+          "ranked_files": [
+            "petclinic/spring-petclinic-customers-service/src/main/java/org/springframework/samples/petclinic/customers/web/PetResource.java"
+          ],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "hybrid",
+            "answer"
+          ],
+          "graph_sources": [],
+          "invalid_turns": 0,
+          "turns": 2,
+          "latency_ms": 474.6,
+          "tokens": 425
+        },
+        {
+          "case": "petclinic-5",
+          "system": "native+graphify",
+          "ranked_files": [],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "graph",
+            "bm25",
+            "bm25",
+            "bm25",
+            "answer"
+          ],
+          "graph_sources": [],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 3177.83,
+          "tokens": 5843
+        },
+        {
+          "case": "petclinic-5",
+          "system": "semantic",
+          "ranked_files": [],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "semantic",
+            "literal",
+            "literal",
+            "semantic",
+            "answer"
+          ],
+          "graph_sources": [],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 1290.26,
+          "tokens": 1152
+        },
+        {
+          "case": "petclinic-5",
+          "system": "combined",
+          "ranked_files": [],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "graph",
+            "bm25",
+            "bm25",
+            "bm25",
+            "answer"
+          ],
+          "graph_sources": [],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 2359.72,
+          "tokens": 5843
+        },
+        {
+          "case": "petclinic-5",
+          "system": "hybrid",
+          "ranked_files": [],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "hybrid",
+            "hybrid",
+            "hybrid",
+            "hybrid",
+            "answer"
+          ],
+          "graph_sources": [],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 2990.91,
+          "tokens": 5611
+        },
+        {
+          "case": "petclinic-5",
+          "system": "bm25",
+          "ranked_files": [],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "bm25",
+            "literal",
+            "bm25",
+            "bm25",
+            "answer"
+          ],
+          "graph_sources": [],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 2357.86,
+          "tokens": 3478
+        },
+        {
+          "case": "petclinic-5",
+          "system": "literal",
+          "ranked_files": [],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "literal",
+            "literal",
+            "literal",
+            "literal",
+            "answer"
+          ],
+          "graph_sources": [],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 1254.45,
+          "tokens": 1074
+        },
+        {
+          "case": "petclinic-5",
+          "system": "native+repowise",
+          "ranked_files": [],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "graph",
+            "bm25",
+            "bm25",
+            "bm25",
+            "answer"
+          ],
+          "graph_sources": [],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 1600.12,
+          "tokens": 5843
+        },
+        {
+          "case": "petclinic-5",
+          "system": "native",
+          "ranked_files": [],
+          "success": true,
+          "completed": true,
+          "actions": [
+            "graph",
+            "bm25",
+            "bm25",
+            "bm25",
+            "answer"
+          ],
+          "graph_sources": [],
+          "invalid_turns": 0,
+          "turns": 5,
+          "latency_ms": 929.33,
+          "tokens": 5843
+        }
+      ]
+    }
+  ]
+}

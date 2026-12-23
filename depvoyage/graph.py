@@ -6,8 +6,10 @@ from collections import deque
 from itertools import chain
 
 from depvoyage import py_links, regions
+from depvoyage.context import file_at, find_symbol, locate_code, reconcile, references, search_code
 from depvoyage.flow import inspect_flow
 from depvoyage.incidents import diagnose_incident
+from depvoyage.java_context import symbol_occurrences
 from depvoyage.planning import (
     MODES,
     explore_dependencies,
@@ -29,10 +31,13 @@ PROVENANCE = {
     "service_dns": "configuration",
     "selects_workload": "inferred",
     "ts_workflow": "inferred",
+    "feign_calls": "inferred",
     "webclient_calls": "inferred",
     "application_name": "configuration",
     "spring_handler": "inferred",
     "declares_rpc": "contract",
+    "declares_avro": "contract",
+    **{key: "declared" for key in ("provided_by", "depends_on", "provides_version", "requests_version")},
     "grpc_calls": "inferred",
     "grpc_handler": "inferred",
     "grpc_go_handler": "inferred",
@@ -53,6 +58,7 @@ PROVENANCE = {
     "implemented_by": "inferred",
     "mentions": "documented",
     "observed_call": "observed",
+    "declared_call": "declared",
     "resolves_to": "configuration",
     "timeout_for": "configuration",
     "timeout_value": "configuration",
@@ -120,9 +126,19 @@ def fact(db, row, revisions):
         result["commit"] = revision
     if rel in ("mentions", "constraint", "observed_call", "requires", "blocks", "supports"):
         result.update(get_evidence(db, path, line, digest))
-    if rel == "observed_call":
-        observation = json.loads(result["untrusted_excerpt"])
-        result.update(observed_at=observation["observed_at"], environment=observation["environment"])
+    if rel in ("observed_call", "declared_call"):
+        raw = result.get("untrusted_excerpt")
+        if raw is None:
+            raw = get_evidence(db, path, line, digest)["untrusted_excerpt"]
+        try:
+            manifest = json.loads(raw)
+        except json.JSONDecodeError:
+            # Long declarations without a method may have a clipped excerpt.
+            manifest = {}
+        if manifest.get("method"):
+            result["method"] = manifest["method"]
+        if rel == "observed_call":
+            result.update(observed_at=manifest["observed_at"], environment=manifest["environment"])
     return result
 
 
@@ -261,6 +277,7 @@ def index_status(db):
     return {
         "last_completed_refresh": metadata.get("refreshed_at"),
         "mode": metadata.get("mode", "unknown"),
+        "source_search": metadata.get("source_search") == "1",
         "enabled_compilers": json.loads(metadata.get("compilers", "[]")),
         "files": total,
         "parse_errors": failed,
@@ -402,6 +419,7 @@ def tool(function, description, properties, required):
 
 MODE = {"type": "string", "enum": list(MODES)}
 CONDITIONS = {"type": "array", "items": {"type": "string", "minLength": 1, "maxLength": 100}, "maxItems": 16}
+TOP_K = {"type": "integer", "minimum": 1, "maximum": 25}
 TOOLS = [
     tool(
         analyze_impact,
@@ -512,10 +530,80 @@ TOOLS = [
         },
         ["requirement"],
     ),
+    tool(
+        locate_code,
+        "Start a coding question here. Find one-hop evidence for HTTP paths and topic:name, then read cited files.",
+        {
+            "query": STRING,
+            "mode": MODE,
+            "limit": TOP_K,
+            "kind": {"type": "string", "enum": ["all", "implementations", "consumers", "publishers"]},
+        },
+        ["query"],
+    ),
+    tool(
+        symbol_occurrences,
+        "Find SCIP definitions, implementations and references. Set versions to all for Maven candidates across versions.",
+        {"symbol": STRING, "limit": TOP_K, "versions": {"type": "string", "enum": ["exact", "all"]}},
+        ["symbol"],
+    ),
+    tool(
+        search_code,
+        "Find source pointers in the opt-in code index. Scoped BM25 uses local overlap.",
+        {
+            "query": STRING,
+            "strategy": {
+                "type": "string",
+                "enum": ["literal", "regex", "bm25", "semantic", "hybrid", "rerank"],
+            },
+            "limit": TOP_K,
+        },
+        ["query"],
+    ),
+    tool(
+        file_at,
+        "Read untrusted indexed source at an exact visible commit or digest.",
+        {
+            "path": STRING,
+            "revision_id": STRING,
+            "line": {"type": "integer", "minimum": 1, "maximum": 100000000},
+            "count": TOP_K,
+        },
+        ["path", "revision_id"],
+    ),
+    tool(
+        find_symbol,
+        "Look up named source regions and candidate graph IDs.",
+        {"symbol": STRING, "limit": TOP_K},
+        ["symbol"],
+    ),
+    tool(
+        references,
+        "Inspect one hop of an exact graph node. Defaults to native.",
+        {
+            "node": STRING,
+            "kind": {"type": "string", "enum": ["all", "callers", "implementations", "consumers"]},
+            "mode": MODE,
+        },
+        ["node"],
+    ),
+    tool(
+        reconcile,
+        "Compare evidence for exact directed pairs, with latest observations by environment.",
+        {"node": STRING, "mode": MODE},
+        ["node"],
+    ),
 ]
 FUNCTIONS = {
     fn.__name__: fn
     for fn in (
+        locate_code,
+        symbol_occurrences,
+        search_code,
+        file_at,
+        find_symbol,
+        references,
+        reconcile,
         inspect_flow,
         diagnose_incident,
         investigate_change,

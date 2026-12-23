@@ -18,7 +18,7 @@ jobs:
           python-version: '3.13'
       - run: python -m unittest discover -v
       - run: npm ci --prefix depvoyage/compiler --ignore-scripts --no-audit --no-fund
-      - run: python -m pip install -r requirements/languages.txt -r requirements/identity.txt
+      - run: python -m pip install -r requirements/languages.txt -r requirements/identity.txt -r requirements/scip.txt -r requirements/http.txt -r requirements/regex.txt
       - run: python -m unittest discover -v
       - run: python -m benchmarks.benchmark --pairs 100 --queries 20 --repos 4
       - run: python -m benchmarks.benchmark_team --users 550 --clients 16 --teams 55 --mixed

@@ -1,0 +1,160 @@
+"""Stateless Streamable HTTP MCP resource server behind a TLS reverse proxy."""
+
+import argparse
+import asyncio
+import json
+import os
+import re
+from importlib import import_module
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from depvoyage import gateway
+
+VERSION = "2025-06-18"
+DISCOVERY = "/.well-known/oauth-protected-resource"
+
+
+async def respond(send, status, payload=None, headers=()):
+    data = json.dumps(payload, allow_nan=False).encode() if payload is not None else b""
+    fields = [(b"cache-control", b"no-store"), (b"content-length", str(len(data)).encode()), *headers]
+    if data:
+        fields.append((b"content-type", b"application/json"))
+    await send({"type": "http.response.start", "status": status, "headers": fields})
+    await send({"type": "http.response.body", "body": data})
+
+
+async def request_body(receive):
+    data = bytearray()
+    while True:
+        message = await receive()
+        if message["type"] != "http.request":
+            raise ValueError("Disconnected")
+        data.extend(message.get("body", b""))
+        if len(data) > gateway.MAX_REQUEST:
+            raise OverflowError
+        if not message.get("more_body"):
+            break
+    obj = json.loads(data.decode(), object_pairs_hook=gateway.unique)
+    if not isinstance(obj, dict) or obj.get("jsonrpc") != "2.0" or not isinstance(obj.get("method"), str):
+        raise ValueError("Expected a JSON-RPC call or notification")
+    if "id" in obj and type(obj["id"]) not in (str, int):
+        raise ValueError("Invalid identifier")
+    return obj
+
+
+class Application:
+    """The service UID grant is a ceiling. Each token narrows it per request."""
+
+    def __init__(self, db, policy, audit, federation, origin, issuer):
+        if not re.fullmatch(r"https://[a-zA-Z0-9.-]+(?::[0-9]+)?", origin):
+            raise ValueError("Use an HTTPS origin with no trailing slash")
+        if urlsplit(issuer).scheme != "https" or not urlsplit(issuer).hostname:
+            raise ValueError("Expected HTTPS issuer")
+        self.host = urlsplit(origin).netloc.lower()
+        self.origin = origin
+        self.resource = origin + "/mcp"
+        self.issuer = issuer
+        self.paths = (db.resolve(), policy, audit)
+        self.federation = federation
+        self.challenge = ('Bearer resource_metadata="' + origin + DISCOVERY + '/mcp"').encode()
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            raise ValueError("HTTP only")
+        headers = {}
+        for key, value in scope["headers"]:
+            name = key.decode("latin1").lower()
+            if name in headers and name in (
+                "authorization",
+                "host",
+                "origin",
+                "mcp-protocol-version",
+                "content-type",
+            ):
+                return await respond(send, 400)
+            headers[name] = value.decode("latin1")
+        if headers.get("host", "").lower() != self.host or headers.get("origin", self.origin) != self.origin:
+            return await respond(send, 403)
+        path = scope["path"]
+        method = scope["method"]
+        if scope.get("query_string"):
+            return await respond(send, 400)
+        if path in (DISCOVERY, DISCOVERY + "/mcp") and method == "GET":
+            return await respond(
+                send,
+                200,
+                {
+                    "resource": self.resource,
+                    "authorization_servers": [self.issuer],
+                    "scopes_supported": ["depvoyage:read"],
+                    "bearer_methods_supported": ["header"],
+                },
+            )
+        if path != "/mcp":
+            return await respond(send, 404)
+        if method != "POST":
+            return await respond(send, 405, headers=[(b"allow", b"POST")])
+        if headers.get("mcp-protocol-version", VERSION) != VERSION:
+            return await respond(send, 400)
+        if headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+            return await respond(send, 415)
+        accepted = {t.split(";")[0].strip().lower() for t in headers.get("accept", "").split(",")}
+        if not {"application/json", "text/event-stream"} <= accepted:
+            return await respond(send, 406)
+        try:
+            request = await asyncio.wait_for(request_body(receive), timeout=5)
+        except OverflowError:
+            return await respond(send, 413)
+        except (ValueError, RecursionError, asyncio.TimeoutError):
+            return await respond(send, 400)
+        scheme, _, value = headers.get("authorization", "").partition(" ")
+        token = value if scheme.lower() == "bearer" else None
+        reply = await asyncio.to_thread(
+            gateway.authorized,
+            *self.paths,
+            os.geteuid(),
+            request,
+            self.federation,
+            token,
+            resource=self.resource,
+            issuer=self.issuer,
+        )
+        if reply is None:
+            return await respond(send, 202)
+        if reply.get("error", {}).get("code") == -32001:
+            if reply["error"]["message"] == "Access denied":
+                return await respond(send, 401, headers=[(b"www-authenticate", self.challenge)])
+            return await respond(send, 503)
+        return await respond(send, 200, reply)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for option in ("db", "policy", "audit", "federation"):
+        parser.add_argument("--" + option, type=Path, required=True)
+    parser.add_argument("--origin", required=True)
+    parser.add_argument("--issuer", required=True)
+    parser.add_argument("--port", default=8177, type=int)
+    args = parser.parse_args()
+    try:
+        import uvicorn
+
+        import_module("depvoyage.identity")
+    except ImportError:
+        parser.error("Install the http extra before starting the server")
+    app = Application(args.db, args.policy, args.audit, args.federation, args.origin, args.issuer)
+    uvicorn.run(
+        app,
+        host="127.0.0.1",
+        port=args.port,
+        lifespan="off",
+        proxy_headers=False,
+        access_log=False,
+        limit_concurrency=32,
+        ws="none",
+    )
+
+
+if __name__ == "__main__":
+    main()

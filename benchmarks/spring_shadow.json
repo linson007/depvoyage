@@ -1,0 +1,62 @@
+[
+  {
+    "id": "petclinic-1",
+    "task": "localization",
+    "revisions": {
+      "petclinic/": "d7f2bb11fb82f8d9de7ce894f920fa8ca5dfda63"
+    },
+    "query": "Which production WebClient and remote handler files are on the customers-service GET /owners/{ownerId} call? Exclude the gateway controller.",
+    "gold_files": [
+      "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/application/CustomersServiceClient.java",
+      "petclinic/spring-petclinic-customers-service/src/main/java/org/springframework/samples/petclinic/customers/web/OwnerResource.java"
+    ],
+    "hint": "/owners/{ownerId}"
+  },
+  {
+    "id": "petclinic-2",
+    "task": "localization",
+    "revisions": {
+      "petclinic/": "d7f2bb11fb82f8d9de7ce894f920fa8ca5dfda63"
+    },
+    "query": "Which production HTTP client and remote handler files handle fetching visits in bulk for a list of pets via GET /pets/visits?",
+    "gold_files": [
+      "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/application/VisitsServiceClient.java",
+      "petclinic/spring-petclinic-visits-service/src/main/java/org/springframework/samples/petclinic/visits/web/VisitResource.java"
+    ],
+    "hint": "/pets/visits"
+  },
+  {
+    "id": "petclinic-3",
+    "task": "localization",
+    "revisions": {
+      "petclinic/": "d7f2bb11fb82f8d9de7ce894f920fa8ca5dfda63"
+    },
+    "query": "Which controller file contains the gateway mapping for GET /api/gateway/owners/{ownerId}?",
+    "gold_files": [
+      "petclinic/spring-petclinic-api-gateway/src/main/java/org/springframework/samples/petclinic/api/boundary/web/ApiGatewayController.java"
+    ],
+    "hint": "/api/gateway/owners/{ownerId}"
+  },
+  {
+    "id": "petclinic-4",
+    "task": "localization",
+    "revisions": {
+      "petclinic/": "d7f2bb11fb82f8d9de7ce894f920fa8ca5dfda63"
+    },
+    "query": "Which production Java resource file maps the GET /petTypes endpoint?",
+    "gold_files": [
+      "petclinic/spring-petclinic-customers-service/src/main/java/org/springframework/samples/petclinic/customers/web/PetResource.java"
+    ],
+    "hint": "/petTypes"
+  },
+  {
+    "id": "petclinic-5",
+    "task": "localization",
+    "revisions": {
+      "petclinic/": "d7f2bb11fb82f8d9de7ce894f920fa8ca5dfda63"
+    },
+    "query": "Which production source defines a POST /payments/refund HTTP endpoint? Cite only direct implementations.",
+    "gold_files": [],
+    "hint": "/payments/refund"
+  }
+]

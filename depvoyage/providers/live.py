@@ -10,19 +10,51 @@ from pathlib import Path
 
 from depvoyage import graph
 
+GRAPH_TOOLS = (
+    "query_graph",
+    "affected",
+    "get_community",
+    "god_nodes",
+    "import_cycles",
+    "get_pr_impact",
+    "graph_stats",
+)
+REPO_TOOLS = ("search_codebase", "get_context", "get_symbol", "get_why", "get_risk", "get_blast_radius")
 
-async def query(name, executable, workspace, question):
+
+def arguments(tool, question, repo=None):
+    scope = {"repo": repo} if repo else {}
+    if tool == "get_community":
+        return {"community_id": int(question), "token_budget": 1000}
+    if tool == "get_pr_impact":
+        return {"pr_number": int(question), **scope}
+    return {
+        "query_graph": {"question": question, "token_budget": 1000},
+        "affected": {"target": question, "depth": 1},
+        "god_nodes": {"top_n": 10},
+        "import_cycles": {"top_n": 10},
+        "graph_stats": {},
+        "search_codebase": {"query": question, "limit": 5, "repo": repo or "all"},
+        "get_context": {"targets": [question], **scope},
+        "get_symbol": {"symbol_id": question, **scope},
+        "get_why": {"query": question, **scope},
+        "get_risk": {"changed_files": [question], "include": ["tests", "owners", "graph", "blast"], **scope},
+        "get_blast_radius": {"targets": [question], "max_depth": 1},
+    }[tool]
+
+
+async def query(name, executable, workspace, question, tool=None, repo=None):
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 
     if name == "graphify":
         args = ["--graph", str(workspace / "graphify-out/graph.json")]
-        tool = "query_graph"
-        params = {"question": question, "token_budget": 1000}
+        tool = tool or "query_graph"
     else:
         args = ["mcp", str(workspace), "--transport", "stdio"]
-        tool = "search_codebase"
-        params = {"query": question, "limit": 5, "repo": "all"}
+        tool = tool or "search_codebase"
+        args.extend(["--tools", tool])
+    params = arguments(tool, question, repo)
     with tempfile.TemporaryDirectory() as home:
         env = {"HOME": home, "PATH": os.defpath, "DO_NOT_TRACK": "1", "REPOWISE_TELEMETRY": "0"}
         server = StdioServerParameters(
@@ -52,7 +84,15 @@ async def federate(args):
         if binary:
             try:
                 responses[name] = await asyncio.wait_for(
-                    query(name, binary, args.workspace.resolve(), args.query), timeout=60
+                    query(
+                        name,
+                        binary,
+                        args.workspace.resolve(),
+                        args.query,
+                        getattr(args, name + "_tool", None),
+                        getattr(args, "repo", None),
+                    ),
+                    timeout=60,
                 )
             except Exception as exc:  # noqa: BLE001 - isolate SDK-specific transport errors
                 responses[name] = {"error": type(exc).__name__}
@@ -63,6 +103,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("workspace", type=Path)
     parser.add_argument("query")
+    parser.add_argument("--graphify-tool", choices=GRAPH_TOOLS)
+    parser.add_argument("--repowise-tool", choices=REPO_TOOLS)
+    parser.add_argument("--repo")
     parser.add_argument("--db", type=Path)
     parser.add_argument("--graphify", type=Path)
     parser.add_argument("--repowise", type=Path)

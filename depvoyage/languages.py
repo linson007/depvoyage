@@ -55,14 +55,15 @@ def annotations(node):
                 if item.type in ("annotation", "marker_annotation"):
                     args = field(item, "arguments")
                     name = text(field(item, "name"))
-                    value = None
+                    value = "" if name.endswith("Mapping") and (not args or not args.named_children) else None
                     if name == "RequestMapping" and node.type == "method_declaration" and args:
                         methods = [
-                            text(field(a, "value")) for a in args.named_children
+                            text(field(a, "value"))
+                            for a in args.named_children
                             if a.type == "element_value_pair" and text(field(a, "key")) == "method"
                         ]
                         if len(methods) == 1 and methods[0] in {"RequestMethod." + v.upper() for v in VERBS}:
-                            name = methods[0].split(".")[1].title()+"Mapping"
+                            name = methods[0].split(".")[1].title() + "Mapping"
                     for arg in args.named_children if args else []:
                         if arg.type == "element_value_pair":
                             if text(field(arg, "key")) not in ("topics", "value", "path"):
@@ -115,14 +116,20 @@ def parse(path, source, regions=None, flows=None, ports=None):
     if tree.root_node.has_error:
         raise SyntaxError(path)
 
-    if language == "go" and ports is not None and any(
-        key in source for key in ("Client", "Server", "FullMethodName", "context.Context")
+    if (
+        language == "go"
+        and ports is not None
+        and any(key in source for key in ("Client", "Server", "FullMethodName", "context.Context"))
     ):
         from depvoyage.grpc_links import go
 
         go(path, tree.root_node, ports)
 
-    if language == "go" and ports is not None and any(key in source for key in ("Endpoint", "func New", "func (")):
+    if (
+        language == "go"
+        and ports is not None
+        and any(key in source for key in ("Endpoint", "func New", "func ("))
+    ):
         from depvoyage.go_http import extract as go_routes
 
         go_routes(path, tree.root_node, ports)
@@ -163,9 +170,15 @@ def parse(path, source, regions=None, flows=None, ports=None):
                         target = destination(path, "topic", value)
                         yield scope, "consumes", target or f"unresolved:{scope}:{n}", n
                     if name.endswith("Mapping") and name[:-7].lower() in VERBS:
+                        from depvoyage.spring_links import feign
+
+                        client = feign(node, name[:-7].upper(), value)
+                        if client is not None:
+                            yield scope, "feign_calls", client or f"unresolved:{scope}:{n}", n
+                            continue
                         target = None
                         if base is not None and value is not None and "$" not in base + value:
-                            route = base.rstrip("/") + "/" + value.lstrip("/")
+                            route = base.rstrip("/") + "/" + value.lstrip("/") if value else base
                             target = "route:" + name[:-7].upper() + " /" + route.lstrip("/")
                         yield scope, "handles", target or f"unresolved:{scope}:{n}", n
         elif node.type in ("method_invocation", "call_expression"):

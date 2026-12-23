@@ -10,7 +10,7 @@ If an agent knows a topic or function, start with `query`. If it only has a cust
 | A symbol or topic from a provider report | `explore_dependencies` | Inspect source, revision and confidence with `provider_evidence` |
 | A declared capability or ticket alias | `plan_business_change` | Confirm the selected capability and supply the applicable condition labels |
 
-The semantic model ranks native labels. The [planner](PROVIDERS.md#business-capability-registry) matches terms and exact aliases, so a paraphrase found here may need an explicit `--capability` in the plan. Imported graph terms use keyword lookup. Live provider search is a separate [operator command](PROVIDERS.md#live-lookups).
+The `discover` tool ranks native labels. For [source search](CONTEXT.md#locate-code-and-request-small-slices), index with `--code --semantic` and use `search_code` with `--strategy semantic`, `hybrid` or `rerank`. This retains complete supported source files. The [planner](PROVIDERS.md#business-capability-registry) matches terms and exact aliases, so a paraphrase found here may need an explicit `--capability` in the plan. Imported graph terms use keyword lookup. Live provider search is a separate [operator command](PROVIDERS.md#live-lookups).
 
 ## Try a paraphrase
 

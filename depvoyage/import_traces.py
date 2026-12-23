@@ -7,7 +7,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from depvoyage.extractors import endpoint
+from depvoyage.extractors import HTTP_METHODS, endpoint
 
 
 def strings(attributes):
@@ -19,7 +19,7 @@ def strings(attributes):
 
 
 def observations(export, environment, *, strict=False):
-    """Keep only the latest observation per caller and destination."""
+    """Keep only the latest observation per caller, method and destination."""
     latest = {}
     for resource in export["resourceSpans"]:
         attrs = strings(resource["resource"].get("attributes", []))
@@ -35,9 +35,10 @@ def observations(export, environment, *, strict=False):
                 target = endpoint(attributes.get("url.full", attributes.get("http.url", "")))
                 if not target:
                     continue
-                key = ("service:" + service, target)
+                method = attributes.get("http.request.method", attributes.get("http.method", "")).upper()
+                key = ("service:" + service, target, method if method in HTTP_METHODS else "")
                 latest[key] = max(latest.get(key, 0), int(span["startTimeUnixNano"]))
-    for (src, dst), timestamp in sorted(latest.items()):
+    for (src, dst, method), timestamp in sorted(latest.items()):
         if timestamp <= 0 or not re.fullmatch(r"service:[\w./-]+", src):
             raise ValueError("Invalid timestamp or service identifier")
         observed = datetime.fromtimestamp(timestamp // 10**9, timezone.utc)
@@ -48,6 +49,8 @@ def observations(export, environment, *, strict=False):
             "environment": environment,
             "observed_at": observed.isoformat(),
         }
+        if method:
+            row["method"] = method
         if len(json.dumps(row)) > 400:
             raise ValueError("Observation is too long for the manifest")
         yield row

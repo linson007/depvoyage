@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 from depvoyage import deployment, flow
 from depvoyage.contracts import openapi
+from depvoyage.java_context import maven
 from depvoyage.py_links import bindings, local_versions, resolved_loops
 from depvoyage.regions import python_regions
 
@@ -295,23 +296,28 @@ def markdown(path, source):
     ]
 
 
-def properties(path, source):
+def properties(path, source, profile=None):
     for n, line in enumerate(source.split("\n"), 1):
         app = re.fullmatch(r"\s*spring\.application\.name\s*=\s*([a-z][a-z0-9-]*)\s*", line)
         if app:
             yield "spring:" + path, "application_name", "service:" + app[1], n
+        elif profile and re.match(r"\s*spring\.application\.name\s*=", line):
+            yield "spring:" + path, "unresolved_application", f"unresolved:{path}:{n}", n
         timeout = re.fullmatch(
             r"\s*([\w.-]+[._]timeout(?:[._](?:ms|seconds))?)\s*=\s*(\d{1,9}(?:\.\d{1,6})?(?:ms|s)?)\s*",
             line,
-            re.I,
+            re.IGNORECASE,
         )
         if timeout:
             yield config(path, timeout[1]), "timeout_value", "duration:" + timeout[2], n
         match = re.fullmatch(r"\s*([\w.-]+[._](topic|url))\s*=\s*(\S+)\s*", line, re.IGNORECASE)
         if match:
             target = destination(path, match[2].lower(), match[3])
-            if target:
-                yield config(path, match[1]), "resolves_to", target, n
+            if target or profile:
+                yield config(path, match[1]), "resolves_to", target or f"unresolved:{path}:{n}", n
+
+
+HTTP_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE", "CONNECT")
 
 
 def manifest(path, source):
@@ -327,6 +333,7 @@ def manifest(path, source):
             "implements",
             "alias",
             "observed_call",
+            "declared_call",
             "requires",
             "constraint",
             "maps_to",
@@ -335,6 +342,12 @@ def manifest(path, source):
             "supports",
         ):
             raise ValueError("Unknown manifest relation")
+        if (
+            rel in ("declared_call", "observed_call")
+            and "method" in row
+            and (row["method"] not in HTTP_METHODS or len(line) > 400)
+        ):
+            raise ValueError("Expected an HTTP method and a bounded manifest line")
         if rel == "observed_call":
             if len(line) > 400:
                 raise ValueError("Observation exceeds excerpt limit")
@@ -393,10 +406,10 @@ def proto(path, source):
     return declarations(path, source)
 
 
-def spring_application(path, source):
+def spring_application(path, source, profile=None):
     from depvoyage.spring_links import application
 
-    return application(path, source)
+    return application(path, source, profile)
 
 
 def go_module(path, source):
@@ -404,7 +417,21 @@ def go_module(path, source):
     return []
 
 
+def avro_schema(path, source):
+    """Index the schema identity and digest for offline compatibility checks."""
+    document = json.loads(source)
+    if isinstance(document, dict) and document.get("type") == "record":
+        name = document.get("name")
+        namespace = document.get("namespace", "")
+        if isinstance(name, str) and isinstance(namespace, str):
+            full = name if "." in name or not namespace else namespace + "." + name
+            if re.fullmatch(r"[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)*", full):
+                yield "file:" + path, "declares_avro", "avro:" + full, 1
+
+
 REGISTRY = {
+    ".avsc": avro_schema,
+    "pom.xml": maven,
     "go.mod": go_module,
     "application.yml": spring_application,
     "application.yaml": spring_application,
@@ -424,9 +451,14 @@ REGISTRY = {
 }
 
 
+PROFILE_FILE = re.compile(r"application-([\w-]+)\.(yml|yaml|properties)")
+
+
 def handler(path):
     if path.endswith((".yml", ".yaml")) and deployment.manifest(path) and Path(path).name not in REGISTRY:
         return deployment.read
+    if path.endswith((".yml", ".yaml", ".properties")) and PROFILE_FILE.fullmatch(Path(path).name):
+        return properties if path.endswith(".properties") else spring_application
     return next(
         (
             fn
@@ -441,8 +473,13 @@ def supported(path):
     return handler(path) is not None
 
 
-def extract(path, source, regions=None, ports=None, flows=None):
+def extract(path, source, regions=None, ports=None, flows=None, *, profile=None):
     fn = handler(path)
+    if fn in (spring_application, properties):
+        selected = PROFILE_FILE.fullmatch(Path(path).name)
+        if selected and selected[1] != profile:
+            return []
+        return list(fn(path, source, profile))
     if fn is deployment.read:
         return fn(path, source, ports if ports is not None else [])
     if fn is python:

@@ -106,8 +106,45 @@ class ProviderTests(unittest.TestCase):
         export.write_text(json.dumps(doc))
         return providers.ingest(self.db, provider, export, attest=attest)
 
+    def test_locate_route_with_optional_links(self):
+        self.load("repowise")
+        native = graph.run(self.db, "locate_code", query="POST /release")["matches"]
+        self.assertEqual([item["path"] for item in native], ["warehouse/app.py"])
+        both = graph.run(self.db, "locate_code", query="POST /release", mode="combined")["matches"]
+        self.assertEqual({item["path"] for item in both}, {"orders/app.py", "warehouse/app.py"})
+        self.assertEqual(both[0]["sources"][0], "native")
+        handlers = graph.run(
+            self.db, "locate_code", query="POST /release", mode="combined", kind="implementations"
+        )
+        self.assertEqual([r["path"] for r in handlers["matches"]], ["warehouse/app.py"])
+        self.assertTrue(all(e["relation"] == "handles" for e in handlers["matches"][0]["evidence"]))
+        self.assertFalse(
+            graph.run(self.db, "locate_code", query="POST /release", kind="publishers")["matches"]
+        )
+
     def plan(self, **kwargs):
         return graph.run(self.db, "plan_business_change", requirement=QUESTION, **kwargs)
+
+    def test_service_links_schema_and_communities(self):
+        doc = repowise()
+        doc["service_links"] = doc.pop("contract_links")
+        doc["contracts"][0]["schema"] = {
+            "request_fields": [{"name": "count", "type": "int", "required": True}]
+        }
+        self.assertEqual(self.load("repowise", doc)["added"], 3)
+        details = [
+            providers.evidence(self.db, k) for (k,) in self.db.execute("SELECT key FROM provider_links")
+        ]
+        self.assertTrue(any(e["reference"] == "service_links/0" for e in details))
+        self.assertTrue(any(e["details"].get("request_fields") for e in details))
+        g = graphify()
+        g["nodes"][0]["community"] = 42
+        self.load(doc=g)
+        key = self.db.execute("SELECT key FROM provider_links WHERE provider='graphify'").fetchone()[0]
+        self.assertIn(42, providers.evidence(self.db, key)["details"].values())
+        graph.restrict(self.db, ["orders"])
+        with self.assertRaises(ValueError):
+            providers.evidence(self.db, key)
 
     def test_combined_and_native_modes(self):
         self.assertEqual(self.load()["added"], 1)

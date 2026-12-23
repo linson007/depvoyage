@@ -1,5 +1,9 @@
 # Project updates
 
+## December 2026 · Revision-aware agent context
+
+[Prepare independent review and deployed views](architecture/CONTEXT.md), search source with opt-in retention and compare static, declared and runtime evidence. Use `locate_code` for one-hop route and topic lookup. Optional integrations include Kubernetes deployment discovery, binary SCIP, HTTP MCP, contract checks and shadow review grading. [Compare retrieval on Spring services](architecture/SHADOW.md). Graphify and Repowise remain optional. Rebuild indexes and replicas in format 30 and reimport current provider exports for the new evidence details.
+
 ## December 2026 · Tracing changes and failures with Graphify and Repowise
 
 [Compare the four input combinations](https://linson007.github.io/depvoyage/#integrations) on the same order flow. The [integration guide](architecture/PROVIDERS.md#how-the-plan-is-built) traces the evidence from exported calls and contracts to a warehouse policy decision. [Follow a warehouse timeout upstream](architecture/PROVIDERS.md#trace-a-failure-back-to-the-order-api) to see how the same exports help investigate failures.

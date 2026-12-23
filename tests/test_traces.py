@@ -47,3 +47,8 @@ class TraceImport(unittest.TestCase):
             extract("trace.depvoyage.jsonl", json.dumps(rows[0])),
             [("service:shipping", "observed_call", "url:https://api.example/test", 1)],
         )
+
+        spans = export["resourceSpans"][0]["scopeSpans"][0]["spans"]
+        spans[0]["attributes"].append(attr("http.request.method", "GET"))
+        spans[1]["attributes"].append(attr("http.method", "post"))
+        self.assertEqual({r["method"] for r in observations(export, "prod")}, {"GET", "POST"})

@@ -1,0 +1,20 @@
+[
+  {
+    "task": "localization",
+    "query": "release_inventory",
+    "gold_files": ["fulfilment/warehouse.py"],
+    "gold_functions": ["fulfilment/warehouse.py::release_inventory"]
+  },
+  {
+    "task": "localization",
+    "query": "cancel shipment",
+    "gold_files": ["shipping/carrier.py"],
+    "gold_functions": ["shipping/carrier.py::cancel_shipment"]
+  },
+  {
+    "task": "localization",
+    "query": "order.cancelled",
+    "gold_files": ["orders/api.py", "fulfilment/warehouse.py", "shipping/carrier.py"],
+    "gold_functions": ["orders/api.py::cancel_order", "fulfilment/warehouse.py::release_inventory", "shipping/carrier.py::cancel_shipment"]
+  }
+]

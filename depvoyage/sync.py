@@ -10,7 +10,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from depvoyage import engine, incidents
+from depvoyage import engine, incidents, releases
 from depvoyage.import_traces import observations
 
 
@@ -37,7 +37,7 @@ class TraceDirectory:
                 rows = list(observations(payload, self.environment, strict=True))
             current[key] = rows
             for row in rows:
-                pair = row["source"], row["target"]
+                pair = row["source"], row["target"], row.get("method", "")
                 stamp = datetime.fromisoformat(row["observed_at"]).timestamp()
                 if 0 <= now - stamp <= self.max_age and (pair not in latest or latest[pair][0] < stamp):
                     latest[pair] = (stamp, row)
@@ -102,6 +102,10 @@ def refresh(
     java_groups=(),
     go=False,
     embeddings=False,
+    code=False,
+    pins=(),
+    profile=None,
+    generated=None,
 ):
     now = time.time() if now is None else now
     data = traces.snapshot(now) if traces else b""
@@ -129,6 +133,10 @@ def refresh(
         java_groups=java_groups,
         go=go,
         embeddings=embeddings,
+        code=code,
+        pins=pins,
+        profile=profile,
+        generated=generated,
     )
     result["incident_records"] = signals.count(b"\n")
     result["observations"] = data.count(b"\n")
@@ -146,6 +154,14 @@ def main():
     parser.add_argument("--environment")
     parser.add_argument("--max-age", type=int, default=86400, help="Observation lifetime in seconds")
     parser.add_argument("--interval", type=int, default=60, help="Seconds between refreshes")
+    parser.add_argument("--spring-profile")
+    parser.add_argument("--springdoc", type=Path)
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--revision", action="append", default=[])
+    source.add_argument("--deployments", type=Path, help="Reload a kubectl deployment list on each refresh")
+    source.add_argument("--kube-context", help="Query deployments in this kubectl context on each refresh")
+    parser.add_argument("--namespace")
+    parser.add_argument("--code", action="store_true")
     parser.add_argument("--semantic", action="store_true")
     parser.add_argument("--go", action="store_true")
     parser.add_argument("--java-modules", action="store_true")
@@ -157,6 +173,8 @@ def main():
         "--wal", action="store_true", help="Enable persistent WAL on a local database for concurrent readers"
     )
     args = parser.parse_args()
+    if bool(args.namespace) != bool(args.deployments or args.kube_context):
+        parser.error("Pair --namespace with --deployments or --kube-context")
     if bool(args.traces or args.incidents) != bool(args.environment) or min(args.interval, args.max_age) < 1:
         parser.error("Pair --traces or --incidents with --environment and use positive intervals")
     traces = TraceDirectory(args.traces, args.environment, args.max_age) if args.traces else None
@@ -171,6 +189,11 @@ def main():
             parser.error("Cannot enable WAL on this database")
         while True:
             try:
+                pins = (
+                    releases.discover(args.namespace, args.deployments, args.kube_context)
+                    if args.namespace
+                    else args.revision
+                )
                 result = refresh(
                     db,
                     args.root.resolve(),
@@ -182,6 +205,10 @@ def main():
                     java_groups=args.java_group,
                     go=args.go,
                     embeddings=args.semantic,
+                    code=args.code,
+                    pins=pins,
+                    profile=args.spring_profile,
+                    generated=args.springdoc,
                 )
             except (
                 OSError,
@@ -202,6 +229,8 @@ def main():
                 if args.once:
                     return 1
             else:
+                if args.namespace:
+                    result["deployed_checkouts"] = len(pins)
                 result["at"] = datetime.now(timezone.utc).isoformat()
                 print(json.dumps(result), flush=True)
                 if args.once:

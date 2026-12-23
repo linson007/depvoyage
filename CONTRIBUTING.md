@@ -29,7 +29,7 @@ Use Python 3.13 for the expanded suite. Node with npm, Go and a JDK enable compi
 ```sh
 python3.13 -m venv .venv
 . .venv/bin/activate
-python -m pip install -e '.[languages,identity]'
+python -m pip install -e '.[languages,http,regex,scip]'
 npm ci --prefix depvoyage/compiler --ignore-scripts --no-audit --no-fund
 python -m unittest discover -v
 python -m benchmarks.benchmark_incidents

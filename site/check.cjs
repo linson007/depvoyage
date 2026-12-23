@@ -53,6 +53,9 @@ const { chromium } = require("playwright-core"),
       }
     }
     await page.goto(base);
+    for (const url of ["context.html", "context.html#review-a-change", "shadow.html"]) {
+      assert.equal(await page.locator(`.cards a[href="${url}"]`).count(), 1);
+    }
     await page.click(".carrier");
     assert.match(await page.textContent(".caption"), /Shipping/);
     for (const [button, mode, count] of [
@@ -76,6 +79,11 @@ const { chromium } = require("playwright-core"),
     await page.fill("dialog input", "python_impact");
     await page.keyboard.press("Enter");
     await page.waitForURL("**/tools.html#python_impact", { timeout: 5000 });
+    await page.waitForFunction(() => Boolean(document.querySelector(".search").onclick));
+    await page.keyboard.press("/");
+    await page.fill("dialog input", "locate_code");
+    await page.keyboard.press("Enter");
+    await page.waitForURL("**/tools.html#locate_code", { timeout: 5000 });
     await page.goto(base + "system.html");
     await page.waitForSelector(".diagram svg");
     await page.locator(".zoom").first().click({ timeout: 5000 });

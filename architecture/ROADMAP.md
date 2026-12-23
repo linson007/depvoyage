@@ -1,11 +1,13 @@
 # Engineering roadmap
 
-The [latest public project evaluation](PUBLIC_BENCHMARK.md) covers service wrappers, commerce calls, Kubernetes discovery, Java source sets and a two-process payment trace. The next validation step is an independent set of positive and negative examples, including ambiguous service names and calls across Java modules.
+The [Spring agent evaluation](SHADOW.md) compares file localization and token use across eight tool configurations. The [public project evaluation](PUBLIC_BENCHMARK.md) covers service wrappers, commerce calls, Kubernetes discovery, Java source sets and a two-process payment trace. The next validation step is an independent set of positive and negative examples, including ambiguous service names and calls across Java modules.
 
 The goal is a defensible change plan before implementation. A working example demonstrates a supported case. A production readiness claim requires evidence from representative deployments.
 
 | Milestone | Current implementation | Next acceptance test |
 | --- | --- | --- |
+| Revision-aware agent context | [Pinned views, source retrieval and review](CONTEXT.md) with optional SCIP, Springdoc and compatibility checks | Replay independently labeled PR pairs and validate registry policy in staging |
+| Agent evaluation | [80 public Spring trials](SHADOW.md) with and without a supplied lookup | Compare native and enriched modes on held-out repositories and measure developer usefulness |
 | Python, Java, Go and TypeScript program analysis | [Branch regions, local definitions and control dependencies](INVESTIGATION.md) | Verify against independently labeled programs including exception handlers |
 | Automated root-cause analysis | [Rule-based failure classification, propagation paths and code context](INVESTIGATION.md#automated-root-cause-analysis) | Replay independently diagnosed incidents and score explanations separately from service identification |
 | Git and configuration correlation | [Current commit, revision comparisons and timeout settings](OPERATIONS.md#investigate-a-deployment) | Evaluate older regressions across successive deployments and actual process overrides |

@@ -2,6 +2,8 @@
 
 The following commands are for a pilot on trusted machines. Refresh older indexes before querying. For a reproducible example, run the [warehouse replay](INVESTIGATION.md#try-the-warehouse-example) first and keep the same shell.
 
+For release-specific investigations, [pin each checkout to the deployed commit](CONTEXT.md#choose-the-right-revision). For a proposed change, [compare independent base and head indexes](CONTEXT.md#review-a-change) before checking compatibility.
+
 ## Investigate a deployment
 
 ```sh
