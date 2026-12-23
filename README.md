@@ -254,6 +254,10 @@ The converter keeps the latest HTTP client span per service and URL, drops query
 
 ## Validation
 
+[Seven-project public benchmark](architecture/PUBLIC_BENCHMARK.md) · [Raw results](benchmarks/public_results.json)
+
+Across nine pinned repositories the standard index recorded 20,893 files with nine parse errors. Optional compilers resolved four local helpers in the microservice examples. All nine selected cross-service calls remained unresolved. Review missing service boundaries manually before relying on an impact report.
+
 The [cross-repository evaluation](architecture/EVALUATION.md) traces Angular HTTP methods through OpenAPI v3 operations to inferred Java controller implementations. Run `.venv/bin/python -m benchmarks.benchmark_petclinic --fetch` with the optional compiler and language dependencies to reproduce it from two pinned public Git revisions.
 
 ```sh

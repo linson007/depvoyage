@@ -6,6 +6,7 @@
 
 | Question | Fixture and measure |
 | --- | --- |
+| How well do calls resolve across unfamiliar stacks? | [Seven public projects](PUBLIC_BENCHMARK.md), direct implementation checks, parse errors and compiler limits |
 | Does adding Graphify or Repowise reveal more relationships? | [Five fictional repositories](PROVIDERS.md#comparison), six direct links, two false-link checks and reachable endpoints |
 | Does the native compiler close the same gap? | [TypeScript baseline](PROVIDERS.md#check-the-compiler-baseline) on those same repositories |
 | Can an agent identify the warehouse restriction? | [Scripted MCP walkthrough](README.md#replay-the-cancellation-investigation) and [curated policy demo](PROVIDERS.md#start-with-the-native-engine) |
