@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import engine
+import incidents
 from import_traces import observations
 
 
@@ -45,18 +46,58 @@ class TraceDirectory:
         return b"".join(json.dumps(latest[key][1]).encode() + b"\n" for key in sorted(latest))
 
 
-def refresh(db, root, traces=None, now=None, *, typescript=False, java=False, go=False, embeddings=False):
-    data = traces.snapshot(time.time() if now is None else now) if traces else b""
-    digest = hashlib.sha256(data).hexdigest()
+class IncidentDirectory(TraceDirectory):
+    """Cache validated reductions by file identity. Never infer an environment."""
+
+    def snapshot(self, now):
+        current = {}
+        active = set()
+        for path in sorted(self.directory.iterdir()):
+            if path.is_symlink() or not path.is_file() or not path.name.endswith(".incident.jsonl"):
+                continue
+            info = path.stat()
+            key = (path, info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns, info.st_size)
+            rows = self.cache.get(key)
+            if rows is None:
+                rows = []
+                for _, environment, _, _, at, body in incidents.records(path.read_text()):
+                    if environment == self.environment:
+                        line = json.dumps(json.loads(body), separators=(",", ":"))
+                        if len(line) > 400:
+                            raise ValueError("Normalized record exceeds excerpt limit")
+                        rows.append((at, line))
+            current[key] = rows
+            active.update((at, line) for at, line in rows if 0 <= now * 10**9 - at <= self.max_age * 10**9)
+        self.cache = current
+        return b"".join(line.encode() + b"\n" for _, line in sorted(active))
+
+
+def refresh(
+    db,
+    root,
+    traces=None,
+    now=None,
+    *,
+    incident_dir=None,
+    typescript=False,
+    java=False,
+    go=False,
+    embeddings=False,
+):
+    now = time.time() if now is None else now
+    data = traces.snapshot(now) if traces else b""
+    signals = incident_dir.snapshot(now) if incident_dir else b""
 
     def update():
-        old = db.execute("SELECT digest FROM files WHERE path=?", (engine.RUNTIME,)).fetchone()
-        if data and old != (digest,):
-            engine.store_file(db, engine.RUNTIME, data, digest)
-            if db.execute("SELECT error FROM files WHERE path=?", (engine.RUNTIME,)).fetchone()[0]:
-                raise ValueError("Invalid generated observation")
-        elif not data and old:
-            engine.clear(db, engine.RUNTIME)
+        for path, content in ((engine.RUNTIME, data), (engine.INCIDENTS, signals)):
+            digest = hashlib.sha256(content).hexdigest()
+            old = db.execute("SELECT digest FROM files WHERE path=?", (path,)).fetchone()
+            if content and old != (digest,):
+                engine.store_file(db, path, content, digest)
+                if db.execute("SELECT error FROM files WHERE path=?", (path,)).fetchone()[0]:
+                    raise ValueError("Invalid generated observation")
+            elif not content and old:
+                engine.clear(db, path)
 
     result = engine.index(
         db,
@@ -68,6 +109,7 @@ def refresh(db, root, traces=None, now=None, *, typescript=False, java=False, go
         go=go,
         embeddings=embeddings,
     )
+    result["incident_records"] = signals.count(b"\n")
     result["observations"] = data.count(b"\n")
     return result
 
@@ -77,6 +119,7 @@ def main():
     parser.add_argument("root", type=Path)
     parser.add_argument("--db", required=True, type=Path)
     parser.add_argument("--traces", type=Path, help="Folder of atomically published OTLP JSON files")
+    parser.add_argument("--incidents", type=Path, help="Folder of normalized .incident.jsonl batches")
     parser.add_argument("--environment")
     parser.add_argument("--max-age", type=int, default=86400, help="Observation lifetime in seconds")
     parser.add_argument("--interval", type=int, default=60, help="Seconds between refreshes")
@@ -85,20 +128,29 @@ def main():
     parser.add_argument("--java", action="store_true")
     parser.add_argument("--typescript", action="store_true")
     parser.add_argument("--once", action="store_true")
+    parser.add_argument(
+        "--wal", action="store_true", help="Enable persistent WAL on a local database for concurrent readers"
+    )
     args = parser.parse_args()
-    if bool(args.traces) != bool(args.environment) or min(args.interval, args.max_age) < 1:
-        parser.error("Pair --traces with --environment and use positive intervals")
+    if bool(args.traces or args.incidents) != bool(args.environment) or min(args.interval, args.max_age) < 1:
+        parser.error("Pair --traces or --incidents with --environment and use positive intervals")
     traces = TraceDirectory(args.traces, args.environment, args.max_age) if args.traces else None
+    incident_dir = (
+        IncidentDirectory(args.incidents, args.environment, args.max_age) if args.incidents else None
+    )
     if not args.db.exists():
         args.db.touch(mode=0o600, exist_ok=False)
     db = sqlite3.connect(args.db)
     try:
+        if args.wal and db.execute("PRAGMA journal_mode=WAL").fetchone()[0] != "wal":
+            parser.error("Cannot enable WAL on this database")
         while True:
             try:
                 result = refresh(
                     db,
                     args.root.resolve(),
                     traces,
+                    incident_dir=incident_dir,
                     typescript=args.typescript,
                     java=args.java,
                     go=args.go,

@@ -1,0 +1,60 @@
+# Investigating changes and failures
+
+Use `investigate_change` to plan a change against the current index. Use `inspect_flow` to check which local decisions can reach a Python call. After a failure, `diagnose_incident` follows visible span ancestry and looks for static callers of the observed URLs. All three are read-only MCP tools and CLI commands. Reindex once after upgrading to create the new tables.
+
+## Try the warehouse example
+
+Use the [language parsers and TypeScript compiler](../README.md#resolve-typescript-calls-across-files) for this multi-language demo. The fictional trace is independent of the policy declaration.
+
+```sh
+lab=$(mktemp -d)
+cp -R demo "$lab/src"
+cp examples/partial.depvoyage.jsonl examples/cancellation.incident.jsonl "$lab/src/partners/"
+.venv/bin/python engine.py --db "$lab/db" index "$lab/src" --typescript
+.venv/bin/python engine.py --db "$lab/db" investigate_change 'Allow partial order cancellation' \
+  --conditions paid --conditions before_dispatch --token_budget 8192
+.venv/bin/python engine.py --db "$lab/db" inspect_flow warehouse/release.py 5
+.venv/bin/python engine.py --db "$lab/db" diagnose_incident aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa staging
+```
+
+1. The planner cites the blocking warehouse policy and three unknown endpoints. It expands to depths 3, 6 and 12 while paths remain unexplored and relationship and citation limits allow. The budget applies to the MCP result's text content. It uses a conservative byte count for byte-level tokenizers, excluding protocol framing and the agent prompt. The default is 4,096 and the range is 512–65,536. Check `omitted` for dropped items and `truncated` for incomplete traversal. Counts survive small budgets. Use `plan_business_change` to inspect every returned citation and alternative.
+2. The call at line 5 reads the assignment at line 3 and depends on the true branch at line 4. A node's `definitions` pairs a local name with a possible defining node ID. Each `controls` pair identifies a predicate and branch. Node IDs are local to the returned function. Node 1 is entry and 0 is exit. The digest identifies the indexed file version.
+3. In the trace, the failed warehouse child is candidate 1 in the zero-based evidence list. Its URL matches the HTTP call in `warehouse/release.py`. The alert or log near a failure could be unrelated. Inspect the returned file, line and digest with `get_evidence` before attributing a failure. A failed request cannot establish a partner policy.
+
+## What the flow graph establishes
+
+The implementation borrows the idea of navigating services and code at different levels from [PRAXIS](https://arxiv.org/pdf/2512.22113). The existing [code slice](SLICES.md) groups evidence by syntax. The separate [flow analyzer](../flow.py) builds a statement graph and computes dominators, postdominators and reaching definitions to a fixed point. At each branch, it checks a candidate region against all incoming and outgoing edges. Every outside entry must target the header and every leaving edge must reach the same join. The join is excluded from the members. The nearest containing region supplies the parent. This covers a subset of hammock regions on the modeled graph.
+
+Python functions support assignments, expressions, if, while, simple for and async for targets, loop else, break, continue, return and explicit raise. The analyzer models possible paths without proving feasibility. It omits implicit exceptions, short-circuit paths within expressions, alias and heap effects, and interprocedural control. A nested function is analyzed independently. Unsupported statements such as try and with, comprehensions, or exceeding 128 statement nodes, 128 names or 128 KiB of compact graph JSON produce an explicit unsupported result. Other extractors continue to run.
+
+## Bring runtime evidence into a local index
+
+Keep exports in a private directory outside Git. Convert a selected source into one normalized file per batch. Each example below is independent. Use an empty staging directory and publish completed files by atomic rename.
+
+```sh
+python3 incidents.py spans.json --environment production > spans.incident.jsonl
+python3 incidents.py logs.json --environment production > logs.incident.jsonl
+python3 incidents.py metrics.json --environment production --metric queue.depth --above 100 > gauge.incident.jsonl
+python3 incidents.py alerts.json --environment production > alerts.incident.jsonl
+python3 incidents.py events.json --environment production --service warehouse > events.incident.jsonl
+```
+
+- OTLP JSON spans require explicit environment, service, trace ID, span ID and start time. The importer retains parent IDs, explicit error status and selected HTTP client URLs. It strips query strings and fragments and ignores credential-bearing URLs. Review URL paths for sensitive data. Trace and span IDs are also sensitive.
+- OTLP logs retain error severity numbers 17 and above. A selected OTLP gauge contributes a signal only above the supplied threshold. Arbitrary log bodies, metric values and attributes are omitted.
+- Alertmanager webhook payloads contribute firing alerts with matching environment, service and alertname labels. For Kubernetes Warning events, supply an EventList already scoped to one service and environment. The operator supplies both labels.
+- Each normalized record is limited to 400 characters. A file ending in `.incident.jsonl` inside an indexed source tree is treated as ordinary evidence under that folder's grants. Avoid committing real observations.
+
+For Git-backed installations, supply the normalized batch directory separately. Use one environment per database. Grant `@incidents` explicitly to users who may see **all** records in this snapshot. The existing `@runtime` grant covers the separate latest-call import.
+
+```sh
+python3 sync.py /srv/checkouts --db /srv/private/index.sqlite --wal \
+  --incidents /srv/private/batches --environment production --max-age 86400 --once
+```
+
+Remove `--once` for polling. Expiry and deletion take effect on successful refresh. Failed imports leave the last committed snapshot available. Running Git indexing without the incident directory clears this generated snapshot. A trace ID is a 32-digit hex string and a span ID has 16 hex digits. An all-zero identifier is invalid.
+
+## Interpreting incident results
+
+The query selects up to 200 records with matching trace and environment. Candidate failures have explicit error status and no visible failed descendant. Multiple branches can yield multiple candidates. The query rejects duplicate span IDs and cycles. Check `missing_parents` and `truncated` first. Missing telemetry, restricted access, sampling and uninstrumented partners can all change the result.
+
+Trace-free signals must match the service and environment. Their time must be between the service's earliest and latest visible span starts, extended on both sides by `window` seconds (default 60, maximum 3,600). The query includes up to 20 such signals per service and 250 total records. URL reconciliation returns up to ten visible static call sites per exact URL. An endpoint match alone does not identify the sending service. A runtime-only URL may reflect a dynamic target, access restrictions or missing source. This is deterministic incident triage. PRAXIS's agentic diagnosis and its published accuracy remain separate research results.

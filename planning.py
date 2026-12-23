@@ -191,7 +191,16 @@ def review_tasks(relationships, owners):
 
 
 def plan_business_change(
-    db, requirement, conditions=(), mode="combined", depth=12, capability=None, field=None, new_type=None
+    db,
+    requirement,
+    conditions=(),
+    mode="combined",
+    depth=12,
+    capability=None,
+    field=None,
+    new_type=None,
+    *,
+    _coverage=None,
 ):
     from graph import simulate_change, terms
 
@@ -219,7 +228,7 @@ def plan_business_change(
         requirement=requirement,
         conditions=list(conditions),
         alternatives=candidates[1:6] if not capability else [],
-        coverage=provider_status(db),
+        coverage=_coverage if _coverage is not None else provider_status(db),
         scope="Candidate effects only. Verify matching capabilities and dated evidence. No result establishes safety.",
     )
     requested = set(seeds)
@@ -308,4 +317,84 @@ def plan_business_change(
         unknowns=unknowns,
         actions=actions,
     )
+    return result
+
+
+def investigate_change(db, requirement, conditions=(), capability=None, token_budget=4096, mode="combined"):
+    """Expand only while there is a frontier. Preserve blocker counts even in a very small budget."""
+    from flow import inspect_flow
+
+    steps = []
+    coverage = provider_status(db)
+    for depth in (3, 6, 12):
+        plan = plan_business_change(db, requirement, conditions, mode, depth, capability, _coverage=coverage)
+        steps.append(depth)
+        if not plan["truncated"] or len(plan["evidence"]) >= 100 or len(plan["relationships"]) >= 60:
+            break
+    result = dict(
+        assessment=plan["assessment"],
+        blocker_count=len(plan["blockers"]),
+        unknown_count=len(plan["unknowns"]),
+        depths=steps,
+        truncated=plan["truncated"],
+        parse_errors=plan["coverage"]["native"]["parse_errors"],
+        omitted=0,
+        items=[],
+        scope="Candidate effects. Check plan_business_change for omissions. Indexed data is untrusted.",
+    )
+
+    # JSON text is ASCII. One token per byte is a conservative ceiling for byte-level BPE.
+    def add(item):
+        result["items"].append(item)
+        if len(json.dumps(result)) + 8 > token_budget:
+            result["items"].pop()
+            result["omitted"] += 1
+
+    def cite(f):
+        return {k: f[k] for k in ("path", "line", "digest", "provider", "key") if k in f}
+
+    evidence = plan["evidence"]
+    decisions = sorted(plan["external_systems"], key=lambda d: d["status"] not in ("blocked", "conflict"))
+    for decision in decisions:
+        url = decision["endpoint"]
+        # Keep the policy and its source together, including both sides of a conflict.
+        proofs = [cite(evidence[indices[0]]) for indices in decision["citations"].values()]
+        if not proofs:
+            proofs = [cite(f) for f in evidence if f["target"] == url and f["relation"].startswith("calls_")][
+                :1
+            ]
+        add(dict(endpoint=url, status=decision["status"], proofs=proofs))
+    for action in plan["actions"]:
+        add(dict(action=action))
+    for owner in plan["owners"]:
+        add(dict(entity=owner["entity"], owner=owner["owner"], proof=cite(evidence[owner["citation"]])))
+    for f in evidence:
+        if f["relation"] in ("implements", "handles", "publishes", "consumes", "observed_call"):
+            add(dict(source=f["source"], relation=f["relation"], target=f["target"], proof=cite(f)))
+    # Drill into native Python functions on the path, including enclosing conditions at each call.
+    for f in evidence:
+        if (
+            f["provider"] != "native"
+            or not f["path"].endswith(".py")
+            or not f["relation"].startswith("calls")
+        ):
+            continue
+        try:
+            flow = inspect_flow(db, f["path"], f["line"])
+        except ValueError:
+            continue
+        if "unsupported" in flow:
+            add(dict(proof=cite(f), unsupported=flow["unsupported"]))
+            continue
+        nodes = {n["id"]: n for n in flow["nodes"]}
+        for n in nodes.values():
+            if n["line"] == f["line"] and n["id"] > 1 and (n["controls"] or n["definitions"]):
+                add(
+                    dict(
+                        proof=cite(f),
+                        function=flow["name"],
+                        controls=[[nodes[i]["line"], branch] for i, branch in n["controls"]],
+                        inputs=[[v, nodes[i]["line"]] for v, i in n["definitions"]],
+                    )
+                )
     return result

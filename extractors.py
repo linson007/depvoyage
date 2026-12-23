@@ -8,6 +8,7 @@ from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import flow
 from contracts import openapi
 from py_links import bindings, local_versions, resolved_loops
 from regions import python_regions
@@ -245,8 +246,10 @@ class PythonGraph(Extract):
             self.edges.append((guard, control, target, node.lineno))
 
 
-def python(path, source, regions=None, ports=None):
+def python(path, source, regions=None, ports=None, flows=None):
     tree = ast.parse(source)
+    if flows is not None:
+        flows.extend(flow.graphs(tree))
     unreachable = set()
     literals = {}
     try:
@@ -369,6 +372,7 @@ REGISTRY = {
     ".ts": compiled,
     ".go": compiled,
     ".depvoyage.jsonl": manifest,
+    ".incident.jsonl": lambda path, source: (),  # Indexed separately from static edges.
     "application.properties": properties,
 }
 
@@ -388,10 +392,10 @@ def supported(path):
     return handler(path) is not None
 
 
-def extract(path, source, regions=None, ports=None):
+def extract(path, source, regions=None, ports=None, flows=None):
     fn = handler(path)
     if fn is python:
-        return python(path, source, regions, ports)
+        return python(path, source, regions, ports, flows)
     if fn is compiled:
         return list(fn(path, source, regions))
     return list(fn(path, source))

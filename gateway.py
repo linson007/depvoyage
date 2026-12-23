@@ -2,8 +2,10 @@
 
 import argparse
 import ctypes
+import errno
 import json
 import os
+import random
 import socket
 import socketserver
 import sqlite3
@@ -11,6 +13,7 @@ import stat
 import struct
 import sys
 import threading
+import time
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
@@ -78,12 +81,13 @@ def failure(request, message):
     return {"jsonrpc": "2.0", "id": request.get("id"), "error": {"code": -32001, "message": message}}
 
 
-def audit(path, uid, request, outcome):
+def audit(path, uid, request, outcome, elapsed):
     params = request.get("params")
     tool = params.get("name") if isinstance(params, dict) else None
     event = {
         "at": datetime.now(timezone.utc).isoformat(),
         "uid": uid,
+        "duration_ms": round(elapsed * 1000, 3),
         "method": request["method"]
         if request.get("method")
         in ("initialize", "notifications/initialized", "tools/list", "tools/call", "ping")
@@ -100,6 +104,7 @@ def audit(path, uid, request, outcome):
 
 
 def authorized(db_path, policy, log, uid, request, federation=None, token=None):
+    started = time.monotonic()
     try:
         allowed = grants(policy, uid)
         if federation is not None:
@@ -116,6 +121,7 @@ def authorized(db_path, policy, log, uid, request, federation=None, token=None):
         try:
             check_file(db_path.stat(), private=True)
             with closing(sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True)) as db:
+                db.set_progress_handler(lambda: time.monotonic() - started > 20, 10000)
                 graph.restrict(db, allowed)
                 response = engine.dispatch(db, request)
             outcome = (
@@ -128,7 +134,7 @@ def authorized(db_path, policy, log, uid, request, federation=None, token=None):
             outcome = "error"
     if request.get("method") == "tools/call" or outcome != "ok":
         try:
-            audit(log, uid, request, outcome)
+            audit(log, uid, request, outcome, time.monotonic() - started)
         except OSError:
             return failure(request, "Audit unavailable")
     return response
@@ -167,14 +173,16 @@ class Handler(socketserver.StreamRequestHandler):
 
 class Gateway(socketserver.ThreadingUnixStreamServer):
     daemon_threads = True
-    request_queue_size = 32
+    request_queue_size = 1024
 
-    def __init__(self, address, db, policy, log, federation=None):
+    def __init__(self, address, db, policy, log, federation=None, *, workers=16):
         self.federation = federation
         if federation is not None:
             check_file(federation.stat())
         self.paths = (db.resolve(), policy, log)
-        self.slots = threading.BoundedSemaphore(16)
+        if not 1 <= workers <= 128:
+            raise ValueError("Expected 1 to 128 workers")
+        self.slots = threading.BoundedSemaphore(workers)
         if len({p.resolve() for p in self.paths}) != 3:
             raise ValueError("Use distinct gateway files")
         check_file(db.stat(), private=True)
@@ -200,11 +208,28 @@ class Gateway(socketserver.ThreadingUnixStreamServer):
             self.slots.release()
 
 
+def connect(address, timeout=30):
+    """Retry only pre-send admission failures when the kernel backlog fills."""
+    deadline = time.monotonic() + timeout
+    delay = 0.005
+    while True:
+        conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            conn.settimeout(max(0.001, deadline - time.monotonic()))
+            conn.connect(str(address))
+            return conn
+        except OSError as exc:
+            conn.close()
+            remaining = deadline - time.monotonic()
+            if exc.errno not in (errno.EAGAIN, errno.ECONNREFUSED, errno.ENOBUFS) or remaining <= 0:
+                raise
+            time.sleep(min(remaining, random.uniform(delay / 2, delay)))
+            delay = min(0.25, delay * 2)
+
+
 def relay(address, token_file=None, service_uid=None):
     for line in sys.stdin.buffer:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
-            conn.settimeout(30)
-            conn.connect(str(address))
+        with connect(address) as conn:
             if token_file is not None:
                 if peer_uid(conn) != service_uid:
                     raise PermissionError("Unexpected gateway account")
@@ -226,6 +251,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     serve = commands.add_parser("serve")
+    serve.add_argument("--workers", type=int, default=16)
     serve.add_argument("--socket", type=Path, required=True)
     serve.add_argument("--db", type=Path, required=True)
     serve.add_argument("--policy", type=Path, required=True)
@@ -247,7 +273,9 @@ def main():
             import identity  # noqa: F401
         except ImportError:
             parser.error("Install requirements-identity.txt first")
-    with Gateway(args.socket, args.db, args.policy, args.audit, args.issuer_policy) as server:
+    with Gateway(
+        args.socket, args.db, args.policy, args.audit, args.issuer_policy, workers=args.workers
+    ) as server:
         try:
             server.serve_forever()
         except KeyboardInterrupt:

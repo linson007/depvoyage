@@ -108,3 +108,22 @@ Each forward traversal uses four hops and collects distinct subscriber identifie
 A local run recovered 3/3 pairs with zero extras in each snapshot. The initial index, incremental refresh and clean rebuild processed 4, 2 and 4 files respectively. The final query results agreed. Three of four publishers were scored per snapshot. The unsupported publisher had no observed subscribers. The clean rebuild repeats the final case and adds no independent examples.
 
 This regression uses a separate application from PetClinic and the scale generator. It measures Python literal-topic links in simulated history. It does not measure Git refresh, runtime delivery, prediction of edits or accuracy on independently reviewed production changes.
+
+## Local model policy classification
+
+[benchmark_agent.py](../benchmark_agent.py) creates eight synthetic cases varying conditions, explicit support, blocking, conflict, expiry, missing rules and unrelated capabilities. All cases use the same fictional service and question, plus 25 unrelated files. The scripted check exercises the MCP dispatcher without a model. For model evaluation, supply a trusted, locally cached MLX model directory and install mlx-lm in a separate environment.
+
+```sh
+python3 benchmark_agent.py
+HF_HUB_OFFLINE=1 python3 benchmark_agent.py --model-path /path/to/local/model
+```
+
+One local run used mlx-lm 0.32.2 with Qwen3.6-35B-A3B-4bit, thinking disabled and a 48-token generation limit. Each case asks the model for exactly one policy label. Prompt tokens include the chat template.
+
+| Context | Correct labels | Total input tokens |
+| --- | ---: | ---: |
+| All fixture source | 4/8 | 11,033 |
+| Full change plan | 5/8 | 12,137 |
+| Compact investigation | 8/8 | 6,154 |
+
+The planner computes the policy status before the model reads it. Both plan formats include the decision. The result measures how accurately this model reports it, using a fixed tool selection. It does not measure autonomous discovery, grep performance, held-out project accuracy or PRAXIS incident diagnosis. The compact report used about 44% fewer prompt tokens than all fixture source in this run. Fewer unrelated files can reverse this saving. See the separate [shared gateway measurements](TEAM.md) for concurrency.

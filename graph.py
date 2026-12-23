@@ -7,9 +7,12 @@ from itertools import chain
 
 import py_links
 import regions
+from flow import inspect_flow
+from incidents import diagnose_incident
 from planning import (
     MODES,
     explore_dependencies,
+    investigate_change,
     plan_business_change,
     provider_evidence,
     provider_status,
@@ -250,7 +253,7 @@ def index_status(db):
             0
         ],
         "unresolved_targets": db.execute(
-            "SELECT count(*) FROM edges WHERE dst LIKE 'unresolved:%'"
+            "SELECT count(*) FROM edges WHERE dst GLOB 'unresolved:*'"
         ).fetchone()[0],
         **calls,
         "truncated": len(revisions) > 25
@@ -420,10 +423,41 @@ TOOLS = [
         provider_evidence, "Inspect a visible current provider attribution by key.", {"key": STRING}, ["key"]
     ),
     tool(provider_status, "Check visible provider freshness and native coverage.", {}, []),
+    tool(
+        inspect_flow,
+        "Inspect a bounded Python CFG, control and local data dependencies by source location.",
+        {"path": STRING, "line": {"type": "integer", "minimum": 1, "maximum": 2147483647}},
+        ["path", "line"],
+    ),
+    tool(
+        diagnose_incident,
+        "Find candidate failed spans and reconcile URLs with visible static evidence.",
+        {
+            "trace": STRING,
+            "environment": STRING,
+            "window": {"type": "integer", "minimum": 0, "maximum": 3600},
+        },
+        ["trace", "environment"],
+    ),
+    tool(
+        investigate_change,
+        "Progressively trace a change within a conservative JSON content token budget.",
+        {
+            "requirement": STRING,
+            "conditions": CONDITIONS,
+            "mode": MODE,
+            "capability": STRING,
+            "token_budget": {"type": "integer", "minimum": 512, "maximum": 65536},
+        },
+        ["requirement"],
+    ),
 ]
 FUNCTIONS = {
     fn.__name__: fn
     for fn in (
+        inspect_flow,
+        diagnose_incident,
+        investigate_change,
         analyze_impact,
         plan_business_change,
         explore_dependencies,
@@ -450,7 +484,18 @@ def restrict(db, prefixes):
     with db:
         db.execute("CREATE TEMP TABLE permitted(prefix TEXT PRIMARY KEY)")
         db.executemany("INSERT OR IGNORE INTO permitted VALUES(?)", ((p + "/",) for p in prefixes))
-        for table in ("files", "edges", "words", "excerpts", "regions", "concepts", "bindings", "call_gaps"):
+        for table in (
+            "files",
+            "edges",
+            "words",
+            "excerpts",
+            "regions",
+            "flows",
+            "incidents",
+            "concepts",
+            "bindings",
+            "call_gaps",
+        ):
             db.execute(f"""CREATE TEMP VIEW {table} AS SELECT * FROM main.{table}
                            WHERE substr(path,1,instr(path,'/')) IN (SELECT prefix FROM permitted)""")
 

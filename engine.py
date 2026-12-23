@@ -14,13 +14,16 @@ from pathlib import Path
 import git_sources
 import go_analysis
 import graph
+import incidents
 import java_analysis
 import semantic
 import ts_analysis
 from extractors import extract, supported
 
 RUNTIME = "@runtime/observations.depvoyage.jsonl"
+INCIDENTS = "@incidents/runtime.incident.jsonl"
 SKIP = {
+    "@incidents",
     "@runtime",
     ".depvoyage",
     ".repowise",
@@ -60,6 +63,11 @@ def index(
         CREATE TABLE IF NOT EXISTS concepts(path TEXT,node TEXT,label TEXT,line INTEGER,vector BLOB,
                                            PRIMARY KEY(path,node));
         CREATE INDEX IF NOT EXISTS pending ON concepts(label) WHERE vector IS NULL;
+        CREATE TABLE IF NOT EXISTS incidents(path TEXT,line INTEGER,environment TEXT,trace TEXT,
+                                             service TEXT,at INTEGER,body TEXT,PRIMARY KEY(path,line));
+        CREATE INDEX IF NOT EXISTS by_trace ON incidents(environment,trace,at);
+        CREATE INDEX IF NOT EXISTS by_service ON incidents(environment,service,at);
+        CREATE TABLE IF NOT EXISTS flows(path TEXT,start INTEGER,end INTEGER,name TEXT,body TEXT,PRIMARY KEY(path,start));
         CREATE TABLE IF NOT EXISTS regions(path TEXT,start INTEGER,end INTEGER,kind TEXT,name TEXT);
         CREATE INDEX IF NOT EXISTS region_lookup ON regions(path,start,end);
         CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY, value TEXT);
@@ -73,6 +81,8 @@ def index(
         CREATE INDEX IF NOT EXISTS origin ON edges(path);
         CREATE TABLE IF NOT EXISTS words(path TEXT, term TEXT, node TEXT, PRIMARY KEY(path,term,node));
         CREATE INDEX IF NOT EXISTS errors ON files(error) WHERE error IS NOT NULL;
+        CREATE INDEX IF NOT EXISTS unresolved_edges ON edges(path) WHERE dst GLOB 'unresolved:*';
+        CREATE INDEX IF NOT EXISTS embedded ON concepts(path) WHERE vector IS NOT NULL;
         CREATE INDEX IF NOT EXISTS lookup ON words(term,node);
     """)
     root = root.resolve()
@@ -81,7 +91,7 @@ def index(
     with db:
         db.execute("BEGIN IMMEDIATE")
         parsers = ("yaml", "tree_sitter", "tree_sitter_java", "tree_sitter_go", "tree_sitter_typescript")
-        version = "22:" + "".join(str(int(find_spec(mod) is not None)) for mod in parsers)
+        version = "23:" + "".join(str(int(find_spec(mod) is not None)) for mod in parsers)
         compilers = {}
         if typescript:
             if not find_spec("tree_sitter") or not find_spec("tree_sitter_typescript"):
@@ -105,6 +115,8 @@ def index(
                 "files",
                 "words",
                 "excerpts",
+                "flows",
+                "incidents",
                 "regions",
                 "concepts",
                 "bindings",
@@ -118,6 +130,7 @@ def index(
                 runtime_update()
             else:
                 clear(db, RUNTIME)
+                clear(db, INCIDENTS)
         else:
             db.execute("DELETE FROM revisions")
             changed, removed = refresh_files(db, root, compilers)
@@ -267,7 +280,16 @@ def store_file(db, path, data, digest, extra=(), *, gaps=None):
         source = data.decode().replace("\r\n", "\n").replace("\r", "\n")
         regions = []
         ports = []
-        edges = extract(path, source, regions, ports)
+        if path.endswith(".incident.jsonl"):
+            records = list(incidents.records(source))
+            db.executemany("INSERT INTO incidents VALUES(?,?,?,?,?,?,?)", ((path, *r) for r in records))
+            db.executemany(
+                "INSERT INTO excerpts VALUES(?,?,?)",
+                ((path, i, line) for i, line in enumerate(source.split("\n"), 1) if line.strip()),
+            )
+        flows = []
+        edges = extract(path, source, regions, ports, flows)
+        db.executemany("INSERT INTO flows VALUES(?,?,?,?,?)", ((path, *f) for f in flows))
         edges.extend(extra)
         if edges or ports:
             db.executemany("INSERT INTO regions VALUES(?,?,?,?,?)", ((path, *r) for r in regions))
@@ -300,7 +322,18 @@ def store_file(db, path, data, digest, extra=(), *, gaps=None):
 
 
 def clear(db, path):
-    for table in ("words", "edges", "files", "excerpts", "regions", "concepts", "bindings", "call_gaps"):
+    for table in (
+        "words",
+        "edges",
+        "files",
+        "excerpts",
+        "regions",
+        "flows",
+        "incidents",
+        "concepts",
+        "bindings",
+        "call_gaps",
+    ):
         db.execute(f"DELETE FROM {table} WHERE path=?", (path,))
 
 

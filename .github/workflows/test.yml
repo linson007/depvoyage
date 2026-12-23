@@ -21,3 +21,4 @@ jobs:
       - run: python -m pip install -r requirements-languages.txt -r requirements-identity.txt
       - run: python -m unittest discover -v
       - run: python benchmark.py --pairs 100 --queries 20 --repos 4
+      - run: python benchmark_team.py --users 550 --clients 16 --teams 55 --mixed

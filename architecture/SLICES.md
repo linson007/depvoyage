@@ -33,7 +33,7 @@ Start with `explore_dependencies` to inspect a call across native, Graphify and 
 - `regions` groups those facts by file, then enclosing code ranges. Each `facts` array contains zero-based positions in `evidence`. A range supplies context. Only the cited lines are evidence.
 - This tool excludes configuration, manifest, runtime and Markdown links. Use `expand_node` when you want to cross those boundaries. Use `find_path` when you know both endpoints.
 
-The [PRAXIS paper](https://arxiv.org/pdf/2512.22113) motivates navigating code at several levels. DepVoyage currently uses syntax ranges, including functions and nested branches, and a bounded dependency walk. It does not prove single-entry or single-exit properties, distinguish all paths through a branch or account for every assignment. Source lines can contain multiple expressions. The result is a candidate slice for review.
+The [PRAXIS paper](https://arxiv.org/pdf/2512.22113) motivates navigating code at several levels. The code_slice tool uses syntax ranges, including functions and nested branches, and a bounded dependency walk. It does not prove single-entry or single-exit properties, distinguish all paths through a branch or account for every assignment. Source lines can contain multiple expressions. The result is a candidate slice for review. For Python, [inspect_flow](INVESTIGATION.md#what-the-flow-graph-establishes) separately verifies region boundaries on a bounded statement graph.
 
 ## Python local values
 

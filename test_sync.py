@@ -66,6 +66,30 @@ class SyncTests(unittest.TestCase):
     def poll(self, now):
         return sync.refresh(self.db, self.repo, self.traces, now)
 
+    def test_incident_ttl_and_rollback(self):
+        from test_incidents import BASE, TRACE
+
+        batch = self.folder / "sample.incident.jsonl"
+        batch.write_text(json.dumps(BASE) + "\n" + json.dumps(dict(BASE, environment="dev")))
+        incident_dir = sync.IncidentDirectory(self.folder, "prod", 10)
+
+        def refresh(now):
+            return sync.refresh(self.db, self.repo, self.traces, now, incident_dir=incident_dir)
+
+        self.assertEqual(refresh(101)["incident_records"], 1)
+        self.assertEqual(refresh(102)["observations"], 1)
+        batch.write_text("invalid")
+        with self.assertRaises(ValueError):
+            refresh(103)
+        self.assertEqual(graph.diagnose_incident(self.db, TRACE, "prod")["candidates"], [0])
+        batch.write_text(json.dumps(BASE))
+        self.assertEqual(refresh(111)["incident_records"], 0)
+        with self.assertRaises(ValueError):
+            graph.diagnose_incident(self.db, TRACE, "prod")
+        refresh(105)
+        engine.index(self.db, self.repo, git_mode=True)
+        self.assertFalse(self.db.execute("SELECT 1 FROM incidents").fetchone())
+
     def test_merge_expire_and_scope(self):
         (self.folder / "dev.json").write_text(json.dumps(export(104, "dev")))
         (self.folder / "unknown.json").write_text(json.dumps(export(104, None)))

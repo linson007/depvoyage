@@ -2,7 +2,7 @@
 
 **What could break if we allow partial cancellation after payment?** DepVoyage traces a proposed change from a business requirement through code, events and API calls to external systems. It shows which claims have evidence, which partner policies block the change and which questions still need an owner.
 
-The native engine indexes local sources in SQLite and exposes 13 read-only MCP tools. It works without Graphify, Repowise, an LLM or a hosted database.
+The native engine indexes local sources in SQLite and exposes 16 read-only MCP tools. It works without Graphify, Repowise, an LLM or a hosted database.
 
 **Status** Local developer preview. DepVoyage finds candidate relationships. Review the cited evidence before treating a dependency as real.
 
@@ -107,6 +107,10 @@ After installing the language parsers, [run the native policy demo](architecture
 
 [![DepVoyage showing the cancellation workflow and warehouse blocker](architecture/change-review.png)](architecture/PROVIDERS.md)
 
+## Investigate a change or a failed request
+
+[Try the warehouse walkthrough](architecture/INVESTIGATION.md) to trace a requirement, inspect the Python branch that guards a release and compare a failed distributed trace with visible HTTP calls. These tools run locally. Reindex after upgrading. See the [team deployment and load tests](architecture/TEAM.md) before sharing an index.
+
 ## Connect a coding agent
 
 Set the paths in your MCP client's configuration to the interpreter, script and indexed database. Use a separate database for each source root.
@@ -132,6 +136,9 @@ Try this request against the demo.
 
 | MCP tool | Inputs | Result |
 |---|---|---|
+| `investigate_change` | requirement, optional conditions, capability, mode and token_budget | Prioritized decisions, citations and omitted item count |
+| `inspect_flow` | Python path and line | Statement graph, local definitions, control dependencies and nested regions |
+| `diagnose_incident` | trace, environment and optional window | Candidate failed spans, nearby signals and matching static callers |
 | `plan_business_change` | requirement, optional conditions, capability, mode, depth and field/type | [Review tasks, blockers, owners, unknowns and evidence](architecture/PROVIDERS.md#agent-interface) |
 | `explore_dependencies` | query, optional mode, direction and depth | Traverse native and provider evidence |
 | `provider_status` | none | Visible active and stale provider relationships |
