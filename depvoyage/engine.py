@@ -30,7 +30,7 @@ from depvoyage import (
 )
 from depvoyage.extractors import extract, supported
 
-INDEX_FORMAT = "27"
+INDEX_FORMAT = "28"
 RUNTIME = "@runtime/observations.depvoyage.jsonl"
 INCIDENTS = "@incidents/runtime.incident.jsonl"
 SKIP = {
@@ -361,7 +361,7 @@ def store_file(db, path, data, digest, extra=(), *, gaps=None):
     for symbol, role, node, line in ports:
         db.execute("INSERT INTO bindings VALUES(?,?,?,?,?)", (path, symbol, role, node, line))
         db.execute("INSERT OR IGNORE INTO excerpts VALUES(?,?,?)", (path, line, lines[line - 1][:400]))
-        if role in ("py_calls", "rpc_client", "rpc_method", "kit_method", "deploy_workload"):
+        if role in ("py_calls", "py_receiver", "rpc_client", "rpc_method", "kit_method", "deploy_workload"):
             db.executemany(
                 "INSERT OR IGNORE INTO words VALUES(?,?,?)", ((path, t, node) for t in graph.terms(node))
             )

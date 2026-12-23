@@ -20,6 +20,8 @@ from depvoyage.semantic import discover
 
 REVERSE = {"consumes", "handles", "mentions"}
 PROVENANCE = {
+    "py_receiver": "inferred",
+    "imports_symbol": "declared",
     "go_http_handler": "inferred",
     "java_http": "inferred",
     "configured_address": "configuration",
@@ -296,6 +298,31 @@ def code_slice(db, node, direction, depth=6):
     return result
 
 
+def python_impact(db, path, symbol):
+    """Direct cross-file references to an exact Python function, class or method."""
+    if not path.endswith(".py") or not all(s.isidentifier() for s in symbol.split(".")):
+        raise ValueError("Expected an indexed Python path and a dotted symbol")
+    target = f"python:{path}.{symbol}"
+    rows = db.execute(
+        """SELECT r.node,r.role,d.node,r.path,r.line,f.digest,d.path,d.line,g.digest
+           FROM bindings d JOIN bindings r ON r.symbol=d.symbol
+           JOIN files f ON f.path=r.path JOIN files g ON g.path=d.path
+           WHERE d.role='definition' AND d.node=? AND d.path=? AND r.path!=d.path
+           AND r.role IN ('py_calls','py_receiver','imports_symbol')
+           ORDER BY r.role='imports_symbol',r.path,r.line,r.node LIMIT 101""",
+        (target, path),
+    ).fetchall()
+    revisions = {}
+    evidence = [fact(db, row, revisions) for row in rows[:100]]
+    return {
+        "target": target,
+        "files": sorted({e["path"] for e in evidence}),
+        "evidence": evidence,
+        "truncated": len(rows) > 100,
+        "scope": "Review candidates only. Imports may be conditional or unused. Dynamic receivers can be missed.",
+    }
+
+
 def field_impact(db, node, depth=6):
     if not node.startswith("field:"):
         raise ValueError("Supply an exact field: node")
@@ -382,6 +409,12 @@ TOOLS = [
         "Find one shortest bounded path between exact nodes.",
         {**TRAVERSAL, "end": STRING},
         ["node", "end"],
+    ),
+    tool(
+        python_impact,
+        "List direct cross-file callers and explicit imports of an exact Python symbol.",
+        {"path": STRING, "symbol": STRING},
+        ["path", "symbol"],
     ),
     tool(
         field_impact,
@@ -480,6 +513,7 @@ FUNCTIONS = {
         index_status,
         expand_node,
         find_path,
+        python_impact,
         field_impact,
         simulate_change,
         code_slice,

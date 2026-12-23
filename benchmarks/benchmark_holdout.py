@@ -1,13 +1,14 @@
 """Score frozen Python sites and predict production co-changes from first-parent snapshots."""
 
 import argparse
+import ast
 import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from depvoyage import engine, git_sources
+from depvoyage import engine, git_sources, graph
 
 LABELS = json.loads(Path(__file__).with_name("holdout.json").read_text())
 # Project, merged PR, seed, first parent, merged revision.
@@ -46,7 +47,7 @@ HISTORY = [
 def calls(db):
     return db.execute("""
         SELECT r.path,r.line,d.node,d.path FROM bindings r JOIN bindings d ON d.symbol=r.symbol
-        WHERE r.role='py_calls' AND d.role='definition'
+        WHERE r.role IN ('py_calls','py_receiver') AND d.role='definition'
         UNION SELECT path,line,dst,path FROM edges WHERE rel='calls'
     """)
 
@@ -90,6 +91,33 @@ def fetch(repo, project, sha):
     )
 
 
+def declarations(body):
+    """Ignore location-only edits. Preserve changes to class bodies and individual methods."""
+    tree = ast.parse(body)
+    functions = (ast.FunctionDef, ast.AsyncFunctionDef)
+    result = {}
+    for item in tree.body:
+        if isinstance(item, (*functions, ast.ClassDef)):
+            result[item.name] = ast.dump(item)
+            if isinstance(item, ast.ClassDef):
+                for method in item.body:
+                    if isinstance(method, functions):
+                        result[item.name + "." + method.name] = ast.dump(method)
+    return result
+
+
+def review(db, seed, before, proposed):
+    old, new = declarations(before), declarations(proposed)
+    changed = sorted(name for name in old if old[name] != new.get(name))
+    files = set()
+    for symbol in changed:
+        response = graph.run(db, "python_impact", path=seed, symbol=symbol)
+        if response["truncated"]:
+            raise ValueError(f"Incomplete impact for {symbol}")
+        files.update(response["files"])
+    return changed, {path for path in files if path.startswith(seed.rpartition("/")[0] + "/")}
+
+
 def replay(project, number, seed, base, merge):
     with TemporaryDirectory() as tmp, closing(sqlite3.connect(":memory:")) as db:
         repo = Path(tmp)
@@ -102,6 +130,14 @@ def replay(project, number, seed, base, merge):
         header = git_sources.git(repo, "cat-file", "commit", merge).splitlines()
         if header[1] != ("parent " + base).encode():
             raise ValueError("Unexpected first parent")
+        # Separate review-time experiment. Only the seed patch is supplied,
+        # and all impact queries still run on the original database.
+        symbols, candidates = review(
+            db,
+            seed,
+            git_sources.git(repo, "show", f"{base}:{seed}"),
+            git_sources.git(repo, "show", f"{merge}:{seed}"),
+        )
         changed = (
             git_sources.git(
                 repo,
@@ -127,6 +163,11 @@ def replay(project, number, seed, base, merge):
             "predicted": sorted(predicted),
             "actual": sorted(actual - {seed}),
             "hits": sorted(predicted & actual),
+            "seed_review": {
+                "symbols": symbols,
+                "predicted": sorted(candidates),
+                "hits": sorted(candidates & actual),
+            },
         }
 
 

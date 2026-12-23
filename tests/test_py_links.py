@@ -388,7 +388,7 @@ def refund(total):
 """)
         self.assertEqual(self.refresh(), 1)
         self.assertCountEqual(self.db.execute(
-            "SELECT role, node, line FROM bindings WHERE path='shop/api.py' AND role!='definition'"
+            "SELECT role, node, line FROM bindings WHERE path='shop/api.py' AND role NOT IN ('definition','imports_symbol')"
         ), [("py_calls", CALLER, 4), ("py_argument", "value:" + CALLER + ":total@3.4", 4)])
 
     def test_comprehension_import_scopes(self):
@@ -421,7 +421,7 @@ def refund(total, rows):
                          ("py_result", CALLER, 17), ("py_result", CALLER, 18)])
         self.assertEqual(self.refresh(), 1)
         self.assertCountEqual(self.db.execute(
-            "SELECT role,node,line FROM bindings WHERE path='shop/api.py' AND role!='definition'"
+            "SELECT role,node,line FROM bindings WHERE path='shop/api.py' AND role NOT IN ('definition','imports_symbol')"
         ), expected)
 
     def test_comprehension_import_result_limits(self):
@@ -436,7 +436,7 @@ async def refund(rows):
 """)
         self.assertEqual(self.refresh(), 1)
         self.assertCountEqual(self.db.execute(
-            "SELECT role,node,line FROM bindings WHERE path='shop/api.py' AND role!='definition'"
+            "SELECT role,node,line FROM bindings WHERE path='shop/api.py' AND role NOT IN ('definition','imports_symbol')"
         ), [("py_calls", CALLER, 3)] * 3 + [
             ("py_argument", "value:" + CALLER + ":rows", 3),
             ("py_result", "value:" + CALLER + ":values", 3),
@@ -456,7 +456,7 @@ async def refund(rows, obj):
 """)
         self.assertEqual(self.refresh(), 1)
         self.assertCountEqual(self.db.execute(
-            "SELECT role,node,line FROM bindings WHERE path='shop/api.py' AND role!='definition'"
+            "SELECT role,node,line FROM bindings WHERE path='shop/api.py' AND role NOT IN ('definition','imports_symbol')"
         ), [("py_calls", CALLER, 6), ("py_argument", "value:" + CALLER + ":rows", 6)])
 
     def test_mixed_async_comprehension_bindings(self):
@@ -499,7 +499,7 @@ async def refund(total, rows):
                          (symbol, "py_result", CALLER, 21),
                          (symbol, "py_result", CALLER, 22)])
         self.assertCountEqual(self.db.execute(
-            "SELECT symbol,role,node,line FROM bindings WHERE path='shop/api.py' AND role!='definition'"
+            "SELECT symbol,role,node,line FROM bindings WHERE path='shop/api.py' AND role NOT IN ('definition','imports_symbol')"
         ), expected)
 
     def test_nested_comprehension_import_shadowing(self):
@@ -516,7 +516,7 @@ def refund(total, rows):
 """)
         self.assertEqual(self.refresh(), 1)
         self.assertCountEqual(self.db.execute(
-            "SELECT role,node,line FROM bindings WHERE path='shop/api.py' AND role!='definition'"
+            "SELECT role,node,line FROM bindings WHERE path='shop/api.py' AND role NOT IN ('definition','imports_symbol')"
         ), [("py_calls", CALLER, 5), ("py_calls", CALLER, 8)])
 
     def test_comprehension_target_does_not_hide_sibling_import(self):
@@ -533,7 +533,7 @@ def refund(rows):
             self.api.write_text(edit)
             self.assertEqual(self.refresh(), 1)
             self.assertCountEqual(self.db.execute(
-                "SELECT role,node,line FROM bindings WHERE path='shop/api.py' AND role!='definition'"
+                "SELECT role,node,line FROM bindings WHERE path='shop/api.py' AND role NOT IN ('definition','imports_symbol')"
             ), expected)
 
     def test_sibling_import_with_nested_bindings(self):
@@ -553,7 +553,7 @@ def refund(rows):
 """)
                 self.assertEqual(self.refresh(), 1)
                 self.assertCountEqual(self.db.execute(
-                    "SELECT role,node,line FROM bindings WHERE path='shop/api.py' AND role!='definition'"
+                    "SELECT role,node,line FROM bindings WHERE path='shop/api.py' AND role NOT IN ('definition','imports_symbol')"
                 ), [("py_calls", CALLER, 5), ("py_result", CALLER, 5)] if resolves else [])
 
     def test_comprehension_import_refresh(self):
@@ -606,7 +606,7 @@ async def refund(total, rows):
                         (symbol, "py_calls", caller, 8),
                         (symbol + "#0", "py_argument", arg, 8)]
             self.assertCountEqual(self.db.execute(
-                "SELECT symbol,role,node,line FROM bindings WHERE path=? AND role!='definition'",
+                "SELECT symbol,role,node,line FROM bindings WHERE path=? AND role NOT IN ('definition','imports_symbol')",
                 (path,)
             ), expected if code == source else [])
             evidence = []

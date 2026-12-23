@@ -223,3 +223,28 @@ The fixture mixes graph expansion, flow inspection, change investigation and inc
 python -m benchmarks.benchmark_team --users 550 --clients 16 --teams 55 --mixed
 python -m benchmarks.benchmark_team --users 550 --clients 32 --teams 55 --mixed --rotate-grants --duration 30 --interval 5
 ```
+
+### Reviewing a proposed Python edit
+
+The [updated results](../benchmarks/symbol_results.json) retain the original labels and use them as a development regression. HTTPX and Requests now resolve context-managed clients. Flask's dynamic application proxy remains unresolved. Total recovery rose to 14/15, with zero selections of the 15 named distractors.
+
+The pre-edit baseline above uses only the original snapshot. With the added receiver edges, the same pre-edit rule suggests 15 unchanged files and still misses all ten edits. A second experiment supplies the proposed version of **one seed file**. It compares that file's old and new ASTs, ignores location changes and queries [python_impact](COMPILER.md#python-symbol-impact) for changed or removed functions, classes and methods on the parent index. Editing a method also changes its containing class. The review can therefore surface unrelated importers. Only after the queries finish does the harness read the list of other changed files.
+
+| PR | Suggested files | Matching edits | Missed edits |
+| --- | ---: | ---: | ---: |
+| Flask #5637 | 7 | 0 | 0 |
+| Flask #5812 | 4 | 3 | 7 |
+| Requests #7328 | 0 | 0 | 0 |
+| HTTPX #3116 | 2 | 0 | 0 |
+
+This review needs a proposed edit and cannot predict the same information before coding. All three matches came from one refactor. Ten suggestions were unchanged. The [holdout command](#historical-change-prediction) runs both experiments with `--history`.
+
+## Compiler holdout
+
+The [labels](../benchmarks/compiler_holdout.json) were fixed in [8898647](https://github.com/linson007/depvoyage/commit/8898647) before scoring. Each case checks the source path, line, compiler relation and exact target against one nominated alternative. [Recorded results](../benchmarks/symbol_results.json) show six hits each in [Gson](https://github.com/google/gson/tree/e44a74aa314719656369f5f6773fe0d358f8a8cd), [Gorilla Mux](https://github.com/gorilla/mux/tree/db9d1d0073d27a0a2d9a8c1bc52aa0af4374d265) and [Ky](https://github.com/sindresorhus/ky/tree/1feef4d0774c3704a5bf1e36f3c9f4e10367b72a). The 412 indexed files produced zero file errors and none of the 18 distractors appeared. These hand-picked library calls cover a narrow set of compiler edges. They do not measure arbitrary dispatch, production precision or cross-service accuracy.
+
+Install the [compiler prerequisites](../CONTRIBUTING.md#run-locally) and use a fresh folder. The runner reads pinned Git objects without building or executing the projects. Omit `--fetch` for a repeat using those repositories.
+
+```sh
+python -m benchmarks.benchmark_compiler_holdout .depvoyage/compilers --fetch
+```

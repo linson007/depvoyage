@@ -177,6 +177,7 @@ Try this request against the demo.
 | `analyze_impact` | intent, optional depth | Ranked starting nodes and nearby evidence |
 | `expand_node` | node, optional direction and depth | Local neighborhood or directional slice |
 | `find_path` | node, end, optional direction and depth | One shortest path within traversal limits |
+| `python_impact` | indexed path, symbol | [Review callers and explicit imports](architecture/COMPILER.md#python-symbol-impact) |
 | `field_impact` | field node, optional depth | [JSON request operations and candidate writers](architecture/EVALUATION.md#historical-replay--making-a-visit-date-required) |
 | `simulate_change` | node, new_type, optional depth | Downstream declared type mismatches |
 | `code_slice` | node, forward or backward, optional depth | [Code facts grouped by enclosing regions](architecture/SLICES.md) |
@@ -231,7 +232,7 @@ Repeat `--allow` to restrict returned evidence to exact top-level directories. O
 
 ## What the graph represents
 
-**Index upgrade** Run your usual index command once after upgrading to format 27. It rebuilds earlier indexes. Rebuild and republish replicas from matching shards. Install [language dependencies](CONTRIBUTING.md#run-locally) for Go, Java, JavaScript registration parsing and YAML.
+**Index upgrade** Run your usual index command once after upgrading to format 28. It rebuilds earlier indexes. Rebuild and republish replicas from matching shards. Install [language dependencies](CONTRIBUTING.md#run-locally) for Go, Java, JavaScript registration parsing and YAML.
 
 - **Python** follows recognized routes, HTTP calls, topic publishers and subscribers, [imported functions](architecture/COMPILER.md#python-imports-and-argument-flow) and [local values and branch guards](architecture/SLICES.md#python-local-values).
 - **Java** recognizes common Spring mapping annotations, KafkaListener, kafkaTemplate.send and selected restTemplate methods. **TypeScript** recognizes consumer.subscribe and producer.send with literal topic objects, fetch and axios verbs. **Go** recognizes http.Get, Post and PostForm. These syntax patterns do not resolve receiver types or overloads.
@@ -267,7 +268,9 @@ The converter keeps the latest HTTP client span per service and URL, drops query
 
 The [latest public benchmark](benchmarks/priority_results.json) recovered **9/9 cross-service calls and 9/9 local calls** selected across seven projects. These development cases test specific regressions. Nine file errors remain, and the results cannot establish general accuracy. The [live payment test](architecture/PUBLIC_BENCHMARK.md#live-payment-test) runs separately and requires explicit opt-in.
 
-The [independent Python evaluation](architecture/PUBLIC_BENCHMARK.md#independent-python-checks) recovered 12 of 15 calls across Flask, HTTPX and Requests. All three runtime receiver calls were missed. None of the 15 labeled distractors were selected. In four historical PRs, direct call neighbors missed all ten additional changed files. Treat dependencies as review evidence. Predicting the required edits remains an open problem.
+The [additional compiler evaluation](architecture/PUBLIC_BENCHMARK.md#compiler-holdout) recovered 18 selected calls in Gson, Gorilla Mux and Ky. Python receiver inference improved the original Flask, HTTPX and Requests sample from 12 to 14 of 15 calls. Flask's dynamic proxy remains unresolved. No labeled distractors were selected.
+
+For a proposed Python change, run `depvoyage --db index.sqlite python_impact shop/client.py Client.post` or call the same MCP tool with `path` and `symbol`. Reindex after upgrading. The [historical review](architecture/PUBLIC_BENCHMARK.md#reviewing-a-proposed-python-edit) found 3 of 10 other edited files across four PRs and suggested 10 unchanged files. Treat these as review leads.
 
 The [cross-repository evaluation](architecture/EVALUATION.md) traces Angular HTTP methods through OpenAPI v3 operations to inferred Java controller implementations. Run `.venv/bin/python -m benchmarks.benchmark_petclinic --fetch` with the optional compiler and language dependencies to reproduce it from two pinned public Git revisions.
 

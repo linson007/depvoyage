@@ -1,0 +1,196 @@
+{
+  "python": {
+    "flask": {
+      "errors": [],
+      "sites": 5,
+      "hits": 4,
+      "misses": [
+        "src/flask/helpers.py:197"
+      ],
+      "distractor_hits": []
+    },
+    "httpx": {
+      "errors": [],
+      "sites": 5,
+      "hits": 5,
+      "misses": [],
+      "distractor_hits": []
+    },
+    "requests": {
+      "errors": [],
+      "sites": 5,
+      "hits": 5,
+      "misses": [],
+      "distractor_hits": []
+    },
+    "history": [
+      {
+        "project": "flask",
+        "pr": 5637,
+        "errors": [],
+        "seed_changed": true,
+        "predicted": [
+          "src/flask/cli.py",
+          "src/flask/helpers.py"
+        ],
+        "actual": [],
+        "hits": [],
+        "seed_review": {
+          "symbols": [
+            "Flask",
+            "Flask.create_url_adapter"
+          ],
+          "predicted": [
+            "src/flask/__init__.py",
+            "src/flask/cli.py",
+            "src/flask/ctx.py",
+            "src/flask/globals.py",
+            "src/flask/sessions.py",
+            "src/flask/templating.py",
+            "src/flask/testing.py"
+          ],
+          "hits": []
+        }
+      },
+      {
+        "project": "flask",
+        "pr": 5812,
+        "errors": [],
+        "seed_changed": true,
+        "predicted": [],
+        "actual": [
+          "src/flask/app.py",
+          "src/flask/cli.py",
+          "src/flask/debughelpers.py",
+          "src/flask/globals.py",
+          "src/flask/helpers.py",
+          "src/flask/json/__init__.py",
+          "src/flask/sansio/app.py",
+          "src/flask/sansio/scaffold.py",
+          "src/flask/templating.py",
+          "src/flask/testing.py"
+        ],
+        "hits": [],
+        "seed_review": {
+          "symbols": [
+            "AppContext",
+            "AppContext.__enter__",
+            "AppContext.__exit__",
+            "AppContext.__init__",
+            "AppContext.pop",
+            "AppContext.push",
+            "RequestContext",
+            "RequestContext.__enter__",
+            "RequestContext.__exit__",
+            "RequestContext.__init__",
+            "RequestContext.__repr__",
+            "RequestContext.copy",
+            "RequestContext.match_request",
+            "RequestContext.pop",
+            "RequestContext.push",
+            "_AppCtxGlobals",
+            "after_this_request",
+            "copy_current_request_context",
+            "has_app_context",
+            "has_request_context"
+          ],
+          "predicted": [
+            "src/flask/__init__.py",
+            "src/flask/app.py",
+            "src/flask/globals.py",
+            "src/flask/sansio/app.py"
+          ],
+          "hits": [
+            "src/flask/app.py",
+            "src/flask/globals.py",
+            "src/flask/sansio/app.py"
+          ]
+        }
+      },
+      {
+        "project": "requests",
+        "pr": 7328,
+        "errors": [],
+        "seed_changed": true,
+        "predicted": [
+          "src/requests/_internal_utils.py",
+          "src/requests/api.py",
+          "src/requests/auth.py",
+          "src/requests/cookies.py",
+          "src/requests/hooks.py",
+          "src/requests/models.py",
+          "src/requests/utils.py"
+        ],
+        "actual": [],
+        "hits": [],
+        "seed_review": {
+          "symbols": [
+            "SessionRedirectMixin",
+            "SessionRedirectMixin.resolve_redirects"
+          ],
+          "predicted": [],
+          "hits": []
+        }
+      },
+      {
+        "project": "httpx",
+        "pr": 3116,
+        "errors": [],
+        "seed_changed": true,
+        "predicted": [
+          "httpx/_api.py",
+          "httpx/_auth.py",
+          "httpx/_exceptions.py",
+          "httpx/_models.py",
+          "httpx/_urls.py",
+          "httpx/_utils.py"
+        ],
+        "actual": [],
+        "hits": [],
+        "seed_review": {
+          "symbols": [
+            "AsyncClient",
+            "AsyncClient.send",
+            "BaseClient",
+            "Client",
+            "Client.send"
+          ],
+          "predicted": [
+            "httpx/_api.py",
+            "httpx/_main.py"
+          ],
+          "hits": []
+        }
+      }
+    ]
+  },
+  "compiler": {
+    "gson": {
+      "revision": "e44a74aa314719656369f5f6773fe0d358f8a8cd",
+      "files": 291,
+      "errors": [],
+      "sites": 6,
+      "hits": 6,
+      "misses": [],
+      "distractor_hits": []
+    },
+    "mux": {
+      "revision": "db9d1d0073d27a0a2d9a8c1bc52aa0af4374d265",
+      "files": 19,
+      "errors": [],
+      "sites": 6,
+      "hits": 6,
+      "misses": [],
+      "distractor_hits": []
+    },
+    "ky": {
+      "revision": "1feef4d0774c3704a5bf1e36f3c9f4e10367b72a",
+      "files": 102,
+      "errors": [],
+      "sites": 6,
+      "hits": 6,
+      "misses": [],
+      "distractor_hits": []
+    }
+  }
+}

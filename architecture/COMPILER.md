@@ -57,6 +57,19 @@ The join happens only when the relevant node is visited. Removing the definition
 
 Use `python3 -m unittest tests.test_py_links -v` to check aliases, parameter shadowing, changes to the definition, deleted functions and backward slices. The current resolver covers direct calls from a module or a top-level function, simple actual arguments and results returned directly or assigned directly to one name with or without a type annotation. Calls inside the annotation, nested expressions and unpacking do not supply a direct assignment result edge. Dynamic imports, installed packages, arbitrary source roots, nested scopes and polymorphic dispatch remain unresolved. Analyze a parent of checkouts to group a Python package within one top-level folder.
 
+## Python symbol impact
+
+Reindex with format 28 before using the new bindings. Supply an exact path relative to the index root and a function, class or method name. For example, in a checkout containing `shop/client.py` and `shop/api.py`, run the following commands.
+
+```sh
+depvoyage --db index.sqlite python_impact shop/client.py Client
+depvoyage --db index.sqlite python_impact shop/client.py Client.post
+```
+
+The class query includes explicit `from` imports, including aliases, conditional imports and type-checking blocks. The method query finds direct calls with inferred receivers. Function queries can return both imported calls and explicit imports. The tool returns at most 100 cross-file references, their source and definition locations, a deduplicated file list and a truncation flag. A reference can be unused. An empty list can also mean the symbol is unresolved or outside the visible scope.
+
+`py_receiver` links use imported constructors, simple parameter annotations, single-assignment locals and context managers whose matching entry method visibly returns its receiver. Both synchronous and asynchronous contexts are supported. The resolver skips decorated classes and methods, repeated bindings and unsupported factories. Annotations can be inaccurate, and dynamic proxies, inheritance and runtime overrides can change dispatch. These inferred links are available to graph traversal and excluded from static-only code slices. They do not imply argument or return-value flow.
+
 ## Java method resolution
 
 Add `--java` to `engine.py index` or `sync.py` with a JDK 17+ installation available on PATH and the language dependencies installed. It can be combined with `--typescript`. Changing compiler flags rebuilds the extraction index.

@@ -1,6 +1,7 @@
 """Join Python import calls to file-local declarations without importing source."""
 
 import ast
+from collections import Counter
 from itertools import chain
 from pathlib import PurePosixPath
 
@@ -11,9 +12,9 @@ COMPREHENSIONS = (*EAGER_COMPS, ast.GeneratorExp)
 NESTED_SCOPES = (*FUNCTION, ast.ClassDef, ast.Lambda, *COMPREHENSIONS)
 
 
-def imports(tree, package, unit):
+def imports(statements, package, unit):
     aliases = {}
-    for stmt in tree.body:
+    for stmt in statements:
         if not isinstance(stmt, (ast.Import, ast.ImportFrom)):
             continue
         prefix = []
@@ -86,10 +87,10 @@ def imported_name(expr, aliases, globals_, local, nested_locals, target_only):
             # Before comprehension inlining, implicit globals can appear only
             # in the child table. An enclosing local would appear here too.
             item = None
-        if item is not None and (not item.is_global() or item.is_assigned()):
-            if (expr.id not in target_only or item.is_parameter() or item.is_imported()
-                    or item.is_namespace()):
-                return
+        if (item is not None and (not item.is_global() or item.is_assigned())
+                and (expr.id not in target_only or item.is_parameter() or item.is_imported()
+                     or item.is_namespace())):
+            return
     return ".".join(aliases[expr.id] + attrs[::-1])
 
 
@@ -469,9 +470,7 @@ def local_versions(tree, unreachable=None, literals=None, module=None, nested_lo
                 if not supported_clause(stmt, fn):
                     break
                 continue
-            elif isinstance(stmt, (ast.NamedExpr, ast.GeneratorExp)):
-                break
-            elif isinstance(stmt, ast.stmt) and not isinstance(
+            elif isinstance(stmt, (ast.NamedExpr, ast.GeneratorExp)) or isinstance(stmt, ast.stmt) and not isinstance(
                 stmt, (ast.If, ast.While, ast.Break, ast.Continue, ast.Expr,
                        ast.Return, ast.Pass, ast.Raise, ast.Assert)
             ):
@@ -583,6 +582,122 @@ def resolved_loops(tree, literals):
             for node in ast.walk(tree) if isinstance(node, FOR_LOOPS)}
 
 
+def class_bindings(path, tree, unit, parts):
+    """Avoid confusing an imported module function with an instance method."""
+    def bindings_in(body):
+        names = Counter()
+        pending = list(body)
+        while pending:
+            item = pending.pop()
+            if isinstance(item, (*FUNCTION, ast.ClassDef)):
+                names[item.name] += 1
+            elif isinstance(item, ast.Name) and isinstance(item.ctx, (ast.Store, ast.Del)):
+                names[item.id] += 1
+            elif isinstance(item, ast.alias):
+                names[item.asname or item.name.split(".")[0]] += 1
+            elif not isinstance(item, NESTED_SCOPES):
+                pending.extend(ast.iter_child_nodes(item))
+        return names
+
+    if not any(isinstance(item, ast.ClassDef) for item in tree.body):
+        return
+    counts = bindings_in(tree.body)
+    for cls in tree.body:
+        if not isinstance(cls, ast.ClassDef) or counts[cls.name] != 1 or cls.decorator_list:
+            continue
+        methods = [item for item in cls.body if isinstance(item, FUNCTION)]
+        unique = bindings_in(cls.body)
+        modes = ["instance"]
+        for method in methods:
+            if unique[method.name] != 1 or method.decorator_list:
+                continue
+            if method.name not in ("__enter__", "__aenter__"):
+                continue
+            args = method.args.posonlyargs + method.args.args
+            if not args or not isinstance(method.body[-1], ast.Return):
+                continue
+            receiver = args[0].arg
+            if any(isinstance(n, ast.Name) and n.id == receiver and not isinstance(n.ctx, ast.Load)
+                   for n in ast.walk(method)):
+                continue
+            if all(isinstance(n.value, ast.Name) and n.value.id == receiver
+                   for n in ast.walk(method) if isinstance(n, ast.Return)):
+                if method.name == "__enter__" and isinstance(method, ast.FunctionDef):
+                    modes.append("with")
+                if method.name == "__aenter__" and isinstance(method, ast.AsyncFunctionDef):
+                    modes.append("async_with")
+        for method in methods:
+            if unique[method.name] != 1 or method.decorator_list:
+                continue
+            key = ".".join([*parts, cls.name, method.name])
+            for mode in modes:
+                yield f"{unit}/@{mode}:{key}", "definition", f"python:{path}.{cls.name}.{method.name}", method.lineno
+
+
+def receiver_calls(fn, resolve, nested_locals):
+    """Only single-bound local receivers with a lexical source of type evidence."""
+    writes = Counter()
+    for node in ast.walk(fn):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            writes[node.id] += 1
+        elif isinstance(node, ast.arg):
+            writes[node.arg] += 1
+        elif isinstance(node, (ast.ExceptHandler, *FUNCTION, ast.ClassDef)):
+            writes[node.name] += 1
+        elif isinstance(node, ast.alias):
+            writes[node.asname or node.name.split(".")[0]] += 1
+        elif hasattr(ast, "pattern") and isinstance(node, ast.pattern):
+            writes[getattr(node, "name", None)] += 1
+            writes[getattr(node, "rest", None)] += 1
+        elif isinstance(node, (ast.Global, ast.Nonlocal)):
+            for name in node.names:
+                writes[name] += 1
+
+    types = {}
+    for arg in fn.args.posonlyargs + fn.args.args + fn.args.kwonlyargs:
+        if arg.annotation and writes[arg.arg] == 1:
+            name = resolve(arg.annotation)
+            if name:
+                types[arg.arg] = ("instance", name)
+
+    def bind(env, target, expr, mode):
+        if isinstance(target, ast.Name) and writes[target.id] == 1 and isinstance(expr, ast.Call):
+            name = resolve(expr.func)
+            if name:
+                env[target.id] = (mode, name)
+
+    sites = {}
+
+    def visit(body, env):
+        for item in body:
+            if isinstance(item, (ast.With, ast.AsyncWith)):
+                inner = env.copy()
+                for ctx in item.items:
+                    bind(inner, ctx.optional_vars, ctx.context_expr,
+                         "with" if isinstance(item, ast.With) else "async_with")
+                visit(item.body, inner)
+                continue
+            # The main binding walk excludes unreachable and nested scopes.
+            for call in ast.walk(item):
+                if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Attribute):
+                    continue
+                obj = call.func.value
+                if isinstance(obj, ast.Name) and obj not in nested_locals and obj.id in env:
+                    mode, name = env[obj.id]
+                    sites[call] = mode, name + "." + call.func.attr
+                elif isinstance(obj, ast.Call):
+                    name = resolve(obj.func)
+                    if name:
+                        sites[call] = "instance", name + "." + call.func.attr
+            if isinstance(item, ast.Assign) and len(item.targets) == 1:
+                bind(env, item.targets[0], item.value, "instance")
+            elif isinstance(item, ast.AnnAssign):
+                bind(env, item.target, item.value, "instance")
+
+    visit(fn.body, types)
+    return sites
+
+
 def bindings(path, tree, versions, unreachable=(), loops=None, *, module,
              nested_locals=None):
     """A key contains the permission scope, dotted symbol and argument slot."""
@@ -591,8 +706,13 @@ def bindings(path, tree, versions, unreachable=(), loops=None, *, module,
     package = parts[:-1]
     if parts[-1] == "__init__":
         parts.pop()
+    yield from class_bindings(path, tree, unit, parts)
     for fn in tree.body:
-        if not isinstance(fn, FUNCTION):
+        if not isinstance(fn, (*FUNCTION, ast.ClassDef)):
+            continue
+        export = unit + "/@export:" + ".".join([*parts, fn.name])
+        yield export, "definition", f"python:{path}.{fn.name}", fn.lineno
+        if isinstance(fn, ast.ClassDef):
             continue
         symbol = unit + "/" + ".".join([*parts, fn.name])
         node = f"python:{path}.{fn.name}"
@@ -604,7 +724,13 @@ def bindings(path, tree, versions, unreachable=(), loops=None, *, module,
     # Keep declarations when scope analysis failed, but skip import resolution.
     if module is None:
         return
-    aliases = imports(tree, package, unit)
+    for stmt in ast.walk(tree):
+        if isinstance(stmt, ast.ImportFrom):
+            # An explicit import is evidence of a reference, even inside TYPE_CHECKING.
+            for parts_ in imports([stmt], package, unit).values():
+                if parts_:
+                    yield unit + "/@export:" + ".".join(parts_), "imports_symbol", "python:" + path, stmt.lineno
+    aliases = imports(tree.body, package, unit)
     if not aliases:
         return
     tables = {(t.get_name(), t.get_lineno()): t for t in module.get_children()}
@@ -645,12 +771,19 @@ def bindings(path, tree, versions, unreachable=(), loops=None, *, module,
     for stmt, owner, scope_tables in scopes():
         local = None
         target_only = set()
+        receivers = {}
         caller = "python:" + path + owner
         if isinstance(stmt, FUNCTION):
             local = scope_tables.get((stmt.name, stmt.lineno))
             if local is None:
                 continue
             target_only = target_only_names(stmt, nested_locals, target_aliases)
+            receivers = receiver_calls(
+                stmt, lambda expr, scope=local, targets=target_only: imported_name(
+                    expr, aliases, module, scope, nested_locals, targets
+                ),
+                nested_locals,
+            )
             caller += "." + stmt.name
             pending = [(n, None) for n in stmt.body]
         else:
@@ -680,6 +813,10 @@ def bindings(path, tree, versions, unreachable=(), loops=None, *, module,
                                   and child is node.value)
                 pending.append((child, node if supplies_value else None))
             if not isinstance(node, ast.Call):
+                continue
+            if node in receivers:
+                mode, target = receivers[node]
+                yield unit + "/@" + mode + ":" + target, "py_receiver", caller, node.lineno
                 continue
             name = imported_name(node.func, aliases, module, local, nested_locals, target_only)
             if not name:
@@ -716,7 +853,7 @@ def neighbors(db, node):
             f"""SELECT r.node,r.role,d.node,r.path,r.line,f.digest,d.path,d.line,g.digest
                             FROM bindings r JOIN bindings d ON d.symbol=r.symbol
                             JOIN files f ON f.path=r.path JOIN files g ON g.path=d.path
-                            WHERE d.role='definition' AND r.role!='definition' AND {side}.node=?
+                            WHERE d.role='definition' AND r.role NOT IN ('definition','imports_symbol') AND {side}.node=?
                             ORDER BY r.path,r.line,d.path,d.line LIMIT 101""",
             (node,),
         )
