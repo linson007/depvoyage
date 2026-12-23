@@ -16,9 +16,11 @@ The harness uses the actual Unix gateway, one OS UID, distinct signed JWT subjec
 
 ```sh
 .venv/bin/python -m pip install -r requirements-identity.txt
-.venv/bin/python benchmark_team.py --users 550 --clients 32
+.venv/bin/python benchmark_team.py --users 550 --clients 32 --duration 14400 --interval 60
 .venv/bin/python benchmark_team.py --users 550 --clients 550 --mixed --extra 100
 .venv/bin/python benchmark_team.py --users 550 --clients 550 --mixed --extra 100 --duration 14400 --interval 120
+.venv/bin/python benchmark_team.py --users 550 --teams 55 --clients 64 --mixed --rotate-grants --duration 9900 --interval 60
+.venv/bin/python benchmark_team.py --users 1000 --clients 96 --teams 100 --mixed --extra 100 --duration 180 --interval 1
 .venv/bin/python benchmark.py --pairs 5000 --repos 100 --queries 500
 ```
 
@@ -26,6 +28,19 @@ Each round submits one request per identity while a writer refreshes the index. 
 
 The separate Git benchmark used 100 synthetic repositories and 10,000 files. Cold indexing took 3.42 s. An unchanged refresh took 145 ms and read zero source blobs. A one-file edit took 156 ms and read one blob. The 500 in-process queries recovered the expected endpoints. Those timings exclude gateway overhead.
 
-## Acceptance evidence
+## Measured results
 
-A synchronized local test with 550 mixed clients completed all 550 requests with verification of team scope and audit count. The measured p95 was 1.71 seconds. This is a single-host simulation. The test cannot certify remote latency, organization-wide authorization, production availability or concurrent model inference.
+Four overlapping local workloads on 23 December 2026 exercised 342,400 requests. The operator checked results and reconciled gateway audit counts. There were 333,270 successful calls, 9,130 expected denials and no unexpected failures in these runs. The first workload began during development, before the relay retry change. The other workloads used admission retries. An earlier synchronized burst without retries hit connection refusals and is excluded from these totals.
+
+| Workload | Subjects / client limit | Rounds | Requests | Median round p95 | Worst round p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Dependency expansion every minute for four hours | 550 / 32 | 241 | 132,550 | 51 ms | 107 ms |
+| Mixed burst every two minutes for four hours | 550 / 550 | 121 | 66,550 | 1,552 ms | 3,415 ms |
+| Grant changes every minute for 165 minutes | 550 / 64 | 166 | 91,300 | 166 ms | 247 ms |
+| Mixed, back-to-back for 182 seconds | 1,000 / 96 | 52 | 52,000 | 346 ms | 740 ms |
+
+Times include connecting, server processing, response transfer and client checks, excluding time waiting to start a client thread. Each row summarizes per-round percentiles. The four-hour tests included idle intervals. The back-to-back test averaged about 286 requests per second, with a refresh per round. Its fixture used 100 teams and 10,300 initial files. The worst mixed burst coincided with other workloads. Allow capacity for overlapping work.
+
+With `--rotate-grants`, the harness replaces the issuer policy atomically before each round, moves users between team grants and removes every tenth subject on a rotating basis. The same signed tokens are reused. Revoked subjects must receive an access denial. Permitted users must see evidence from their new team. The harness reconciles both outcomes against the audit log.
+
+These measurements support a staged pilot. They cover one local OS account and synthetic identities. They do not certify remote latency, organization-wide authorization, production availability or concurrent model inference. Re-run with representative repositories, restrictions and traffic before setting service objectives.

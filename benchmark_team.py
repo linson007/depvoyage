@@ -6,6 +6,7 @@ import os
 import sqlite3
 import threading
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from math import ceil
@@ -27,58 +28,75 @@ def credentials(root, users, teams, duration):
     issuer = root / "issuer"
     issuer.write_text(
         json.dumps(
-            dict(
-                issuer="https://local.example",
-                audience="depvoyage",
-                subjects=subjects,
-                jwks={"keys": [public]},
-            )
+            {
+                "issuer": "https://local.example",
+                "audience": "depvoyage",
+                "subjects": subjects,
+                "jwks": {"keys": [public]},
+            }
         )
     )
     now = int(time.time())
     tokens = []
     for sub in subjects:
-        claims = dict(
-            iss="https://local.example",
-            sub=sub,
-            aud="depvoyage",
-            iat=now,
-            exp=now + duration + 600,
-            scope="depvoyage:read",
-            client_id="local",
-            jti=sub,
-        )
+        claims = {
+            "iss": "https://local.example",
+            "sub": sub,
+            "aud": "depvoyage",
+            "iat": now,
+            "exp": now + duration + 600,
+            "scope": "depvoyage:read",
+            "client_id": "local",
+            "jti": sub,
+        }
         tokens.append(jwt.encode(claims, key, algorithm="RS256", headers={"typ": "at+jwt", "kid": "local"}))
     return issuer, tokens
+
+
+def rotate(issuer, names, users, round_number):
+    policy = json.loads(issuer.read_text())
+    teams = [
+        names[(i + round_number) % len(names)] if (i + round_number) % 10 else None for i in range(users)
+    ]
+    policy["subjects"] = {f"user{i}": [team] for i, team in enumerate(teams) if team}
+    pending = issuer.with_suffix(".next")
+    pending.write_text(json.dumps(policy))
+    pending.replace(issuer)
+    return teams
 
 
 def read(address, token, team, i, gate, mixed):
     if gate and i < gate.parties:
         gate.wait(timeout=20)
     start = time.monotonic()
-    request = dict(
-        jsonrpc="2.0",
-        id=i,
-        method="tools/call",
-        params=dict(name="expand_node", arguments=dict(node="topic:order.cancelled", depth=2)),
-    )
-    if mixed:
+    request = {
+        "jsonrpc": "2.0",
+        "id": i,
+        "method": "tools/call",
+        "params": {"name": "expand_node", "arguments": {"node": "topic:order.cancelled", "depth": 2}},
+    }
+    if mixed and team:
         name, arguments = [
-            ("expand_node", dict(node="topic:order.cancelled", depth=2)),
-            ("inspect_flow", dict(path=team + "/run.py", line=3)),
-            ("investigate_change", dict(requirement="order cancellation")),
-            ("diagnose_incident", dict(trace="a" * 32, environment="test")),
+            ("expand_node", {"node": "topic:order.cancelled", "depth": 2}),
+            ("inspect_flow", {"path": team + "/run.py", "line": 3}),
+            ("investigate_change", {"requirement": "order cancellation"}),
+            ("diagnose_incident", {"trace": "a" * 32, "environment": "test"}),
         ][i % 4]
-        request["params"] = dict(name=name, arguments=arguments)
+        request["params"] = {"name": name, "arguments": arguments}
     with gateway.connect(address) as conn:
         conn.sendall(f"Bearer {token}\n{json.dumps(request)}\n".encode())
         with conn.makefile("rb") as reader:
             reply = json.loads(reader.readline())
+    if team is None:
+        if reply != gateway.failure(request, "Access denied"):
+            raise RuntimeError("Expected denied response for revoked user")
+        return (time.monotonic() - start) * 1000
     if reply.get("id") != i or reply.get("result", {}).get("isError") or "error" in reply:
         raise RuntimeError("Gateway request failed")
     result = json.loads(reply["result"]["content"][0]["text"])
     if "items" in result:
         facts = [p for item in result["items"] for p in item.get("proofs", [])]
+        facts.extend(item["proof"] for item in result["items"] if "proof" in item)
         if result["assessment"] != "blocked":
             raise RuntimeError("Expected team policy blocker")
     elif "nodes" in result:
@@ -94,8 +112,18 @@ def read(address, token, team, i, gate, mixed):
     return (time.monotonic() - start) * 1000
 
 
-def benchmark(users=550, clients=32, teams=55, duration=0, interval=60, workers=16, mixed=False, extra=0):
-    if min(users, clients, teams, interval) < 1 or duration < 0:
+def benchmark(
+    users=550,
+    clients=32,
+    teams=55,
+    duration=0,
+    interval=60,
+    workers=16,
+    mixed=False,
+    extra=0,
+    rotate_grants=False,
+):
+    if min(users, clients, teams, interval) < 1 or duration < 0 or extra < 0:
         raise ValueError("Invalid load parameters")
     with TemporaryDirectory(dir="/tmp") as tmp:
         root = Path(tmp)
@@ -116,22 +144,22 @@ def benchmark(users=550, clients=32, teams=55, duration=0, interval=60, workers=
                 url = f"https://{name}.example/release"
                 cap = "capability:order cancellation"
                 rules = [
-                    dict(source=cap, relation="implements", target="topic:order.cancelled"),
-                    dict(source="url:" + url, relation="blocks", target=cap),
+                    {"source": cap, "relation": "implements", "target": "topic:order.cancelled"},
+                    {"source": "url:" + url, "relation": "blocks", "target": cap},
                 ]
                 (folder / "rules.depvoyage.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rules))
                 (folder / "state.incident.jsonl").write_text(
                     json.dumps(
-                        dict(
-                            kind="span",
-                            trace="a" * 32,
-                            span="b" * 16,
-                            at=1000000000,
-                            environment="test",
-                            service=name,
-                            error=True,
-                            url=url,
-                        )
+                        {
+                            "kind": "span",
+                            "trace": "a" * 32,
+                            "span": "b" * 16,
+                            "at": 1000000000,
+                            "environment": "test",
+                            "service": name,
+                            "error": True,
+                            "url": url,
+                        }
                     )
                 )
             for j in range(extra):
@@ -146,13 +174,17 @@ def benchmark(users=550, clients=32, teams=55, duration=0, interval=60, workers=
                 thread.start()
                 try:
                     begin = time.monotonic()
-                    rounds = 0
+                    rounds = denied = 0
+                    assignments = [names[i % teams] for i in range(users)]
                     with ThreadPoolExecutor(max_workers=clients) as pool:
                         while True:
+                            if rotate_grants:
+                                assignments = rotate(issuer, names, users, rounds)
+                                denied += assignments.count(None)
                             start = time.monotonic()
                             gate = threading.Barrier(min(users, clients)) if rounds == 0 else None
                             futures = [
-                                pool.submit(read, address, token, names[i % teams], i, gate, mixed)
+                                pool.submit(read, address, token, assignments[i], i, gate, mixed)
                                 for i, token in enumerate(tokens)
                             ]
                             (src / names[0] / "version.py").write_text(f"version = {rounds}\n")
@@ -169,6 +201,7 @@ def benchmark(users=550, clients=32, teams=55, duration=0, interval=60, workers=
                                         workers=workers,
                                         mixed=mixed,
                                         extra=extra,
+                                        denied=assignments.count(None),
                                         seconds=round(time.monotonic() - start, 3),
                                         **{
                                             f"p{p}_ms": round(times[ceil(p * users / 100) - 1], 2)
@@ -185,17 +218,29 @@ def benchmark(users=550, clients=32, teams=55, duration=0, interval=60, workers=
                     server.shutdown()
                     thread.join()
         with log.open() as handle:
-            events = sum(json.loads(line)["outcome"] == "ok" for line in handle)
-        if events != rounds * users:
+            events = Counter(json.loads(line)["outcome"] for line in handle)
+        total = rounds * users
+        if sum(events.values()) != total or events["ok"] != total - denied or events["denied"] != denied:
             raise RuntimeError("Audit mismatch")
-        print(json.dumps(dict(verified_requests=events)), flush=True)
+        print(json.dumps({"verified_requests": total, "denied": denied}), flush=True)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mixed", action="store_true")
-    for name, default in dict(
-        extra=0, users=550, clients=32, teams=55, duration=0, interval=60, workers=16
-    ).items():
+    parser.add_argument(
+        "--rotate-grants",
+        action="store_true",
+        help="Shift team assignments and revoke every tenth token subject between rounds",
+    )
+    for name, default in {
+        "extra": 0,
+        "users": 550,
+        "clients": 32,
+        "teams": 55,
+        "duration": 0,
+        "interval": 60,
+        "workers": 16,
+    }.items():
         parser.add_argument("--" + name, type=int, default=default)
     benchmark(**vars(parser.parse_args()))

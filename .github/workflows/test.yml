@@ -22,3 +22,4 @@ jobs:
       - run: python -m unittest discover -v
       - run: python benchmark.py --pairs 100 --queries 20 --repos 4
       - run: python benchmark_team.py --users 550 --clients 16 --teams 55 --mixed
+      - run: python benchmark_team.py --users 60 --clients 8 --teams 6 --mixed --rotate-grants --duration 2 --interval 1
