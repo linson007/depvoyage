@@ -1,0 +1,38 @@
+{
+  "native": {
+    "relationships": 17,
+    "citations": 17,
+    "graphify": 0,
+    "repowise": 0,
+    "files": 8,
+    "unknowns": 2,
+    "carrier_check": false
+  },
+  "native+graphify": {
+    "relationships": 19,
+    "citations": 20,
+    "graphify": 2,
+    "repowise": 0,
+    "files": 9,
+    "unknowns": 3,
+    "carrier_check": true
+  },
+  "native+repowise": {
+    "relationships": 17,
+    "citations": 22,
+    "graphify": 0,
+    "repowise": 5,
+    "files": 8,
+    "unknowns": 2,
+    "carrier_check": false
+  },
+  "combined": {
+    "relationships": 19,
+    "citations": 26,
+    "graphify": 2,
+    "repowise": 6,
+    "files": 9,
+    "unknowns": 3,
+    "carrier_check": true
+  }
+}

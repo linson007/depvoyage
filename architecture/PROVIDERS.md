@@ -1,8 +1,51 @@
-# Planning a change with Graphify and Repowise
+# Tracing changes and failures with Graphify and Repowise
 
-A customer wants to cancel one item after payment and before dispatch. Which contract must change first? Which evidence can the agent trust? The demo connects a requirement to a Java route, an event, two consumers, a warehouse and a carrier. It shows one explicit blocker and three unanswered endpoint questions. A staging observation explains the path to tracking.
+Already using Graphify or Repowise but still switching between repositories to work out what a change affects or where a failure started? Use DepVoyage to [follow a change downstream](#how-the-plan-is-built) or [trace an issue upstream](#trace-a-failure-back-to-the-order-api). You can use either export independently.
+
+## How the plan is built
+
+**DepVoyage can run on top of Graphify, Repowise or both.** Keep each tool's existing index. Import its structured export into the same DepVoyage workspace as your code. A developer or agent can then ask one question across all three sources. [Switch the inputs in the interactive example](https://linson007.github.io/depvoyage/#integrations) to see which conclusions change.
+
+Consider one proposed change. A customer paid for three items and wants to cancel just one before dispatch.
+
+1. **Start with the order flow.** A reviewed declaration maps partial cancellation to the order capability and `POST /v1/orders/cancel`. DepVoyage follows the Java handler to `order.cancelled`, then to the warehouse and shipping subscribers. A staging observation connects the carrier cancellation to the Go tracking service.
+2. **Extend the path with Graphify.** The [shipping listener](../demo/shipping/listener.ts) imports `lookup` under the name `checkStatus`. Graphify supplies the call from `listen` to [`lookup`](../demo/shipping/status.ts). DepVoyage follows that function's HTTP call to the carrier's `/check` endpoint. The optional TypeScript compiler can resolve the same call independently.
+3. **Check the contracts with Repowise.** Its export corroborates the order handler, shipping subscription and four HTTP calls on the combined path. The order route still counts as one relationship. An agent can inspect both the native and Repowise citations for it. The `/check` citation becomes reachable only when the path reaches `lookup`.
+4. **Apply the business conditions.** The [reviewed WMS policy](../examples/partial.depvoyage.jsonl) blocks partial releases when the order is paid and awaiting dispatch. Warehouse integrations owns the endpoint. The carrier's three endpoints need confirmation. Neither a code call nor a contract match establishes the carrier's business policy.
+5. **Inspect the result.** The [combined MCP request](#agent-interface) returns `assessment: blocked`, nine affected files, five review tasks, one blocker and three unknowns. Follow each relationship's `citations` into the response's `evidence` array. For imported evidence, pass its `key` to `provider_evidence` to inspect the source record. Resolve the WMS restriction and ask the carrier about partial cancellation before implementing the change.
+
+### What changes with each input
+
+All four rows use the same curated five-repository fixture, explicit conditions and default language parsers. The table counts the whole plan. The [six selected links](#comparison) measure a smaller set of relationships.
+
+| Inputs | Relationships | Citations | Affected files | Carrier questions |
+| --- | ---: | ---: | ---: | ---: |
+| DepVoyage | 17 | 17 | 8 | 2 |
+| + Graphify | 19 | 20 | 9 | 3 |
+| + Repowise | 17 | 22 | 8 | 2 |
+| + Both | 19 | 26 | 9 | 3 |
+
+The combined plan retains 18 native, two Graphify and six Repowise citations. The extra open question is useful because it identifies an additional partner call that needs review. The blocker stays the same in all four views. Removing the declarations removes the explicit blocker. These are [recorded example results](../benchmarks/provider_example.json) for a fictional workspace.
+
+Already have exports? [Import them](#use-existing-exports). To generate both from scratch, [run the five-repository lab](#reproduce-the-five-repository-lab). The optional [live queries](#live-lookups) display separate search results and never update the plan automatically.
 
 ![Offline change review with the warehouse policy and workflow map](change-review.png)
+
+## Trace a failure back to the order API
+
+Suppose an order cancellation fails. Which team should investigate first?
+
+1. **Find the failed request.** Run the [warehouse incident example](INVESTIGATION.md#try-the-warehouse-example). In staging, `diagnose_incident` finds a warehouse HTTP 504 and a timeout log on the same span. The URL matches the call at `warehouse/release.py:9`. This is a likely timeout. The trace alone cannot identify the deployed code revision.
+2. **Check the upstream path.** Use the observed URL in the [five-repository lab](#reproduce-the-five-repository-lab) with both exports loaded. This second query uses the lab index for the same fictional code. It does not require the incident records in that index.
+
+```sh
+.venv/bin/python -m depvoyage --db "$lab/curated/index.sqlite" explore_dependencies \
+  "url:https://wms.example/release" --direction backward --mode combined --depth 12
+```
+
+Repowise corroborates the HTTP call to the warehouse. Graphify corroborates the call from `release` to `release_stock`. DepVoyage follows the `order.cancelled` event back to `POST /v1/orders/cancel`. Ask Warehouse integrations to check the timeout and verify the deployed revision before attributing the incident to a change.
+
+The backward search shows possible callers. A shared URL can have several callers. Only the recorded spans describe this particular request. Check `truncated` before treating the result as complete.
 
 ## Start with the native engine
 
@@ -77,18 +120,23 @@ db="$lab/curated/index.sqlite"
   --conditions paid --conditions before_dispatch "$lab/combined.html"
 ```
 
+To regenerate the homepage comparison, run `.venv/bin/python -m benchmarks.provider_example "$lab/curated"` and compare the output with [the recorded counts](../benchmarks/provider_example.json). Only publish the aggregate fixture results. Keep private reports and databases out of the site.
+
 Compare the four dashboard views. The default parser configuration has no optional TypeScript compiler. The Graphify call from `listen` to `lookup` makes the carrier check visible. Repowise independently cites the route and event subscriber. See [measured results and limitations](#comparison).
 
 ### Use existing exports
 
-For one workspace containing Git checkouts, index committed sources before importing. Use the same checkout names as Repowise aliases and workspace-relative Graphify paths. Run from trusted operator tooling. Never let query callers choose an artifact path or executable.
+Set `workspace` to the parent of your checkouts and `db` to the path of your DepVoyage database. For the example plan, commit the matching capability and policy declarations in a permitted checkout. For one workspace containing Git checkouts, index committed sources before importing. Use the same checkout names as Repowise aliases and workspace-relative Graphify paths. Run from trusted operator tooling. Never let query callers choose an artifact path or executable.
 
 ```sh
 .venv/bin/python -m depvoyage --db "$db" index "$workspace" --git
 .venv/bin/python -m depvoyage.providers --db "$db" repowise "$workspace/.repowise-workspace/contracts.json"
 # Only after verifying the Graphify export was generated from the same clean revisions
 .venv/bin/python -m depvoyage.providers --db "$db" graphify "$workspace/graphify-out/graph.json" --attest-snapshot
-.venv/bin/python -m depvoyage --db "$db" explore_dependencies "topic:order.cancelled" --direction forward
+.venv/bin/python -m depvoyage --db "$db" provider_status
+.venv/bin/python -m depvoyage --db "$db" explore_dependencies "topic:order.cancelled" --direction forward --mode combined
+.venv/bin/python -m depvoyage --db "$db" plan_business_change "Allow partial order cancellation" \
+  --conditions paid --conditions before_dispatch --mode combined
 ```
 
 * [Graphify](https://github.com/Graphify-Labs/graphify/tree/2229fd5871a460d383406b889fe3ba1f7108a418) supplies schema 1 nodes and links with file paths and line locations. A callable binds to a unique native symbol in its file. Other nodes keep Graphify IDs. Only call edges enter business workflows. Unlocated associations and endpoints absent from the native file inventory are skipped. A single global commit cannot verify many Git checkouts.

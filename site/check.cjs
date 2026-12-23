@@ -55,6 +55,17 @@ const { chromium } = require("playwright-core"),
     await page.goto(base);
     await page.click(".carrier");
     assert.match(await page.textContent(".caption"), /Shipping/);
+    for (const [button, mode, count] of [
+      ["#graphify", "native+repowise", 22],
+      ["#repowise", "native", 17],
+      ["#graphify", "native+graphify", 20],
+      ["#repowise", "combined", 26],
+    ]) {
+      await page.click(button);
+      const result = page.locator(".reports [data-mode]:visible");
+      assert.equal(await result.getAttribute("data-mode"), mode);
+      assert.equal(await result.locator("dd").nth(2).textContent(), String(count));
+    }
     await page.click(".toggle");
     await page.click('nav a[href="docs.html"]');
     await page.click(".sidebar button");

@@ -2,9 +2,22 @@
 
 [Project site](https://linson007.github.io/depvoyage/) · [Documentation](https://linson007.github.io/depvoyage/docs.html#quick-start) · [Project updates](CHANGELOG.md)
 
-**What could break if we allow partial cancellation after payment?** DepVoyage traces a proposed change from a business requirement through code, events and API calls to external systems. It shows which claims have evidence, which partner policies block the change and which questions still need an owner.
+**Already using [Graphify](https://github.com/Graphify-Labs/graphify) or [Repowise](https://github.com/repowise-dev/repowise), but still struggling to trace a change or investigate a failure across repositories?** DepVoyage builds on exports from either tool or both. It connects code and contracts to runtime evidence, team ownership and reviewed partner rules.
 
-The native engine indexes local sources in SQLite and exposes 17 read-only MCP tools. It works without Graphify, Repowise, an LLM or a hosted database.
+- **Before you change code**, ask whether a paid order can be partially cancelled. Follow the order event to the warehouse rule that blocks release and see which carrier calls still need review.
+- **When a request fails**, [trace a warehouse timeout back to the order API](architecture/PROVIDERS.md#trace-a-failure-back-to-the-order-api). See which calls the trace recorded and which paths the code suggests.
+
+[Compare the inputs interactively](https://linson007.github.io/depvoyage/#integrations) · [Connect existing exports](architecture/PROVIDERS.md#use-existing-exports) · [How the plan is built](architecture/PROVIDERS.md#how-the-plan-is-built)
+
+| Source | Contribution to the cancellation example |
+| --- | --- |
+| Graphify · `graph.json` | Connects a shipping listener to the function that checks carrier status |
+| Repowise · `contracts.json` | Corroborates the order route, event subscription and HTTP calls |
+| DepVoyage | Joins the paths, preserves each citation and checks the proposed change against the warehouse policy |
+
+**Combined result** The agent sees 19 relationships supported by 26 citations. The warehouse rule blocks a partial release. Three carrier endpoints still need confirmation. These are results for the [fictional five-repository lab](architecture/PROVIDERS.md#what-changes-with-each-input).
+
+DepVoyage also runs independently. The native engine indexes local sources in SQLite and exposes 17 read-only MCP tools. No LLM or hosted database is required.
 
 **Status** Local developer preview. DepVoyage finds candidate relationships. Review the cited evidence before treating a dependency as real.
 

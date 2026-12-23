@@ -2,6 +2,8 @@
 
 Use `investigate_change` to plan a change against the current index. Use `inspect_flow` to check local decisions in Python, Java, TypeScript and Go. After a failure, `diagnose_incident` follows visible span ancestry and looks for static callers of the observed URLs. All three are read-only MCP tools and CLI commands. Reindex once after upgrading to create the new tables.
 
+Already using Graphify or Repowise? After identifying a failed URL, [follow it back to upstream callers](PROVIDERS.md#trace-a-failure-back-to-the-order-api) using your imported exports. The incident diagnosis and dependency search are separate queries.
+
 ## Try the warehouse example
 
 Use the [language parsers and TypeScript compiler](../README.md#resolve-typescript-calls-across-files) for this multi-language demo. The fictional trace is independent of the policy declaration.

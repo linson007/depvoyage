@@ -25,20 +25,58 @@ const network = `<section class="network" aria-label="Interactive order cancella
   <div class="caption" aria-live="polite">The warehouse guide allows only whole reservations. A partial release needs a policy change.</div>
 </section>`;
 
-export function home({ repo, esc }, count, latest) {
+export function home({ repo, esc }, count, latest, comparison) {
   return `<main id="main">
   <div class="hero wrap">
     <div class="pitch">
-      <div class="eyebrow"><span class="dot"></span> Open source · Developer preview</div>
-      <h1>What breaks if<br>this <em>changes?</em></h1>
-      <p>Trace a proposed change across repositories, services and external partners. Give your team and coding agents the evidence before they write code.</p>
-      <div class="actions"><a class="cta" href="docs.html#quick-start">Get started ${arrow}</a><a class="secondary" href="walkthrough.html#follow-a-customer-request">See the walkthrough ${arrow}</a></div>
+      <div class="eyebrow"><span class="dot"></span> Already using Graphify or Repowise?</div>
+      <h1>Still struggling to trace <em>changes and failures?</em></h1>
+      <p>Bring your exports into DepVoyage. Follow a change across repositories to the partner rule that blocks it. Or start with a failed request and work back to the code that may have triggered it.</p>
+      <div class="actions"><a class="cta" href="docs.html#quick-start">Get started ${arrow}</a><a class="secondary" href="#integrations">Compare inputs ${arrow}</a></div>
     </div>
     ${network}
   </div>
   <div class="news"><div class="wrap"><strong>Latest update</strong><a href="changelog.html#${latest.id}">${esc(latest.label)} ${arrow}</a></div></div>
+  <section class="wrap integrations" id="integrations" aria-labelledby="compare-title">
+    <div class="eyebrow">Integrations · Five-repository example</div>
+    <h2 id="compare-title">Build on Graphify, Repowise or both.</h2>
+    <p>Can we cancel one item after payment, before dispatch? Switch the exports on or off to compare recorded results for the same fictional order.</p>
+    <div class="compare">
+      <div class="inputs">
+        <div class="source"><span class="fixed">Always on</span><strong>DepVoyage</strong><p>Follows the order event to shipping and warehouse code, then checks the partner policy and team ownership.</p></div>
+        <label class="source"><input id="graphify" type="checkbox" checked><strong>Graphify</strong><p>Its code graph links the shipping listener to <code>lookup()</code>. That call reveals a carrier check.</p></label>
+        <label class="source"><input id="repowise" type="checkbox" checked><strong>Repowise</strong><p>Its contracts confirm the API handler, event subscriber and HTTP calls. Matching links keep both citations.</p></label>
+      </div>
+      <div class="reports" aria-live="polite" aria-atomic="true">
+        ${Object.entries(comparison)
+          .map(
+            ([mode, r]) => `<div data-mode="${mode}" ${mode === "combined" ? "" : "hidden"}>
+          <span class="eyebrow">Change plan · ${mode.replaceAll("+", " + ")}</span>
+          <h3>Blocked by warehouse policy</h3>
+          <p>The WMS only accepts whole reservations. Ask Warehouse integrations to review partial releases.</p>
+          <dl>${[
+            ["Files", r.files],
+            ["Relationships", r.relationships],
+            ["Citations", r.citations],
+            ["Open questions", r.unknowns],
+          ]
+            .map(([label, n]) => `<div><dt>${label}</dt><dd>${n}</dd></div>`)
+            .join("")}</dl>
+          <p>${r.carrier_check ? "The plan reaches <code>/cancel</code>, <code>/status</code> and <code>/check</code>." : "The plan reaches <code>/cancel</code> and <code>/status</code> but misses <code>/check</code>."} Carrier support for partial cancellation is unconfirmed.</p>
+          <p class="breakdown">Citations · ${r.citations - r.graphify - r.repowise} native · ${r.graphify} Graphify · ${r.repowise} Repowise</p>
+        </div>`,
+          )
+          .join("")}
+      </div>
+    </div>
+    <div class="compare-links"><a href="providers.html#use-existing-exports">Connect your exports ${arrow}</a><a href="providers.html#how-the-plan-is-built">Trace the evidence ${arrow}</a></div>
+    <small>Recorded without the optional TypeScript compiler. Enabling it also resolves the shipping call. The blocker comes from a reviewed rule in this example.</small>
+    <div class="failure"><h3>What if cancellation fails?</h3>
+    <p>In the sample trace, the warehouse request returns HTTP 504. A timeout log points to the same request. Following the endpoint back through the code reveals which order API could be affected.</p>
+    <a href="providers.html#trace-a-failure-back-to-the-order-api">Follow the failure across repositories ${arrow}</a></div>
+  </section>
   <section class="wrap quick">
-    <div><div class="eyebrow">Quick start</div><h2>Try a real question.</h2><p>Run the fictional order example locally with Python 3.9 or later. A SQLite index keeps follow-up queries independent of the source checkouts.</p><a href="docs.html#install-from-this-checkout">Installation guide ${arrow}</a></div>
+    <div><div class="eyebrow">Quick start</div><h2>Try a real question.</h2><p>Try the open-source developer preview on a fictional order with Python 3.9 or later. A SQLite index keeps follow-up queries independent of the source checkouts.</p><a href="docs.html#install-from-this-checkout">Installation guide ${arrow}</a></div>
     <div class="terminal"><div class="terminalbar">Terminal</div><pre><code>git clone ${repo}.git
 cd depvoyage
 python3 -m depvoyage index example
@@ -77,7 +115,7 @@ export function layout({ catalog, repo, rev, esc, groups }, page, landing) {
   const link = (url, label) => `<a ${current(url)} href="${url}">${esc(label)}</a>`;
   const brand =
     '<a class="brand" href="index.html"><img src="mark.svg" width="33" height="33" alt="">DepVoyage</a>';
-  const title = page ? esc(page.title) + " · DepVoyage" : "DepVoyage · Cross-repository change impact";
+  const title = page ? esc(page.title) + " · DepVoyage" : "DepVoyage · Trace changes and failures across repositories";
   const nav = groups
     .map(
       (name) =>
@@ -89,7 +127,7 @@ export function layout({ catalog, repo, rev, esc, groups }, page, landing) {
     .join("");
   const description = page
     ? esc(page.label) + " · DepVoyage documentation for developers and coding agents."
-    : "Explore how business changes affect code, services and partner systems with a local dependency index and read-only MCP tools.";
+    : "Already using Graphify or Repowise? Trace changes and failures across repositories, services and external partners with DepVoyage.";
   return `<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -100,7 +138,7 @@ export function layout({ catalog, repo, rev, esc, groups }, page, landing) {
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header><div class="wrap top">${brand}<nav id="primary" aria-label="Main">
-${link("docs.html", "Docs")}${link("system.html", "Architecture")}${link("public-benchmark.html", "Benchmarks")}${link("changelog.html", "Updates")}
+${link("docs.html", "Docs")}${link("providers.html", "Integrations")}${link("system.html", "Architecture")}${link("public-benchmark.html", "Benchmarks")}${link("changelog.html", "Updates")}
 </nav><button class="search" aria-label="Search documentation">${lens}<span>Search</span><kbd>/</kbd></button>
 <a class="github" href="${repo}">GitHub ${outward}</a>
 <button class="toggle" aria-label="Main menu" aria-expanded="false" aria-controls="primary">${icon('<path d="M3 5h18M3 12h18M3 19h18"/>', 22)}</button></div></header>

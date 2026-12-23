@@ -88,7 +88,8 @@ function render(page) {
     walkTokens(token) {
       if (!["link", "image"].includes(token.type)) return;
       if (token.href.startsWith("https://linson007.github.io/depvoyage/")) {
-        token.href = token.href.slice("https://linson007.github.io/depvoyage/".length) || "index.html";
+        const local = token.href.slice("https://linson007.github.io/depvoyage/".length);
+        token.href = local.startsWith("#") ? "index.html" + local : local || "index.html";
         return;
       }
       if (/^(https?:|mailto:|#)/.test(token.href)) return;
@@ -178,7 +179,16 @@ const output = new Map();
 for (const page of catalog) output.set(page.url, layout(common, page));
 output.set(
   "index.html",
-  layout(common, null, home(common, tools.length, pages.get("CHANGELOG.md").headings[0])),
+  layout(
+    common,
+    null,
+    home(
+      common,
+      tools.length,
+      pages.get("CHANGELOG.md").headings[0],
+      JSON.parse(read("benchmarks/provider_example.json")),
+    ),
+  ),
 );
 writeFileSync("dist/search.js", "window.sections=" + JSON.stringify(search) + ";");
 for (const [url, html] of output) {

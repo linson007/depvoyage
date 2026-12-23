@@ -1,5 +1,9 @@
 # Project updates
 
+## December 2026 · Tracing changes and failures with Graphify and Repowise
+
+[Compare the four input combinations](https://linson007.github.io/depvoyage/#integrations) on the same order flow. The [integration guide](architecture/PROVIDERS.md#how-the-plan-is-built) traces the evidence from exported calls and contracts to a warehouse policy decision. [Follow a warehouse timeout upstream](architecture/PROVIDERS.md#trace-a-failure-back-to-the-order-api) to see how the same exports help investigate failures.
+
 ## December 2026 · Reviewing changes and tracing failures
 
 Developers can now ask [`python_impact`](architecture/COMPILER.md#python-symbol-impact) which files use a Python symbol. The response separates calls and type checks from import-only references. It also lists the dependencies of the changed symbol.

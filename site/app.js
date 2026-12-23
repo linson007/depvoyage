@@ -126,3 +126,16 @@ if (window.mermaid) {
     }
   });
 }
+
+const comparison = one(".integrations");
+if (comparison) {
+  const selected = () => {
+    const sources = [...comparison.querySelectorAll("input:checked")].map((el) => el.id);
+    const mode = sources.length === 2 ? "combined" : ["native", ...sources].join("+");
+    for (const result of comparison.querySelectorAll("[data-mode]"))
+      result.hidden = result.dataset.mode !== mode;
+  };
+  comparison.addEventListener("change", selected);
+  window.addEventListener("pageshow", selected);
+  selected();
+}
