@@ -1051,6 +1051,68 @@ func use{name}(input int) int {{
             caller = f"value:go:api.go.use{name}:"
             self.assertIn((caller + "input", "go_flows", caller + "x"), [e[:3] for e in edges])
 
+    def test_body_short_declaration_positions(self):
+        source = b"""package rates
+func Pair(x int) (int, int) { return x, 0 }
+func use(first, second int) int {
+    { chosen := second; _ = chosen }
+    chosen, spare := first,
+        second
+    left, right := (
+        Pair(chosen))
+    return left + right + spare
+}
+"""
+        edges = go_analysis.compile_files({"api.go": source})["api.go"]
+        fn, pair = "go:api.go.use", "go:api.go.Pair"
+        c = f"value:{fn}:"
+        chosen = c + f"chosen@{source.index(b'chosen,')}"
+        arg = f"value:{pair}:x"
+        self.assertCountEqual(edges, [
+            (arg, "go_flows", f"return:{pair}:0", 2),
+            (c + "second", "go_flows", c + "chosen", 4),
+            (c + "first", "go_flows", chosen, 5),
+            (c + "second", "go_flows", c + "spare", 6),
+            (fn, "go_calls", pair, 8),
+            (chosen, "go_flows", arg, 8),
+            (f"return:{pair}:0", "go_returns", c + "left", 8),
+            (f"return:{pair}:1", "go_returns", c + "right", 8),
+            *((c + name, "go_flows", "return:" + fn, 9) for name in ("left", "right", "spare")),
+        ])
+
+    def test_unsupported_body_declarations_keep_only_independent_edges(self):
+        source = b"""package rates
+func Pair(x int) (int, int) { return x, 0 }
+func triple() (int, int, int) { return 0, 0, 0 }
+func bare() (a, b int) { return }
+func use(x, y int, m map[int]int, indirect func() (int, int)) {
+    a, _ := Pair(x)
+    x, b := Pair(y)
+    a, b = Pair(x)
+    c, _ := x, y
+    y, d := x, y
+    c, d = y, x
+    e, ok := m[x]
+    f, g, h := triple()
+    i, j := bare()
+    k, l := indirect()
+    n, o := missing()
+    if x > 0 { p, q := Pair(y); _, _ = p, q }
+}
+"""
+        edges = go_analysis.compile_files({"api.go": source})["api.go"]
+        fn, pair = "go:api.go.use", "go:api.go.Pair"
+        arg = f"value:{pair}:x"
+        expected = [
+            (arg, "go_flows", f"return:{pair}:0", 2),
+            (fn, "go_calls", "go:api.go.triple", 13),
+            (fn, "go_calls", "go:api.go.bare", 14),
+        ]
+        for line, name in ((6, "x"), (7, "y"), (8, "x"), (17, "y")):
+            expected.extend([(fn, "go_calls", pair, line),
+                             (f"value:{fn}:{name}", "go_flows", arg, line)])
+        self.assertCountEqual(edges, expected)
+
     def test_pair_return_swap(self):
         self.check_pair_return_swap(imported=False)
 
@@ -1063,7 +1125,13 @@ func use{name}(input int) int {{
     def test_imported_forwarded_pair_return_swap(self):
         self.check_pair_return_swap(imported=True, forwarded=True)
 
-    def check_pair_return_swap(self, *, imported, forwarded=False):
+    def test_body_pair_return_swap(self):
+        for imported in (False, True):
+            for forwarded in (False, True):
+                with self.subTest(imported=imported, forwarded=forwarded):
+                    self.check_pair_return_swap(imported=imported, forwarded=forwarded, ordinary=True)
+
+    def check_pair_return_swap(self, *, imported, forwarded=False, ordinary=False):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "repos"
             shop = root / "shop"
@@ -1080,14 +1148,20 @@ func use{name}(input int) int {{
                 header += '\nimport "example.local/shop/pricing"'
                 prefix = "pricing."
             callee = "Wrap" if forwarded else prefix + "Pair"
-            caller = header + f"""
-func Use(items map[int]int) int {{
-    selected := items
+            if ordinary:
+                selection = f"""    chosen, spare := {callee}(items)
+    selected := chosen
+    _ = spare"""
+            else:
+                selection = f"""    selected := items
     if chosen, spare := {callee}(items); spare == nil {{
         selected = chosen
     }} else {{
         selected = nil
-    }}
+    }}"""
+            caller = header + f"""
+func Use(items map[int]int) int {{
+{selection}
     for _, local := range selected {{
         return local
     }}
@@ -1113,7 +1187,8 @@ func Use(items map[int]int) int {{
             arg = "value:" + pair + ":input"
             returns = [f"return:{pair}:{i}" for i in range(2)]
             bindings = [c + "chosen", c + "spare"]
-            line = 4 + int(imported)
+            line = (3 if ordinary else 4) + int(imported)
+            loop_line = line + (3 if ordinary else 5)
             for step, pos in enumerate((0, 1, 0)):
                 package = "pricing" if imported else "rates"
                 expressions = ("input, nil", "nil, input")[pos]
@@ -1151,7 +1226,7 @@ func Pair(input map[int]int) (map[int]int, map[int]int) {{
                     with self.assertRaises(ValueError):
                         graph.run(other, "get_evidence", path=path, line=3, digest=digests[path])
                 self.assertEqual(graph.run(view, "index_status")["go_unresolved_calls"], dict(
-                    count=1, truncated=False, samples=[dict(path=api, line=line + 8, column=5,
+                    count=1, truncated=False, samples=[dict(path=api, line=loop_line + 3, column=5,
                         digest=digests[api], name="Missing", reason="no_declaration")]))
                 target = "go:" + api + ".Wrap" if forwarded else pair
                 param = "value:" + target + ":input"
@@ -1159,7 +1234,7 @@ func Pair(input map[int]int) (map[int]int, map[int]int) {{
                 chain = [(c + "items", "go_flows", param, api, line)]
                 boundaries = [[], []]
                 if forwarded:
-                    forward_line = line + 12
+                    forward_line = loop_line + 7
                     calls.append((target, "go_calls", pair, api, forward_line))
                     chain.append((param, "go_flows", arg, api, forward_line))
                 for i in range(2):
@@ -1171,14 +1246,14 @@ func Pair(input map[int]int) (map[int]int, map[int]int) {{
                 chain.extend(boundaries[pos])
                 tail = [
                     (bindings[0], "go_flows", c + "selected", api, line + 1),
-                    (c + "selected", "go_flows", c + "local", api, line + 5),
+                    (c + "selected", "go_flows", c + "local", api, loop_line),
                 ]
                 expected = calls + chain + boundaries[1 - pos] + tail + [
-                    (c + "local", "go_flows", "return:" + fn, api, line + 6),
+                    (c + "local", "go_flows", "return:" + fn, api, loop_line + 1),
                 ]
                 self.assertCountEqual(view.execute(
                     "SELECT src, rel, dst, path, line FROM edges WHERE rel GLOB 'go_*'"), expected)
-                for path, number in {(e[3], e[4]) for e in expected} | {(api, line + 8)}:
+                for path, number in {(e[3], e[4]) for e in expected} | {(api, loop_line + 3)}:
                     excerpt = graph.run(view, "get_evidence", path=path, line=number, digest=digests[path])
                     self.assertEqual(excerpt["untrusted_excerpt"], (root / path).read_text().splitlines()[number - 1])
                 for i in range(2):

@@ -508,20 +508,27 @@ func (w *workspace) gap(call *ast.CallExpr, callee *types.Func) {
 	})
 }
 
-// Only direct function-body branches participate in overwrite analysis.
+// Handle two-name body declarations and multi-name if initializers.
 // Single bindings already flow through the AssignStmt visitor.
 func (w *workspace) initializerFlows(body *ast.BlockStmt, scope string) {
 	for _, stmt := range body.List {
-		branch, ok := stmt.(*ast.IfStmt)
-		if !ok || branch.Else == nil {
+		branch, isIf := stmt.(*ast.IfStmt)
+		if isIf {
+			if branch.Else == nil {
+				continue
+			}
+			stmt = branch.Init
+		} else if decl, ok := stmt.(*ast.AssignStmt); !ok || len(decl.Lhs) != 2 {
 			continue
 		}
-		init, pair := w.shortInitializer(branch.Init)
+		init, pair := w.shortInitializer(stmt)
 		if init == nil || len(init.Lhs) == 1 {
 			continue
 		}
-		if _, block := branch.Else.(*ast.BlockStmt); pair != "" && !block {
-			continue
+		if isIf && pair != "" {
+			if _, block := branch.Else.(*ast.BlockStmt); !block {
+				continue
+			}
 		}
 		for i, lhs := range init.Lhs {
 			name := w.localName(lhs.(*ast.Ident))
