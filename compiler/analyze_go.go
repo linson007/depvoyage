@@ -162,6 +162,28 @@ type definition struct {
 	reads []*ast.Ident
 }
 
+// Require a fresh variable per expression. In particular, a tuple-returning
+// call cannot be split into positional dependencies by flow.
+func (w *workspace) shortInitializer(stmt ast.Stmt) *ast.AssignStmt {
+	init, ok := stmt.(*ast.AssignStmt)
+	if !ok || init.Tok != token.DEFINE || len(init.Lhs) == 0 || len(init.Lhs) != len(init.Rhs) {
+		return nil
+	}
+	for i, lhs := range init.Lhs {
+		id, ok := lhs.(*ast.Ident)
+		if !ok || id.Name == "_" {
+			return nil
+		}
+		if _, ok := w.info.Defs[id].(*types.Var); !ok {
+			return nil
+		}
+		if _, tuple := w.info.TypeOf(init.Rhs[i]).(*types.Tuple); tuple {
+			return nil
+		}
+	}
+	return init
+}
+
 // Group reads with the most recent write in each straight-line arm. Reads
 // without a preceding arm write (including the guard) stay on the incoming value.
 func (w *workspace) writeTargets(stmt ast.Stmt) map[*types.Var][][]definition {
@@ -173,18 +195,8 @@ func (w *workspace) writeTargets(stmt ast.Stmt) map[*types.Var][][]definition {
 		}
 		// A fresh binding cannot overwrite an incoming local. Leave the
 		// initializer and condition to localWrites' pre-join traversal.
-		if branch.Init != nil {
-			init, ok := branch.Init.(*ast.AssignStmt)
-			if !ok || init.Tok != token.DEFINE || len(init.Lhs) != 1 || len(init.Rhs) != 1 {
-				return nil
-			}
-			id, ok := init.Lhs[0].(*ast.Ident)
-			if !ok || id.Name == "_" {
-				return nil
-			}
-			if _, ok := w.info.Defs[id].(*types.Var); !ok {
-				return nil
-			}
+		if branch.Init != nil && w.shortInitializer(branch.Init) == nil {
+			return nil
 		}
 		blocks = [][]ast.Stmt{branch.Body.List, other.List}
 	}
@@ -436,6 +448,25 @@ func (w *workspace) gap(call *ast.CallExpr, callee *types.Func) {
 	})
 }
 
+// Only direct function-body branches participate in overwrite analysis.
+// Single bindings already flow through the AssignStmt visitor.
+func (w *workspace) initializerFlows(body *ast.BlockStmt, scope string) {
+	for _, stmt := range body.List {
+		branch, ok := stmt.(*ast.IfStmt)
+		if !ok || branch.Else == nil {
+			continue
+		}
+		init := w.shortInitializer(branch.Init)
+		if init == nil || len(init.Lhs) == 1 {
+			continue
+		}
+		for i, lhs := range init.Lhs {
+			name := w.localName(lhs.(*ast.Ident))
+			w.flow(init.Rhs[i], scope, "value:"+scope+":"+name)
+		}
+	}
+}
+
 func (w *workspace) visit(root ast.Node, scope string) {
 	ast.Inspect(root, func(n ast.Node) bool {
 		switch v := n.(type) {
@@ -443,7 +474,11 @@ func (w *workspace) visit(root ast.Node, scope string) {
 			w.visit(v.Type, "")
 			if v.Body != nil {
 				w.locals = w.localWrites(v.Body)
-				w.visit(v.Body, w.fn(w.info.Defs[v.Name]))
+				fn := w.fn(w.info.Defs[v.Name])
+				if fn != "" {
+					w.initializerFlows(v.Body, fn)
+				}
+				w.visit(v.Body, fn)
 				w.locals = nil
 			}
 			return false

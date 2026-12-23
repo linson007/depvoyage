@@ -592,6 +592,24 @@ func Dynamic(w Pricing) int { return w.Price(5, 6) }
     def test_imported_map_range_factory_initializer(self):
         self.check_pointer_edits(imported=True, factory_locals=self.initializer_edits)
 
+    multi_shadow_guard = "    fallback := Wrapper{}\n" + shadow_guard.replace(
+        "copied := copied; copied == (Wrapper{})", "copied, alt := copied, fallback; copied == alt"
+    )
+    multi_outer_guard = multi_shadow_guard.replace(
+        "copied, alt := copied, fallback; copied", "chosen, alt := copied, fallback; chosen"
+    )
+    multi_initializer_edits = (
+        ("input[0]", multi_shadow_guard, True),
+        ("input[0]", multi_outer_guard, False),
+        ("input[0]", multi_shadow_guard, True),
+    )
+
+    def test_map_range_factory_multi_initializer(self):
+        self.check_pointer_edits(imported=False, factory_locals=self.multi_initializer_edits)
+
+    def test_imported_map_range_factory_multi_initializer(self):
+        self.check_pointer_edits(imported=True, factory_locals=self.multi_initializer_edits)
+
     def test_function_literal_overwrite(self):
         source = """package rates
 func choose(input func(), flag bool) func() {
@@ -822,6 +840,37 @@ func unread(input int, flag bool) int {
     if ok := flag; ok { x = 1; x = 2 } else { x = 3; x = 4 }
     return x
 }
+func multi(input, other, left, right int) int {
+    x := input
+    y := other
+    if saved, n := x,
+        y + 1; check(saved) {
+        x = n
+        y = left
+    } else {
+        x = right
+        y = 0
+    }
+    return x + y
+}
+func mixed(input, other, left, right, final int) int {
+    x := input
+    y := other
+    if ok, x := other > 0, x; ok && check(y) {
+        x = left
+        y = right
+    } else {
+        x = right
+        y = left
+    }
+    y = final
+    return x + y
+}
+func replaced(input int, flag bool) int {
+    x := input
+    if ok, n := flag, input; ok { x = n } else { x = 3 }
+    return x
+}
 """
         edges = go_analysis.compile_files({"api.go": source})["api.go"]
 
@@ -855,9 +904,32 @@ func unread(input int, flag bool) int {
         ])
         check("unread", [("flag", "ok", 28), ("x", "return", 29)])
 
+        branch = source.index(b"if saved, n")
+        x, y = f"x@{branch}", f"y@{branch}"
+        check("multi", [
+            ("input", "x", 32), ("other", "y", 33),
+            ("x", "saved", 34), ("y", "n", 35), ("saved", "check", 35),
+            ("n", x, 36), ("left", y, 37), ("right", x, 39),
+            (x, "return", 42), (y, "return", 42),
+        ])
+        inner = f"x@{source.index(b'x := other >')}"
+        joined = f"y@{source.index(b'if ok, x')}"
+        check("mixed", [
+            ("input", "x", 45), ("other", "y", 46),
+            ("other", "ok", 47), ("x", inner, 47), ("y", "check", 47),
+            ("left", inner, 48), ("right", inner, 51),
+            ("final", joined, 54), ("x", "return", 55), (joined, "return", 55),
+        ])
+        check("replaced", [
+            ("flag", "ok", 59), ("input", "n", 59),
+            ("n", "x", 59), ("x", "return", 60),
+        ])
+
     def test_conservative_local_branches(self):
         cases = {
-            "multi": "if ok, n := flag, input; ok { x = n } else { x = 3 }",
+            "oneArm": "if ok, n := flag, input; ok { x = n } else { x := 3; _ = x }",
+            "blank": "if ok, _ := flag, input; ok { x = 1 } else { x = 3 }",
+            "tuple": "if ok, n := pair(flag, input); ok { x = n } else { x = 3 }",
             "assign": "if flag = !flag; flag { x = 1 } else { x = 2 }",
             "increment": "if input++; flag { x = 1 } else { x = 2 }",
             "incomplete": "if ok := flag; ok { x = 1 } else { _ = input }",
@@ -880,7 +952,9 @@ func unread(input int, flag bool) int {
             f"func {name}(input int, flag bool) int {{\n    x := input\n    {branch}\n    return x\n}}\n"
             for name, branch in cases.items()
         )
+        source += "func pair(flag bool, input int) (bool, int) { return flag, input }\n"
         edges = go_analysis.compile_files({"api.go": source.encode()})["api.go"]
+        self.assertFalse(any(src == "return:go:api.go.pair" for src, _, _, _ in edges))
         for index, name in enumerate(cases):
             with self.subTest(name=name):
                 scope = f"go:api.go.{name}"
@@ -1286,24 +1360,33 @@ func TemporaryPtr(units, extra int) int {
                         return_ref = dict(ref, line=24 + overwrite.count("\n"))
                         return_source = param_target
                         cited = set()
-                        if overwrite in (self.shadow_guard, self.outer_guard):
+                        multi = overwrite in (self.multi_shadow_guard, self.multi_outer_guard)
+                        if multi or overwrite in (self.shadow_guard, self.outer_guard):
                             input_read = True
-                            cited.add(24)
-                            guard_ref = dict(ref, line=24)
+                            guard_line = 25 if multi else 24
+                            cited.add(guard_line)
+                            guard_ref = dict(ref, line=guard_line)
                             self.assertEqual(
                                 graph.run(view, "get_evidence", **guard_ref)["untrusted_excerpt"],
-                                overwrite.splitlines()[0],
+                                overwrite.splitlines()[guard_line - 24],
                             )
                             branch = caller_bytes.index(b"if ", caller_bytes.index(b"copied :="))
-                            if overwrite == self.shadow_guard:
+                            if overwrite in (self.shadow_guard, self.multi_shadow_guard):
                                 binding = f"{param_target}@{branch + len('if ')}"
                             else:
                                 binding = f"value:{factory}:chosen"
                                 return_source = f"{param_target}@{branch}"
                                 self.check_paths(view, ref, param_target, result, [])
-                            expected.append((param_target, "go_flows", binding, 24))
+                            expected.append((param_target, "go_flows", binding, guard_line))
                             self.check_paths(view, guard_ref, param_target, binding, ["go_flows"])
                             self.check_paths(view, ref, binding, dst, [])
+                            if multi:
+                                fallback, alt = f"value:{factory}:fallback", f"value:{factory}:alt"
+                                expected.append((fallback, "go_flows", alt, guard_line))
+                                self.check_paths(view, guard_ref, fallback, alt, ["go_flows"])
+                                for start, end in ((param_target, alt), (fallback, binding),
+                                                   (src, alt), (fallback, dst)):
+                                    self.check_paths(view, ref, start, end, [])
                         if overwrite == self.consumed_arms:
                             cited = self.check_consumed_arms(view, ref, factory, dst, expected)
                         for unused in set(range(24, return_ref["line"])) - cited:
