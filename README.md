@@ -111,6 +111,10 @@ After installing the language parsers, [run the native policy demo](architecture
 
 [Try the warehouse walkthrough](architecture/INVESTIGATION.md) to trace a requirement, inspect the Python branch that guards a release and compare a failed distributed trace with visible HTTP calls. These tools run locally. Reindex after upgrading. See the [team deployment and load tests](architecture/TEAM.md) before sharing an index.
 
+### Automated root-cause analysis
+
+Ask an agent to run `diagnose_incident` with the trace ID and environment. In the [warehouse replay](architecture/INVESTIGATION.md#try-the-warehouse-example), a failed warehouse span records HTTP 504 and a linked log reports a timeout. DepVoyage traces the failure back to the orders service, cites the possible release call and suggests checking deadlines, retries and downstream latency. It leaves the primary cause unset when evidence is ambiguous or incomplete. This runs locally against imported snapshots.
+
 ## Connect a coding agent
 
 Set the paths in your MCP client's configuration to the interpreter, script and indexed database. Use a separate database for each source root.
@@ -138,7 +142,7 @@ Try this request against the demo.
 |---|---|---|
 | `investigate_change` | requirement, optional conditions, capability, mode and token_budget | Prioritized decisions, citations and omitted item count |
 | `inspect_flow` | Python path and line | Statement graph, local definitions, control dependencies and nested regions |
-| `diagnose_incident` | trace, environment and optional window | Candidate failed spans, nearby signals and matching static callers |
+| `diagnose_incident` | trace, environment and optional window | [Automated root-cause analysis](architecture/INVESTIGATION.md#automated-root-cause-analysis), evidence, possible callers and next checks |
 | `plan_business_change` | requirement, optional conditions, capability, mode, depth and field/type | [Review tasks, blockers, owners, unknowns and evidence](architecture/PROVIDERS.md#agent-interface) |
 | `explore_dependencies` | query, optional mode, direction and depth | Traverse native and provider evidence |
 | `provider_status` | none | Visible active and stale provider relationships |

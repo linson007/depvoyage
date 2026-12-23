@@ -7,6 +7,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 
+import root_cause
 from extractors import endpoint
 from import_traces import strings
 
@@ -50,8 +51,22 @@ def normalize(row):
         if type(row.get("error")) is not bool:
             raise ValueError("Missing span status")
         base["error"] = row["error"]
+        if "failure" in row:
+            failure = label(row["failure"])
+            if failure not in root_cause.TYPES:
+                raise ValueError("Unknown failure class")
+            base["failure"] = failure
+        if "http_status" in row:
+            status = row["http_status"]
+            if type(status) is not int or not 400 <= status <= 599:
+                raise ValueError("Expected HTTP error status")
+            base["http_status"] = status
     elif kind in ("log", "metric", "kubernetes", "alert"):
         base["signal"] = label(row.get("signal"))
+        if kind == "log" and "span" in row:
+            if "trace" not in base:
+                raise ValueError("Span-linked logs need a trace")
+            base["span"] = identifier(row["span"], 16)
     else:
         raise ValueError("Invalid incident kind")
     if set(row) != set(base):
@@ -92,8 +107,17 @@ def convert(payload, environment, service=None, metric=None, above=None):
                         )
                         if item.get("parentSpanId"):
                             row["parent"] = item["parentSpanId"]
+                        attributes = strings(item.get("attributes", []))
+                        failure = root_cause.mechanism(attributes.get("error.type"))
+                        if failure:
+                            row["failure"] = failure
+                        for attr in item.get("attributes", []):
+                            if attr.get("key") in ("http.response.status_code", "http.status_code"):
+                                value = attr.get("value", {})
+                                code = str(value.get("intValue", value.get("stringValue", "")))
+                                if re.fullmatch("[45][0-9]{2}", code):
+                                    row["http_status"] = int(code)
                         if item.get("kind") in (3, "SPAN_KIND_CLIENT"):
-                            attributes = strings(item.get("attributes", []))
                             url = endpoint(attributes.get("url.full", attributes.get("http.url", "")))
                             if url:
                                 row["url"] = url[4:]
@@ -101,8 +125,33 @@ def convert(payload, environment, service=None, metric=None, above=None):
                         severity = int(item.get("severityNumber", 0))
                         if severity < 17:
                             continue
-                        row.update(kind="log", at=int(item["timeUnixNano"]), signal=f"severity-{severity}")
+                        attrs_log = strings(item.get("attributes", []))
+                        failure = root_cause.mechanism(attrs_log.get("exception.type"))
+                        row.update(
+                            kind="log", at=int(item["timeUnixNano"]), signal=failure or f"severity-{severity}"
+                        )
+                        if item.get("spanId") and "trace" in row:
+                            row["span"] = item["spanId"]
                     yield normalize(row)
+                    if key == "resourceSpans":
+                        for event in item.get("events", []):
+                            if event.get("name") != "exception":
+                                continue
+                            failure = root_cause.mechanism(
+                                strings(event.get("attributes", [])).get("exception.type")
+                            )
+                            if failure:
+                                yield normalize(
+                                    dict(
+                                        kind="log",
+                                        environment=environment,
+                                        service=row["service"],
+                                        trace=row["trace"],
+                                        span=row["span"],
+                                        at=int(event.get("timeUnixNano", row["at"])),
+                                        signal=failure,
+                                    )
+                                )
     if metric is not None:
         if above is None or not math.isfinite(above):
             raise ValueError("Metric threshold must be finite")
@@ -235,9 +284,11 @@ def diagnose_incident(db, trace, environment, window=60):
                 ],
             )
         )
+    sites = sorted(spans[s] for s in candidates)
     return dict(
+        analysis=root_cause.explain(db, facts, sites, links, missing, truncated),
         evidence=facts,
-        candidates=sorted(spans[s] for s in candidates),
+        candidates=sites,
         missing_parents=missing,
         truncated=truncated,
         reconciliation=links,

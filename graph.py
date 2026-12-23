@@ -431,7 +431,7 @@ TOOLS = [
     ),
     tool(
         diagnose_incident,
-        "Find candidate failed spans and reconcile URLs with visible static evidence.",
+        "Explain likely failure mechanisms, ancestry and next checks from scoped incident and code evidence.",
         {
             "trace": STRING,
             "environment": STRING,

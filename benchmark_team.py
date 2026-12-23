@@ -103,6 +103,11 @@ def read(address, token, team, i, gate, mixed):
         facts = [result]
     else:
         facts = result["evidence"]
+        if mixed and name == "diagnose_incident":
+            analysis = result["analysis"]
+            (finding,) = analysis["findings"]
+            if analysis["status"] != "likely" or finding["cause"] != "timeout" or finding["service"] != team:
+                raise RuntimeError("Unexpected incident diagnosis or team")
         for link in result.get("reconciliation", []):
             if link["status"] != "endpoint_match":
                 raise RuntimeError("Expected endpoint match")
@@ -158,6 +163,7 @@ def benchmark(
                             "environment": "test",
                             "service": name,
                             "error": True,
+                            "http_status": 504,
                             "url": url,
                         }
                     )

@@ -1,4 +1,4 @@
 {"kind":"span","environment":"staging","service":"orders","at":1790000000000000000,"trace":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","span":"1111111111111111","error":true}
-{"kind":"span","environment":"staging","service":"warehouse","at":1790000000100000000,"trace":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","span":"2222222222222222","parent":"1111111111111111","error":true,"url":"https://wms.example/release"}
-{"kind":"log","environment":"staging","service":"warehouse","at":1790000000200000000,"trace":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","signal":"severity-17"}
+{"kind":"span","environment":"staging","service":"warehouse","at":1790000000100000000,"trace":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","span":"2222222222222222","parent":"1111111111111111","error":true,"http_status":504,"url":"https://wms.example/release"}
+{"kind":"log","environment":"staging","service":"warehouse","at":1790000000200000000,"trace":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","span":"2222222222222222","signal":"timeout"}
 {"kind":"kubernetes","environment":"staging","service":"warehouse","at":1790000000300000000,"signal":"BackOff"}

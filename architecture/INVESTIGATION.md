@@ -19,7 +19,7 @@ cp examples/partial.depvoyage.jsonl examples/cancellation.incident.jsonl "$lab/s
 
 1. The planner cites the blocking warehouse policy and three unknown endpoints. It expands to depths 3, 6 and 12 while paths remain unexplored and relationship and citation limits allow. The budget applies to the MCP result's text content. It uses a conservative byte count for byte-level tokenizers, excluding protocol framing and the agent prompt. The default is 4,096 and the range is 512–65,536. Check `omitted` for dropped items and `truncated` for incomplete traversal. Counts survive small budgets. Use `plan_business_change` to inspect every returned citation and alternative.
 2. The call at line 5 reads the assignment at line 3 and depends on the true branch at line 4. A node's `definitions` pairs a local name with a possible defining node ID. Each `controls` pair identifies a predicate and branch. Node IDs are local to the returned function. Node 1 is entry and 0 is exit. The digest identifies the indexed file version.
-3. In the trace, the failed warehouse child is candidate 1 in the zero-based evidence list. Its URL matches the HTTP call in `warehouse/release.py`. The alert or log near a failure could be unrelated. Inspect the returned file, line and digest with `get_evidence` before attributing a failure. A failed request cannot establish a partner policy.
+3. In the trace, the failed warehouse child is candidate 1 in the zero-based evidence list. Its HTTP 504 and span-linked timeout yield a likely timeout diagnosis. Its URL matches the HTTP call in `warehouse/release.py`. The alert or log near a failure could be unrelated. Inspect the returned file, line and digest with `get_evidence` before attributing a failure. A failed request cannot establish a partner policy.
 
 ## What the flow graph establishes
 
@@ -40,7 +40,7 @@ python3 incidents.py events.json --environment production --service warehouse > 
 ```
 
 - OTLP JSON spans require explicit environment, service, trace ID, span ID and start time. The importer retains parent IDs, explicit error status and selected HTTP client URLs. It strips query strings and fragments and ignores credential-bearing URLs. Review URL paths for sensitive data. Trace and span IDs are also sensitive.
-- OTLP logs retain error severity numbers 17 and above. A selected OTLP gauge contributes a signal only above the supplied threshold. Arbitrary log bodies, metric values and attributes are omitted.
+- OTLP logs with severity 17 or above retain a recognized exception class or a severity label. Recognized exception events on spans become span-linked log records. A selected OTLP gauge contributes a signal only above the supplied threshold. Arbitrary log bodies, metric values and attributes are omitted.
 - Alertmanager webhook payloads contribute firing alerts with matching environment, service and alertname labels. For Kubernetes Warning events, supply an EventList already scoped to one service and environment. The operator supplies both labels.
 - Each normalized record is limited to 400 characters. A file ending in `.incident.jsonl` inside an indexed source tree is treated as ordinary evidence under that folder's grants. Avoid committing real observations.
 
@@ -57,4 +57,25 @@ Remove `--once` for polling. Expiry and deletion take effect on successful refre
 
 The query selects up to 200 records with matching trace and environment. Candidate failures have explicit error status and no visible failed descendant. Multiple branches can yield multiple candidates. The query rejects duplicate span IDs and cycles. Check `missing_parents` and `truncated` first. Missing telemetry, restricted access, sampling and uninstrumented partners can all change the result.
 
-Trace-free signals must match the service and environment. Their time must be between the service's earliest and latest visible span starts, extended on both sides by `window` seconds (default 60, maximum 3,600). The query includes up to 20 such signals per service and 250 total records. URL reconciliation returns up to ten visible static call sites per exact URL. An endpoint match alone does not identify the sending service. A runtime-only URL may reflect a dynamic target, access restrictions or missing source. This is deterministic incident triage. PRAXIS's agentic diagnosis and its published accuracy remain separate research results.
+Trace-free signals must match the service and environment. Their time must be between the service's earliest and latest visible span starts, extended on both sides by `window` seconds (default 60, maximum 3,600). The query includes up to 20 such signals per service and 250 total records. URL reconciliation returns up to ten visible static call sites per exact URL. An endpoint match alone does not identify the sending service. A runtime-only URL may reflect a dynamic target, access restrictions or missing source. The automated analysis below uses these same scoped results.
+
+## Automated root-cause analysis
+
+Every `diagnose_incident` call includes an `analysis` object alongside the existing candidates, evidence and reconciliation links. The [local rules](../root_cause.py) identify a likely failure mechanism from structured telemetry. This can explain how an error surfaced across services. Establishing the underlying code defect, deployment change or infrastructure fault may require further investigation.
+
+For the cancellation example the result is `likely`. The primary site is evidence 1, the warehouse span. Two records support the timeout, the HTTP 504 on that span and the linked log at evidence 2. The ancestry list `[1, 0]` leads back to the failed orders span. The Kubernetes warning is nearby context. Check caller deadlines, retry behavior and downstream latency before attributing the timeout to a specific system.
+
+| Field | How to read it |
+| --- | --- |
+| `analysis.primary_site` | Zero-based evidence index for a single likely failure, otherwise null |
+| `analysis.gaps` | Reasons to withhold a single diagnosis, including missing parents, disconnected roots, truncated results and ancestors without an explicit error |
+| `findings[].support` | Failure classes mapped to evidence indices. Each record counts once per class |
+| `findings[].ancestry` | Span indices from the failed site toward the visible root |
+| `findings[].reconciliation` | Index into the top-level URL matches, or null. Up to ten Python callers receive function, branch and definition line context when the statement is unambiguous |
+| `findings[].next_check` | A proposed verification step. No changes or remediation run automatically |
+
+The OTLP converter accepts HTTP error status attributes and recognized `error.type` or `exception.type` values. Reconvert existing exports to recover these details. After upgrading, reindex to retry previously unsupported records. For manually prepared span records, optional `http_status` is an integer from 400 to 599. Optional `failure` is one of `timeout`, `connection_refused`, `dns_failure`, `invalid_payload`, `missing_key`, `null_reference` or `memory_exhaustion`. A log can supply a recognized failure only when its environment, service, trace and span match the failed site. Nearby metrics, alerts, warnings and unlinked logs cannot select a cause.
+
+Only spans explicitly marked as errors become candidates. Generic HTTP errors alone, missing detail or evidence gaps result in `inconclusive`. Distinct specific mechanisms on one site produce `conflicting_evidence`. Independent failed branches produce `multiple_candidates`. With no failed spans and no recognized gaps the result is `no_observed_failure`. Treat even a `likely` result as a hypothesis. A trace can omit a caught exception or a retry, and the indexed code may differ from the deployed revision.
+
+Run `python3 -m unittest test_root_cause test_incidents test_sync -v` for the synthetic regression cases. The [team harness](TEAM.md) also checks the returned diagnosis and service identity during mixed workloads. Historical capacity figures predate this additional check. No accuracy on real production incidents has been established.
