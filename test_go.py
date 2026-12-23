@@ -1165,7 +1165,55 @@ func use(x, y, z int) (int, int) {{
                                                  (c + "saved", "x", 2)):
                         self.check_paths(db, {}, c + name, dest, ["go_flows"] * length if name == origin else [])
 
+    def test_nested_parallel_reads(self):
+        for second in ("a", "b"):
+            with self.subTest(second=second):
+                source = f"""package rates
+func use(x, y, z, w int) (int, int) {{
+    a, b := x, y
+    {{
+        b := z
+        saved := a
+        {{
+            a, b = b,
+                {second}
+        }}
+        after := b
+        _, _ = saved, after
+    }}
+    {{ b := w; sibling := b; _ = sibling }}
+    return a, b
+}}
+"""
+                db = self.index_parallel_example(source)
+                c, ret = "value:go:api.go.use:", "return:go:api.go.use:"
+                offset = source.index("a, b =")
+                a, b = (c + f"{name}@{offset}" for name in "ab")
+                inner = c + f"b@{source.index('b := z')}"
+                sibling = c + f"b@{source.index('b := w')}"
+                expected = [
+                    (c + "x", c + "a", 3), (c + "y", c + "b", 3),
+                    (c + "z", inner, 5), (c + "a", c + "saved", 6),
+                    (inner, a, 8), (c + "a" if second == "a" else inner, b, 9),
+                    (b, c + "after", 11),
+                    (c + "w", sibling, 14), (sibling, c + "sibling", 14),
+                    (a, ret + "0", 15), (c + "b", ret + "1", 15),
+                ]
+                self.assertCountEqual(db.execute(
+                    "SELECT src, rel, dst, line FROM edges WHERE rel GLOB 'go_*'"),
+                    [(src, "go_flows", dst, line) for src, dst, line in expected])
+                for name in "xyzw":
+                    for dest, origin, length in ((ret + "0", "z", 3), (ret + "1", "y", 2),
+                                                 (c + "after", "x" if second == "a" else "z", 3),
+                                                 (c + "saved", "x", 2), (c + "sibling", "w", 2)):
+                        self.check_paths(db, {}, c + name, dest, ["go_flows"] * length if name == origin else [])
+
     def test_parallel_call_and_later_overwrite(self):
+        for nested in (False, True):
+            with self.subTest(nested=nested):
+                self.check_parallel_call_and_later_overwrite(nested)
+
+    def check_parallel_call_and_later_overwrite(self, nested):
         source = """package rates
 func Pair(n int) (int, int) { return n, n }
 func use(x, y, z int) (int, int) {
@@ -1179,6 +1227,8 @@ func use(x, y, z int) (int, int) {
 """
         fn, pair = "go:api.go.use", "go:api.go.Pair"
         c, arg = f"value:{fn}:", f"value:{pair}:n"
+        if nested:
+            source = source.replace("a, b = (", "{ a, b = (").replace("b))", "b)) }")
         b = c + f"b@{source.index('a, b = (')}"
         db = self.index_parallel_example(source)
         self.assertCountEqual(db.execute(
@@ -1206,6 +1256,9 @@ func use(x, y, z int) (int, int) {
             "if x > 0 { a, b = y, x }", "a, b = y, x; _ = func() int { return b }",
             "goto end; a, b = y, x; end:",
         ]
+        cases.extend(["for x > 0 { { a, b = y, x } }", "switch x { default: { a, b = y, x } }",
+                      "select { default: { a, b = y, x } }", "_ = func() { a, b = y, x }"])
+        cases += ["{ " + statement + " }" for statement in cases]
         source = "package rates\nvar global int\n"
         for i, statement in enumerate(cases):
             source += f"""func use{i}(x, y int, m map[int]int, indirect func(int) (int, int)) int {{
@@ -1304,6 +1357,9 @@ func use(x int, m map[int]int, indirect func(int) (int, int)) {
         fn, pair = "go:api.go.use", "go:api.go.Pair"
         arg = f"value:{pair}:x"
         expected = [(arg, "go_flows", f"return:{pair}:0", 2)]
+        offset = source.index(b"a, b = Pair")
+        expected.extend((f"return:{pair}:{i}", "go_returns", f"value:{fn}:{name}@{offset}", 7)
+                        for i, name in enumerate("ab"))
         for line in (5, 6, 7, 12):
             expected.extend([(fn, "go_calls", pair, line),
                              (f"value:{fn}:x", "go_flows", arg, line)])
@@ -1622,6 +1678,13 @@ func use(x int, m map[int]int, ch chan int, v any, f func(int) (int, int)) {
                 with self.subTest(imported=imported, forwarded=forwarded):
                     self.check_pair_return_swap(imported=imported, forwarded=forwarded, reassigned=True)
 
+    def test_nested_reassigned_pair_return_swap(self):
+        for imported in (False, True):
+            for forwarded in (False, True):
+                with self.subTest(imported=imported, forwarded=forwarded):
+                    self.check_pair_return_swap(imported=imported, forwarded=forwarded,
+                                                nested=True, reassigned=True)
+
     def check_pair_return_swap(self, *, imported, forwarded=False, ordinary=False, nested=False,
                                clause=None, local_var=False, reassigned=False):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1640,7 +1703,16 @@ func use(x int, m map[int]int, ch chan int, v any, f func(int) (int, int)) {
                 header += '\nimport "example.local/shop/pricing"'
                 prefix = "pricing."
             callee = "Wrap" if forwarded else prefix + "Pair"
-            if reassigned:
+            if nested and reassigned:
+                call_line, range_line = 6, 10
+                selection = f"""    chosen, spare := items, items
+    {{
+        chosen, spare = (
+            {callee}(items))
+    }}
+    selected := chosen
+    _ = spare"""
+            elif reassigned:
                 call_line, range_line = 5, 8
                 selection = f"""    chosen, spare := items, items
     chosen, spare = (
@@ -1762,9 +1834,13 @@ func Pair(input map[int]int) (map[int]int, map[int]int) {{
                     boundaries[i].append((result, "go_returns", bindings[i], api, line))
                 chain.append((arg, "go_flows", returns[pos], helper, 3))
                 chain.extend(boundaries[pos])
+                selected = c + "selected"
+                if nested and not reassigned:
+                    selected += f"@{caller.index('selected = chosen')}"
+                selection_line = line + (2 if nested and reassigned else 1)
                 tail = [
-                    (bindings[0], "go_flows", c + "selected", api, line + 1),
-                    (c + "selected", "go_flows", c + "local", api, loop_line),
+                    (bindings[0], "go_flows", selected, api, selection_line),
+                    (selected, "go_flows", c + "local", api, loop_line),
                 ]
                 expected = calls + chain + boundaries[1 - pos] + tail + [
                     (c + "local", "go_flows", "return:" + fn, api, loop_line + 1),

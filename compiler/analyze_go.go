@@ -415,7 +415,16 @@ func (w *workspace) localWrites(body *ast.BlockStmt) (map[*ast.Ident]string, []*
 		}
 		return w.positionalInitializer([]*ast.Ident{left, right}, a.Rhs)
 	}
-	for _, stmt := range body.List {
+	// Descend only through standalone braces. Share the reaching writes
+	// across blocks: go/types gives shadowing declarations separate keys.
+	var process func(ast.Stmt, bool)
+	process = func(stmt ast.Stmt, nested bool) {
+		if block, ok := stmt.(*ast.BlockStmt); ok {
+			for _, child := range block.List {
+				process(child, true)
+			}
+			return
+		}
 		var targets map[*types.Var][][]definition
 		if !unsafeJump {
 			if init := reassignment(stmt); init != nil {
@@ -425,7 +434,7 @@ func (w *workspace) localWrites(body *ast.BlockStmt) (map[*ast.Ident]string, []*
 					sym := w.info.Uses[id].(*types.Var)
 					targets[sym] = [][]definition{{{id: id}}}
 				}
-			} else {
+			} else if _, branch := stmt.(*ast.IfStmt); !nested || !branch {
 				targets = w.writeTargets(stmt)
 			}
 		}
@@ -523,6 +532,9 @@ func (w *workspace) localWrites(body *ast.BlockStmt) (map[*ast.Ident]string, []*
 				target.pending = append(target.pending, last)
 			}
 		}
+	}
+	for _, stmt := range body.List {
+		process(stmt, false)
 	}
 	return names, assignments
 }
