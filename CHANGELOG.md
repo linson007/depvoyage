@@ -1,0 +1,15 @@
+# Project updates
+
+## December 2026 · Reviewing changes and tracing failures
+
+Developers can now ask [`python_impact`](architecture/COMPILER.md#python-symbol-impact) which files use a Python symbol. The response separates calls and type checks from import-only references. It also lists the dependencies of the changed symbol.
+
+- [HTTP resends and failure branches](architecture/INVESTIGATION.md#http-resends-and-failure-branches) help distinguish an earlier failed attempt from a later success.
+- [Historical PR checks](architecture/PUBLIC_BENCHMARK.md#independent-pr-review) show why an agent should review the evidence before proposing edits.
+- [Synchronized gateway runs](architecture/TEAM.md#repeated-synchronized-requests) measured access checks and latency with 550 local clients.
+
+**Upgrade** Run the usual index command once to rebuild older indexes in format 29. Rebuild and republish replicas from matching shards.
+
+## December 2026 · Multi-module and service analysis
+
+Java projects can [group related source sets](architecture/PUBLIC_BENCHMARK.md#java-source-sets) for compiler analysis. The [public project evaluation](architecture/PUBLIC_BENCHMARK.md) covers local calls, remote handlers, Kubernetes service discovery and a live payment failure exercise.

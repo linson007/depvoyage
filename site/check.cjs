@@ -1,0 +1,84 @@
+const { chromium } = require("playwright-core"),
+  fs = require("node:fs"),
+  assert = require("node:assert/strict");
+(async () => {
+  const base = process.argv[2] || "http://127.0.0.1:8000/";
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    const page = await browser.newPage();
+    const problems = [];
+    page.on("pageerror", (e) => problems.push([page.url(), e.message.slice(0, 160)]));
+    page.on("response", (r) => {
+      if (r.status() >= 400) problems.push([r.status(), r.url()]);
+    });
+    const pages = fs.readdirSync(__dirname + "/dist").filter((x) => x.endsWith(".html"));
+    let diagrams = 0;
+    for (let file of pages) {
+      await page.setViewportSize({ width: 1350, height: 875 });
+      await page.goto(base + file);
+      await page.evaluate(() => document.fonts.ready);
+      if (await page.locator(".diagram").count()) {
+        await page
+          .waitForFunction(
+            () => [...document.querySelectorAll(".diagram")].every((el) => el.querySelector("svg")),
+            null,
+            { timeout: 15000 },
+          )
+          .catch(() => problems.push([file, "diagram"]));
+        diagrams += await page.locator(".diagram svg").count();
+        const invalid = await page
+          .locator(".diagram")
+          .evaluateAll((items) =>
+            items.some((el) => el.innerText.includes("Syntax error") || !el.querySelector("svg g")),
+          );
+        if (invalid) problems.push([file, "missing nodes"]);
+      }
+      for (const width of [1350, 930, 380, 320]) {
+        await page.setViewportSize({ width, height: 800 });
+        const errors = await page.evaluate(() => {
+          let errors = [];
+          if (document.documentElement.scrollWidth > window.innerWidth + 1)
+            errors.push("overflow " + document.documentElement.scrollWidth);
+          if (document.querySelectorAll("h1").length !== 1) errors.push("h1");
+          if ([...document.images].some((img) => !img.naturalWidth)) errors.push("image");
+          if (
+            [...document.querySelectorAll('a[href^="#"]')].some(
+              (a) => !document.getElementById(a.hash.slice(1)),
+            )
+          )
+            errors.push("anchor");
+          return errors;
+        });
+        if (errors.length) problems.push([file, width, errors]);
+      }
+    }
+    await page.goto(base);
+    await page.click(".carrier");
+    assert.match(await page.textContent(".caption"), /Shipping/);
+    await page.click(".toggle");
+    await page.click('nav a[href="docs.html"]');
+    await page.click(".sidebar button");
+    await page.locator('#directory a[href="tools.html"]').click();
+    await page.waitForLoadState("load");
+    await page.waitForFunction(() => Boolean(document.querySelector(".search").onclick));
+    await page.keyboard.press("/");
+    await page.fill("dialog input", "python_impact");
+    await page.keyboard.press("Enter");
+    await page.waitForURL("**/tools.html#python_impact", { timeout: 5000 });
+    await page.goto(base + "system.html");
+    await page.waitForSelector(".diagram svg");
+    await page.locator(".zoom").first().click({ timeout: 5000 });
+    assert.equal(await page.locator(".zoom").first().getAttribute("aria-pressed"), "true");
+    console.log(
+      "pages",
+      pages.length,
+      "diagrams",
+      diagrams,
+      "problems",
+      JSON.stringify(problems).slice(0, 1200),
+    );
+    assert.equal(problems.length, 0);
+  } finally {
+    await browser.close();
+  }
+})();

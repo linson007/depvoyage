@@ -1,0 +1,19 @@
+{
+  "name": "depvoyage-docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "node check.cjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/manrope": "5.3.2",
+    "@fontsource-variable/newsreader": "5.3.1",
+    "github-slugger": "2.0.0",
+    "marked": "18.4.4",
+    "mermaid": "13.0.0"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.1"
+  }
+}

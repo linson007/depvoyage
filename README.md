@@ -1,8 +1,10 @@
 # DepVoyage
 
+[Project site](https://linson007.github.io/depvoyage/) · [Documentation](https://linson007.github.io/depvoyage/docs.html#quick-start) · [Project updates](CHANGELOG.md)
+
 **What could break if we allow partial cancellation after payment?** DepVoyage traces a proposed change from a business requirement through code, events and API calls to external systems. It shows which claims have evidence, which partner policies block the change and which questions still need an owner.
 
-The native engine indexes local sources in SQLite and exposes 16 read-only MCP tools. It works without Graphify, Repowise, an LLM or a hosted database.
+The native engine indexes local sources in SQLite and exposes 17 read-only MCP tools. It works without Graphify, Repowise, an LLM or a hosted database.
 
 **Status** Local developer preview. DepVoyage finds candidate relationships. Review the cited evidence before treating a dependency as real.
 

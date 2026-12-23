@@ -1,0 +1,199 @@
+import { execFileSync } from "node:child_process";
+import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { posix as path } from "node:path";
+import { Marked } from "marked";
+import GithubSlugger from "github-slugger";
+import { home, layout } from "./templates.mjs";
+
+process.chdir(import.meta.dirname);
+const repo = "https://github.com/linson007/depvoyage";
+const read = (file) => readFileSync("../" + file, "utf8");
+const git = (...args) => execFileSync("git", args, { cwd: "..", encoding: "utf8" }).trim();
+const rev = git("rev-parse", "--short", "HEAD");
+const files = new Set(git("ls-files").split("\n"));
+const tools = JSON.parse(
+  execFileSync(
+    "python3",
+    ["-c", "import json; from depvoyage.graph import TOOLS; print(json.dumps(TOOLS))"],
+    { cwd: ".." },
+  ),
+);
+const groups = {
+  "Get started": {
+    "README.md": "Overview & setup",
+    "architecture/README.md": "Product walkthrough",
+    tools: "MCP reference",
+    "CHANGELOG.md": "Project updates",
+  },
+  "Understand the system": {
+    SYSTEM: "System design",
+    COMPILER: "Compiler analysis",
+    SLICES: "Dependency slices",
+    DISCOVERY: "Semantic search",
+    PROVIDERS: "Graphify & Repowise",
+    INVESTIGATION: "Change & incident reviews",
+  },
+  "Deploy & operate": {
+    "GATEWAY.md": "Shared gateway",
+    IDENTITY: "Identity & access",
+    OPERATIONS: "Operations",
+    READINESS: "Production readiness",
+    "SECURITY.md": "Security",
+  },
+  Evaluate: {
+    PUBLIC_BENCHMARK: "Public benchmarks",
+    EVALUATION: "Cross-repository study",
+    TEAM: "Team load tests",
+  },
+  Project: { ROADMAP: "Roadmap", "CONTRIBUTING.md": "Contributing" },
+};
+const pages = new Map();
+function register(group, key, label) {
+  const file = key.includes(".") || key === "tools" ? key : "architecture/" + key + ".md";
+  const base =
+    { "README.md": "docs", "architecture/README.md": "walkthrough" }[file] ??
+    path.basename(file, ".md").toLowerCase().replaceAll("_", "-");
+  if (!/^[a-z0-9-]+$/.test(base) || base === "index" || [...pages.values()].some((p) => p.base === base))
+    throw new Error("Invalid or duplicate page name " + file);
+  pages.set(file, { file, label, group, base, url: base + ".html", headings: [] });
+}
+for (const [group, items] of Object.entries(groups))
+  for (const [key, label] of Object.entries(items)) register(group, key, label);
+for (const file of files) {
+  if (/^architecture\/[^/]+\.md$/.test(file) && !pages.has(file))
+    register("Understand the system", file, read(file).split("\n")[0].replace(/^# /, ""));
+}
+
+rmSync("dist", { recursive: true, force: true });
+mkdirSync("dist");
+const copy = (file, name) => copyFileSync(file, "dist/" + name);
+for (const name of ["style.css", "app.js", "mark.svg"]) copy(name, name);
+for (const font of ["manrope", "newsreader"]) {
+  const folder = "node_modules/@fontsource-variable/" + font + "/";
+  copy(folder + "LICENSE", font + "-license.txt");
+  copy(folder + "files/" + font + "-latin-wght-normal.woff2", font + ".woff2");
+}
+copy("node_modules/@fontsource-variable/newsreader/files/newsreader-latin-wght-italic.woff2", "italic.woff2");
+copy("node_modules/mermaid/dist/mermaid.min.js", "mermaid.min.js");
+copy("node_modules/mermaid/THIRD_PARTY_NOTICES", "mermaid-notices.txt");
+copy("node_modules/mermaid/LICENSE", "mermaid-license.txt");
+
+const esc = (s) =>
+  s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+const catalog = [...pages.values()];
+const search = [];
+function render(page) {
+  const slugger = new GithubSlugger();
+  const md = new Marked({
+    walkTokens(token) {
+      if (!["link", "image"].includes(token.type)) return;
+      if (token.href.startsWith("https://linson007.github.io/depvoyage/")) {
+        token.href = token.href.slice("https://linson007.github.io/depvoyage/".length) || "index.html";
+        return;
+      }
+      if (/^(https?:|mailto:|#)/.test(token.href)) return;
+      const [relative, hash] = token.href.split("#");
+      const name = path.normalize(path.join(path.dirname(page.file), decodeURIComponent(relative)));
+      let href = pages.get(name)?.url;
+      if (name === "architecture") href = "walkthrough.html";
+      if (!href && /^architecture\/[\w.-]+\.(png|jpg|webp)$/.test(name) && files.has(name)) {
+        href = path.basename(name);
+        copy("../" + name, href);
+      }
+      if (!href) {
+        const kind = files.has(name) ? "blob" : "tree";
+        href = repo + "/" + kind + "/main/" + name;
+      }
+      token.href = href + (hash ? "#" + hash : "");
+    },
+    renderer: {
+      heading({ tokens, depth, text }) {
+        const label = text
+          .replaceAll(/[`*_]/g, (m) => (m === "_" ? "_" : ""))
+          .replaceAll(/\[([^\]]+)\]\([^)]+\)/g, "$1");
+        const id = slugger.slug(label);
+        if (depth === 1) page.title = label;
+        if (depth === 2) page.headings.push({ id, label });
+        search.push([label, page.label, page.url + "#" + id]);
+        return (
+          "<h" + depth + ' id="' + esc(id) + '">' + this.parser.parseInline(tokens) + "</h" + depth + ">\n"
+        );
+      },
+      code({ text, lang }) {
+        if (lang === "mermaid") {
+          page.diagrams = true;
+          return '<div class="diagram"><pre class="mermaid">' + esc(text) + "</pre></div>";
+        }
+        return "<pre><code>" + esc(text) + "</code></pre>";
+      },
+      html({ text }) {
+        return /^\s*<\/?(?:details|summary)>/.test(text) ? text : esc(text);
+      },
+    },
+  });
+  if (page.file === "tools") {
+    page.title = "MCP tool reference";
+    search.push([page.title, "Tools", page.url]);
+    const rows = tools.map((tool) => {
+      const { name, description, inputSchema: schema } = tool;
+      page.headings.push({ id: name, label: name });
+      search.push([name, description, "tools.html#" + name]);
+      const fields = Object.entries(schema.properties)
+        .map(
+          ([field, spec]) =>
+            "<li><code>" +
+            esc(field) +
+            "</code> · " +
+            esc(spec.type) +
+            (schema.required.includes(field) ? " · required" : " · optional") +
+            (spec.enum ? " · " + spec.enum.map(esc).join(", ") : "") +
+            "</li>",
+        )
+        .join("");
+      return (
+        '<h2 id="' +
+        name +
+        '">' +
+        name +
+        "</h2><p>" +
+        esc(description) +
+        "</p>" +
+        (fields ? "<ul>" + fields + "</ul>" : "<p>No arguments required.</p>")
+      );
+    });
+    return (
+      "<h1>MCP tool reference</h1><p>These " +
+      tools.length +
+      ' read-only tools come from the current registry. <a href="docs.html#connect-a-coding-agent">Connect a coding agent</a> to get started.</p>' +
+      rows.join("")
+    );
+  }
+  const html = md.parse(read(page.file));
+  if (!page.title) throw new Error("Missing title for " + page.file);
+  return html.replaceAll("<table>", '<div class="table"><table>').replaceAll("</table>", "</table></div>");
+}
+for (const page of catalog) page.html = render(page);
+const common = { catalog, repo, rev, esc, groups: Object.keys(groups) };
+const output = new Map();
+for (const page of catalog) output.set(page.url, layout(common, page));
+output.set(
+  "index.html",
+  layout(common, null, home(common, tools.length, pages.get("CHANGELOG.md").headings[0])),
+);
+writeFileSync("dist/search.js", "window.sections=" + JSON.stringify(search) + ";");
+for (const [url, html] of output) {
+  for (const [, ref] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
+    if (/^(https?:|mailto:)/.test(ref)) continue;
+    const [file, anchor] = ref.split("#");
+    const target = output.get(file || url);
+    if (
+      (!target && !readdirSync("dist").includes(file)) ||
+      (anchor && !target?.includes('id="' + decodeURIComponent(anchor) + '"'))
+    )
+      throw new Error(url + " contains a broken link to " + ref);
+  }
+  writeFileSync("dist/" + url, html);
+}
+console.log(
+  "Checked " + output.size + " pages, " + search.length + " search entries and " + tools.length + " tools.",
+);

@@ -25,3 +25,6 @@ node_modules/
 .coverage
 htmlcov/
 *.py[cod]
+
+# Generated GitHub Pages output
+/site/dist/

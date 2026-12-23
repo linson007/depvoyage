@@ -54,3 +54,20 @@ python scripts/check_dist.py
 ```
 
 Keep the fixture list in MANIFEST.in current when adding sample files. Review the [release and rollout checks](architecture/READINESS.md) before deploying.
+
+## Publish documentation
+
+The [project site](https://linson007.github.io/depvoyage/) is built from this checkout. Edit the README, gateway, security or contributing guide, or any top-level Markdown file in [architecture](architecture). New architecture guides appear in navigation and search automatically. The MCP reference is generated from the tool registry.
+
+For every major feature, operational change or migration, add a dated section at the top of [project updates](CHANGELOG.md). Link to the affected guides and include any required upgrade steps. The newest heading appears on the homepage. Use a single H1 per guide and relative Markdown links. Put public screenshots under `architecture/` and reference them from a guide.
+
+With Node 24 or newer, npm and Python 3.13, run these commands from the repository root.
+
+```sh
+python3 -m scripts.check_docs
+npm ci --prefix site --ignore-scripts
+npm run build --prefix site
+python3 -m http.server 8000 --directory site/dist --bind 127.0.0.1
+```
+
+Open [the local preview](http://127.0.0.1:8000/). With Chrome installed and the preview running, use `npm run check --prefix site` in another terminal to check the layout, navigation, search and diagrams. The Pages workflow builds and checks pull requests. A push to `main` publishes the generated files through GitHub Pages. You can rerun the Pages workflow manually on `main`. Build output and local databases stay out of Git.

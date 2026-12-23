@@ -33,6 +33,8 @@ def check():
                     errors.append(f"{path} links to missing heading {url}")
 
     tools = {tool["name"] for tool in graph.TOOLS}
+    if f"exposes {len(tools)} read-only MCP tools" not in Path("README.md").read_text():
+        errors.append("Refresh the README MCP tool count")
     documented = set(re.findall(r"^\| `([a-z_]+)` \|", Path("README.md").read_text(), re.M))
     if tools != documented:
         errors.append(f"README tool differences: {sorted(tools ^ documented)}")
