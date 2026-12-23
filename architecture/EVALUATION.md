@@ -2,6 +2,18 @@
 
 **Question.** Given a TypeScript service method, which Java controller handles the HTTP operation? The evaluation uses two independently versioned public projects, [Spring PetClinic Angular](https://github.com/spring-petclinic/spring-petclinic-angular/tree/eefa436ea781674773cbf3496fe345dd075f382d) and [Spring PetClinic REST](https://github.com/spring-petclinic/spring-petclinic-rest/tree/476026ae8bc519b197bc70d55f936b3c6449972d).
 
+## Which benchmark answers your question?
+
+| Question | Fixture and measure |
+| --- | --- |
+| Does adding Graphify or Repowise reveal more relationships? | [Five fictional repositories](PROVIDERS.md#comparison), six direct links, two false-link checks and reachable endpoints |
+| Does the native compiler close the same gap? | [TypeScript baseline](PROVIDERS.md#check-the-compiler-baseline) on those same repositories |
+| Can an agent identify the warehouse restriction? | [Scripted MCP walkthrough](README.md#replay-the-cancellation-investigation) and [curated policy demo](PROVIDERS.md#start-with-the-native-engine) |
+| How much source does a refresh read? | [Synthetic Git benchmark](#how-much-source-is-reread) with 50 checkouts |
+| Does business-language retrieval find the right label? | [MiniLM evaluation](DISCOVERY.md#fictional-request-evaluation) with positive and negative requests |
+
+The PetClinic results below measure native HTTP resolution between two public projects. The adapter comparison measures selected relationships on a different fixture. Keep their denominators separate.
+
 ## Reproduce the run
 
 Install [language and compiler dependencies](../README.md#resolve-typescript-calls-across-files), including PyYAML. Run the following from the repository root.

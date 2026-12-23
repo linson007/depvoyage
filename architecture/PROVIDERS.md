@@ -42,6 +42,20 @@ flowchart LR
   E --> H[Separate untrusted search results]
 ```
 
+### Choose the evidence you need
+
+Start with the [README comparison](../README.md#depvoyage-vs-repowise-vs-graphify). These modes select inputs for DepVoyage queries. Each uses the native file inventory for path matching and access checks.
+
+| Mode | Input to traversal | Example use |
+| --- | --- | --- |
+| `native` | Indexed source, declarations and observations | Establish the baseline with the same compiler flags used in production |
+| `graphify` | Imported Graphify links | Check whether the export supplies the caller-to-callee link |
+| `repowise` | Imported Repowise contracts and matches | Check which client or route has contract evidence |
+| `native+graphify` or `native+repowise` | Native facts plus one export | Isolate what one provider contributes |
+| `combined` | Native facts plus both available exports | Inspect deduplicated effects and compare their citations |
+
+Use `provider_status` first. Combined mode works when a provider is absent, so a successful query alone cannot confirm that both exports participated. The private dashboard compares the four native-enabled modes.
+
 ### Reproduce the five-repository lab
 
 Use Python 3.13 with the optional grammars and install the tools in separate environments. These exact versions were exercised. This example uses uv. The benchmark creates real Git repositories under a **new** private directory. It runs Graphify with `--code-only` and Repowise with `--no-prose --yes --embedder mock`. Repowise initialization may write agent config and Git hooks. The fixture uses disposable checkouts and a temporary HOME inside the lab. Keep the lab private.
@@ -126,7 +140,7 @@ The [Python façade](../providers/__init__.py) exposes search, dependencies, imp
 
 Start with the [fictional policy](../examples/partial.depvoyage.jsonl). Store reviewed declarations under a permitted path. The planner matches an exact ticket alias or ranks declared aliases and capabilities whose normalized terms occur in the requirement. It does not infer negation, legal applicability or missing business rules. Use `--capability` to pin a visible capability when wording is ambiguous. Conditions are explicit labels, not inferred facts.
 
-An endpoint may `block` or support a specific capability using `blocks` or `supports`. A rule applies when all declared labels occur in the request. Optional `expires` is inclusive through that UTC date. Expired evidence alone means unknown. Simultaneous support and denial return a conflict. A guide mention, runtime observation or generic constraint alone cannot authorize an operation. No assessment provides release approval. Keep a rule within 400 characters. Use `owned_by` to attach a team to a node.
+An endpoint may block or support a specific capability using `blocks` or `supports`. A rule applies when all declared labels occur in the request. Optional `expires` is inclusive through that UTC date. Expired evidence alone means unknown. Simultaneous support and denial return a conflict. A guide mention, runtime observation or generic constraint alone cannot authorize an operation. No assessment provides release approval. Keep a rule within 400 characters. Use `owned_by` to attach a team to a node.
 
 ### Import reviewed catalog data
 
@@ -159,6 +173,12 @@ On the included five fictional repositories, six selected direct relationships a
 
 No view returned either negative control. The raw case produced no declared blocker. The curated native-enabled cases identified the WMS restriction. Graphify added the missing TypeScript call in this default configuration. Repowise corroborated three probes. The live smoke test separately retrieved cancellation context from both servers. Neither external projection contained the full route-to-consumer path.
 
+### How to read the scores
+
+The six probes in [the benchmark source](../benchmark_providers.py) check the route handler, the two topic subscriptions, the call from the shipping listener to the status lookup, the warehouse handler’s call to the release helper and the helper’s call to the WMS. The negative controls check that the shipping listener does not directly call the Java controller and that the Go status check does not directly consume the topic.
+
+The endpoint count starts from the order route. A provider may identify individual links yet reach zero endpoints if the route-to-consumer path is incomplete. The curated fixture adds the staging observation that connects the carrier to Go tracking. Only the explicit [partner declaration](../examples/partial.depvoyage.jsonl) supplies the conditional blocker. Removing the manifests leaves the policy unknown.
+
 ### Check the compiler baseline
 
 Install the [TypeScript helper](COMPILER.md) with `npm ci --prefix compiler --ignore-scripts`. Repeat the two benchmark commands above with new directories and `--typescript`. The optional compiler found the cross-file call independently. The same effect is labeled `ts_calls` by the compiler and `calls` in Graphify. The combined traversal now groups those as one call and retains both original labels in the evidence. This also applies to Java, Go and Python call labels.
@@ -170,4 +190,17 @@ Install the [TypeScript helper](COMPILER.md) with `npm ci --prefix compiler --ig
 
 Neither view hit a negative control. On this fixture, enable the native compiler alone for the smallest deployment that reaches all four endpoints. Add providers when independent citations, broader coverage or an existing external index justify the cost.
 
-These are adapter regression checks selected during development. They measure the subset imported by DepVoyage, not vendor-wide accuracy. The projections share native normalization, curated policies are native inputs, and the first comparison had the optional TypeScript compiler off. The combined response was larger and slower than native alone. No general accuracy, token savings, or enterprise scale claim follows. Compare on independently labeled workloads before enabling both providers by default.
+These are adapter regression checks selected during development. They measure the subset imported by DepVoyage, not vendor-wide accuracy. The projections share native normalization, curated policies are native inputs, and the first comparison had the optional TypeScript compiler off. The combined response was larger and slower than native alone. No general accuracy, token savings, or enterprise scale claim follows. Validate on independently labeled workloads before making both exports a deployment requirement.
+
+### Reproduce all four variants
+
+After the [two parser-only runs](#reproduce-the-five-repository-lab) and the compiler installation, reuse the same shell and lab directory. The benchmark creates each output directory and refuses to overwrite an existing run.
+
+```sh
+.venv/bin/python benchmark_providers.py "$lab/typed-raw" --raw --typescript \
+  --graphify .depvoyage/gf/bin/graphify --repowise .depvoyage/rw/bin/repowise
+.venv/bin/python benchmark_providers.py "$lab/typed-curated" --typescript \
+  --graphify .depvoyage/gf/bin/graphify --repowise .depvoyage/rw/bin/repowise
+```
+
+Each directory contains `results.json`. Compare `hits`, `false_links`, `reachable_endpoints`, `blockers` and `truncated` for the same mode across variants. Timings vary by machine. A shorter response can indicate that a traversal stopped early.

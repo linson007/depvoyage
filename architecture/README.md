@@ -4,6 +4,7 @@
 
 | If you want to… | Start here |
 | --- | --- |
+| Choose between DepVoyage, Repowise, Graphify and text search | [Product comparison](../README.md#depvoyage-vs-repowise-vs-graphify) |
 | Understand the product in five minutes | [Follow a customer request](#follow-a-customer-request) |
 | Plan a change with optional Graphify and Repowise exports | [Provider adapters, policy registry and dashboard](PROVIDERS.md) |
 | Understand what gets indexed and when | [System design](SYSTEM.md) |
@@ -15,6 +16,10 @@
 | See progress and remaining work | [Engineering roadmap](ROADMAP.md) |
 | Run the examples and connect an agent | [Setup guide](../README.md) |
 | Share an index across accounts | [Gateway guide](../GATEWAY.md) |
+
+## Which example should I run?
+
+The [eight-file walkthrough](#replay-the-cancellation-investigation) explains how a call reaches a partner. The [five-repository lab](PROVIDERS.md#reproduce-the-five-repository-lab) adds a separate policy file in the curated run and compares optional providers. A carrier status check in the first example comes from a staging observation. The extra carrier check in the second comes from resolving a TypeScript import. These are different paths.
 
 ## Follow a customer request
 
@@ -89,6 +94,7 @@ The timestamp and enabled compiler modes describe the shared index. File counts,
 | Configuration | A key and its indexed value | Could another environment override it? |
 | Declared | A supplied mapping or requirement | Who maintains it and when was it verified? |
 | Documented | A matching URL in Markdown | Does the text actually say what the partner supports? |
+| Provider | A normalized relationship from an imported graph | Does `provider_evidence` identify the right export, file, revision and match confidence? |
 | Observed | A recorded call with an environment and time | Does it cover the relevant operation and release? |
 
 An empty result can reflect a missing checkout, unsupported syntax, permission boundaries or limited traversal. Check `parse_errors`, `truncated`, the indexed revision and the environment before ruling out an impact.

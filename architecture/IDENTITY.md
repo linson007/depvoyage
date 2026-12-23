@@ -20,6 +20,12 @@ sequenceDiagram
     G-->>R: Result
 ```
 
+## What identity protects
+
+The relay checks the caller's grants on each request, including requests for imported Graphify and Repowise evidence. A combined link needs access to both indexed files. An empty provider result can mean the caller lacks visibility. Check `provider_status` using the same identity before deciding what is missing.
+
+The [operator import, live lookup and report commands](PROVIDERS.md#combine-both-providers) run independently of the relay. They do not forward this access token to either external provider. See [sharing imported evidence](../GATEWAY.md#sharing-imported-evidence) before distributing a report.
+
 ## Example policy
 
 Suppose the Unix account can read orders and fulfilment. Its federated subject can read fulfilment and shipping. Only **fulfilment** is visible. Either administrator can revoke the overlap. With the issuer policy enabled, every request also needs a valid token, including initialization.

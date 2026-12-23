@@ -12,6 +12,12 @@ flowchart LR
 
 Run the [compiler example](../README.md#resolve-typescript-calls-across-files) and inspect the path. The import alias in [listener.ts](../demo/shipping/listener.ts) points to [status.ts](../demo/shipping/status.ts). A static HTTP match alone would reveal the second endpoint without connecting it to the listener.
 
+## Compiler or provider?
+
+In the [provider benchmark](PROVIDERS.md#check-the-compiler-baseline), the native TypeScript checker and Graphify both resolve `listen` to `lookup`. With both enabled, `explore_dependencies` shows one `calls` relationship with separate `ts_calls` and `calls` citations. Inspect the native source line with `get_evidence` and the imported record with `provider_evidence`. A second citation helps trace the source of the result. It does not prove the code ran.
+
+Choose the compiler when you need local argument or return flow. Import an existing provider export when you need its relationships or corroborating citations. Keep using `find_path` for the native graph alone.
+
 ## Implementation
 
 1. The indexer assembles each changed top-level folder's TypeScript files from disk or committed Git blobs. Files in the root form a separate scope. A top-level folder is the retrieval permission boundary. Place each checkout under a common parent if its internal directories need to resolve each other.
@@ -137,3 +143,80 @@ Each language follows the TypeScript evidence contract above. The total counts e
 - Go counts calls in parsed non-test files, including package initializers and function literals. Only named function bodies supply caller scopes for graph edges. Direct functions and concrete methods require a local body. Interface methods and bodyless functions have `no_body`. Missing identifiers or selectors have `no_declaration`. Function variables, indexed function values and other indirect calls have `unsupported_declaration`. A bracketed call resolves only when go/types confirms instantiation. Samples can name the base identifier of an indexed expression. Built-ins and conversions recognized by go/types are excluded.
 
 Locations use normalized line endings and one-based UTF-16 columns. Supply the sample's path, line and original file digest to `get_evidence`. Editing that file invalidates the digest. Editing a different declaration can change the result while the caller digest stays the same. Compiler recovery can miss calls or misclassify incomplete code, especially conversions involving unknown types. Counts describe static resolution within the supplied snapshot and cannot establish runtime dispatch.
+
+## Additional Java and Go coverage
+
+<details>
+<summary>Resolution, reassignments and analysis limits</summary>
+
+With JDK 17+ on PATH, add [`--java`](COMPILER.md#java-method-resolution) for compiler-resolved local calls and value flow.
+Add [`--go`](COMPILER.md#go-package-resolution) for local Go package calls, including direct generic calls such as `price.Convert[int](units)`.
+All instantiations share the declaration node.
+Calls through indexed function values remain unresolved.
+In `(T.M)(receiver, value)`, argument flow starts with `value`.
+
+Receiver flow and indirect calls through stored method expressions are unsupported.
+In `for _, local := range items`, Go analysis tracks flow from the map expression to the named value variable.
+It skips keys, blank destinations and non-map ranges.
+This flow does not distinguish individual entries or guarantee an iteration.
+In a named function, including nested blocks and the bodies of expression switch, type switch and select clauses, `chosen, spare := first, second` and [eligible two-result calls](ROADMAP.md#go-two-result-initializers) such as `chosen, spare := Pair(items)` preserve positions for two fresh, nonblank names.
+The same rules apply to local `var chosen, spare = first, second` and `var chosen, spare T = Pair(items)`, with or without an explicit type.
+
+Each specification in a grouped `var` declaration is checked separately.
+Package-level declarations, declarations in function literals, uninitialized pairs, comma-ok receives and type assertions, and calls with unsupported result shapes add no positional bindings.
+Receive, send and default bodies keep sibling bindings distinct.
+Separate expressions use their own lines and direct or forwarded results use the call line.
+In a named function body or a sequence of unconditional nested blocks, `a, b = b, a` reads both incoming locals before writing either.
+
+Two distinct nonblank locals can also receive an eligible direct or forwarded two-result call.
+Arguments read the incoming values.
+Each destination drops unread superseded writes independently.
+An outer write survives block exit even when the other destination shadows a local.
+This excludes parameters, package variables, captured destinations and functions with `goto`.
+A function-body `if` with a block `else` supports the same parallel reads directly in straight-line arms.
+
+When a parallel assignment replaces an `if` initializer local, later reads in that arm use the replacement.
+The other arm starts with the original binding.
+Each local keeps its incoming flow unless both arms overwrite it before any read of that value.
+Reassignments in nested control flow, loops, clauses or function literals, mixed declarations, blank destinations, comma-ok lookups and select communication headers such as `case v, ok := <-ch:` have no positional binding edges.
+
+Header calls and arguments remain visible.
+Clause writes are conservative and the analyzer does not predict channel readiness. [Return-swap tests](ROADMAP.md#go-two-result-initializers) matched clean rebuilds in all 24 select, 12 local `var` and 12 nested reassignment states.
+For single-name assignments in a function body or unconditional nested block, a definite overwrite drops an unread local’s prior input flow.
+This includes overwriting an uncaptured local with a function literal.
+
+Earlier reads retain their edges.
+Go locals with the same name keep distinct graph nodes even when their scopes never overlap.
+In a Go type switch such as `switch x := v.(type)`, each case and default clause gets its own `x` node.
+Flow from `v` includes all clauses because the analyzer does not predict which one runs.
+Repeated declarations and replacements after a read can produce local names with a byte-offset suffix.
+For a function-body `if/else`, Go tracks each arm separately when both overwrite the same local.
+
+The initializer may be absent or use `:=` with one expression per fresh, nonblank name.
+In `if x, ok := x, ready; ok && check(x)`, the outer `x` feeds only the inner `x`, and `ready` feeds only `ok`.
+The condition and arm assignments refer to the inner bindings.
+In `if x, ok := lookup(); ok` with a block alternative, a direct call to a resolved two-result helper can also feed two fresh nonblank names.
+Each helper must have a body and at least one return.
+
+Every return outside nested function literals must supply two explicit expressions or forward another eligible call such as `return Pair(input)`.
+These forms can mix.
+Each forwarding step preserves both positions, so the first feeds only `x` and the second only `ok`.
+A forwarding cycle, bare return, indirect or unresolved forwarding call, or other unsupported alternative disables pruning for that branch.
+Arms can contain simple single-name assignments, two-name local reassignments, single-name short declarations and expression statements such as calls.
+
+Reads before the first write use the incoming value.
+Reads within an arm use its latest write, and only the final writes feed reads after the branch.
+Shadowing does not replace an outer local.
+Missing alternatives, nested control flow, function literals in arm expressions and self-dependent single-name writes retain conservative dependencies.
+Go keeps all writes to locals captured by a function literal, even if the literal never runs.
+This can connect overwritten inputs to later reads.
+
+Calls through closure variables remain unresolved.
+This analysis skips overwrite pruning in functions containing `goto` and does not track pointer aliases.
+Go treats a lone carriage return as whitespace outside comments and literals.
+It leaves a `//` comment open even when the evidence viewer shows the following text on a separate line.
+Compiler modes are optional and can run together. [Java and Go diagnostics](COMPILER.md#unresolved-java-and-go-calls) resolve calls within each top-level folder.
+
+A method in a sibling checkout can still appear missing even when both checkouts are visible.
+
+</details>

@@ -2,6 +2,16 @@
 
 If an agent knows a topic or function, start with `query`. If it only has a customer request, try `discover`. The second tool compares the meaning of short labels using a local model. It returns candidate entry points for the existing graph.
 
+## Choose a search method
+
+| Starting point | Use | What to check |
+| --- | --- | --- |
+| A customer phrase with little overlap with the code | `discover` | Verify the candidate label with `get_evidence` before using it |
+| A symbol or topic from a provider report | `explore_dependencies` | Inspect source, revision and confidence with `provider_evidence` |
+| A declared capability or ticket alias | `plan_business_change` | Confirm the selected capability and supply the applicable condition labels |
+
+The semantic model ranks native labels. The [planner](PROVIDERS.md#business-capability-registry) matches terms and exact aliases, so a paraphrase found here may need an explicit `--capability` in the plan. Imported graph terms use keyword lookup. Live provider search is a separate [operator command](PROVIDERS.md#live-lookups).
+
 ## Try a paraphrase
 
 Run from the project root using the Python 3.13 environment in the [setup guide](../README.md).

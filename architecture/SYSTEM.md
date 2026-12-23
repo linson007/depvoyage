@@ -14,6 +14,10 @@ flowchart TB
         R --> W
     end
     W --> DB[("One index per access boundary")]
+    Exports["Graphify graph.json and Repowise contracts.json"] --> P["Operator import"]
+    P --> DB
+    DB --> V["Scoped change plan"]
+    V --> H["Private HTML snapshot"]
     subgraph Query
         Agent["Coding agent"] --> M["MCP stdio"]
         M -->|shared host| G["Gateway and policy"]
@@ -40,6 +44,9 @@ Imagine 500 checkouts and 100 agent questions. A full search for each question r
 | bindings | Join Python references to declarations and argument slots | imported function → named parameter |
 | regions | Group evidence by enclosing syntax | function → if block |
 | concepts | Authorized label candidates and optional embeddings | order cancellation |
+| call_gaps | Unresolved compiler calls and bounded location samples | external library call |
+| provider_links | Optional imported edges bound to both indexed files | Graphify caller and callee |
+| provider_terms | Lookup terms for visible imported relationships | Repowise contract ID |
 | metadata | Extraction format and parser availability | change triggers rebuild |
 
 The graph joins independent facts through shared identifiers. For example, changing a topic in a properties file changes the path from publisher to subscriber without rewriting either source file. An exact name match can also join unrelated clusters. Keep different environments separate.
@@ -69,6 +76,12 @@ sequenceDiagram
 
 An edge records the source expression. Traversal follows potential effects. For example, a consumer *consumes* a topic, so a forward search from that topic follows the edge in reverse. Configuration links work in either direction. A bounded search can stop before finding an alternate path.
 
+## When to use provider evidence
+
+`analyze_impact` and `find_path` use native facts. [Combined exploration and planning](PROVIDERS.md#agent-interface) also read current imported relationships from SQLite. An agent can inspect one normalized link through `provider_evidence`. An operator can separately [query the live provider servers](PROVIDERS.md#live-lookups). Their search results stay outside the policy registry.
+
+Native refresh and each provider import are separate transactions. During an update, an agent may see new source facts before the corresponding provider export arrives. Check `provider_status` and both endpoint revisions. A failed import preserves the previous provider generation.
+
 ## Failure and trust boundaries
 
 - A Git read failure aborts the refresh. The previous committed snapshot remains available. A syntax error removes stale facts for that file and records an extraction error.
@@ -79,4 +92,4 @@ An edge records the source expression. Traversal follows potential effects. For 
 
 ## Code map
 
-[engine.py](../engine.py) owns indexing and MCP dispatch. [git_sources.py](../git_sources.py) reads Git snapshots. [extractors.py](../extractors.py) and [languages.py](../languages.py) emit facts. [graph.py](../graph.py) queries the index. [gateway.py](../gateway.py) controls shared access. [sync.py](../sync.py) and [import_traces.py](../import_traces.py) handle scheduled refresh and observations.
+[engine.py](../engine.py) owns indexing and MCP dispatch. [git_sources.py](../git_sources.py) reads Git snapshots. [extractors.py](../extractors.py) and [languages.py](../languages.py) emit facts. [graph.py](../graph.py) queries the index. [gateway.py](../gateway.py) controls shared access. [Provider adapters](../providers/) normalize exports. [Planning](../planning.py) groups citations and evaluates policies. [The dashboard generator](../dashboard.py) writes a self-contained report. [sync.py](../sync.py) and [import_traces.py](../import_traces.py) handle scheduled refresh and observations.

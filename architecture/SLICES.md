@@ -23,6 +23,10 @@ flowchart TD
     D --> E["POST to WMS"]
 ```
 
+## From a provider link to a code slice
+
+Start with `explore_dependencies` to inspect a call across native, Graphify and Repowise sources. Use the exact native symbol in `code_slice` to inspect the values and decisions that reach it. A provider-only relationship can appear in the combined view without a corresponding native slice. Check the original citation and [compiler setup](COMPILER.md) if the path ends there. Use [business planning](PROVIDERS.md#agent-interface) to follow the same workflow into partner constraints.
+
 ## Reading the result
 
 - `evidence` lists code relationships and their locations. Pass the path, line and digest to `get_evidence` to read the indexed excerpt.
@@ -121,3 +125,52 @@ Nested `if` arms contribute only when they fall through. A `return` or `raise` e
 For direct calls to same-file top-level functions, a guard on `send()` reaches the effects of `send` even with no arguments. A backward slice from those effects includes the caller’s guard and argument inputs. A value used only in a return can reach a later call through `send(prepare())` without reaching effects inside `prepare`. The index distinguishes these roles internally and reports the usual `controls`, `flows_to` and `returns_to` evidence. Refresh older indexes to pick up the distinction.
 
 Same-file arguments attach to the whole callee. Even an unused argument can therefore appear in a slice for any of its effects. This analysis covers simple name assignments (including annotated writes), expressions, assertions, pass, returns, raises, nested if statements and `while`, `for` and `async for` loops with break, continue and else. The whole function falls back to scope-wide merging without exit pruning for unsupported constructs such as attribute or subscript targets anywhere in a loop pattern, starred targets other than names, try blocks, attribute writes, ordinary unpacking assignments, augmented assignments, nested function definitions, assignment expressions, generator expressions and comprehensions inside lambdas. Tests are not evaluated or correlated. Implicit exceptions, unbound locals and iteration counts are not modeled. Shared callees and endpoints can still combine multiple call sites.
+
+## Python extraction reference
+
+<details>
+<summary>Supported syntax and conservative fallbacks</summary>
+
+**Python** uses AST matching for app/router routes, requests/httpx/client calls, topic publish/subscribe conventions, direct calls to same-file top-level functions, [scoped import bindings](COMPILER.md#python-imports-and-argument-flow), simple assignments, returns and enclosing if conditions.
+Imported call results link to a single name in plain or annotated assignments when the call supplies the entire right-hand side.
+
+For [simple local reassignments](SLICES.md#python-local-values), reads follow reaching writes through nested branches, while loops and both synchronous and async for loops with names or nested tuple and list patterns of names, including starred names.
+Synchronous unpacking matches compatible literal rows by position, including a single reaching local literal assignment when intervening and body reads of the collection are limited to truth tests, identity checks against `None` and direct, unshadowed builtin `len(rows)` or `bool(rows)` calls in the same function scope.
+
+A prior synchronous loop can also unpack the same name if every row matches and any intact nested list or tuple captures are unread or used only in those same safe tests and builtin calls.
+Direct unshadowed `len(part)` and `bool(part)` reads of a nested capture also qualify in eager list, set and dict filters.
+Targets across all clauses can shadow either name outside the first iterable.
+Mutation, escape or deferred capture prevents matching.
+
+Inside async functions, directly awaited imported calls in these rows supply only the matched writes.
+Wrapping the await or using literal rows in `async for` prevents positional results.
+Unrelated eager list, set and dict comprehensions preserve matching.
+In async functions, synchronous and async clauses can mix.
+Outer local reads follow reaching writes across suspension points.
+Their first iterable reads the enclosing scope and their targets stay local.
+
+Imported calls resolve in filters, later iterables and results.
+Local assignments inside nested functions, lambdas and classes leave sibling comprehension imports visible.
+An enclosing assignment can hide an import even if it follows the call.
+Direct and directly awaited element, key and value calls link to assigned or returned collections.
+Positional and keyword arguments exclude local targets and their attributes.
+Generator expressions and comprehensions inside lambdas trigger scope-wide merging.
+
+Unrelated lambda reads and reads of lambda parameters preserve matching.
+Capturing the collection prevents it.
+Only lambdas in the function body can capture later local writes.
+Lambdas in function defaults and decorators use the enclosing scope, whose bindings are not fully resolved.
+HTTP and messaging methods on lambda parameters follow the same syntax rules as other receivers.
+These matches do not establish the receiver type or whether the lambda runs.
+
+A direct imported iterable call links its whole result to each name.
+Continue returns to the loop test or next-item check and break skips the loop’s else suite.
+Returns and raises end a path.
+Functions with attribute or subscript loop targets or try blocks use scope-wide merging.
+Lambda parameters still shadow same-file function names in these cases.
+True and false guards cite the same test and separate effects.
+Same-file call guards and arguments reach all callee effects, even for unused arguments.
+
+Dynamic dispatch, precise argument binding and complete control flow are outside coverage.
+
+</details>
