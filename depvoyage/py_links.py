@@ -712,10 +712,11 @@ def bindings(path, tree, versions, unreachable=(), loops=None, *, module,
             continue
         export = unit + "/@export:" + ".".join([*parts, fn.name])
         yield export, "definition", f"python:{path}.{fn.name}", fn.lineno
-        if isinstance(fn, ast.ClassDef):
-            continue
         symbol = unit + "/" + ".".join([*parts, fn.name])
         node = f"python:{path}.{fn.name}"
+        if isinstance(fn, ast.ClassDef):
+            yield symbol, "class_definition", node, fn.lineno
+            continue
         yield symbol, "definition", node, fn.lineno
         for i, param in enumerate(fn.args.posonlyargs + fn.args.args):
             yield f"{symbol}#{i}", "definition", f"value:{node}:{param.arg}", param.lineno
@@ -814,6 +815,21 @@ def bindings(path, tree, versions, unreachable=(), loops=None, *, module,
                 pending.append((child, node if supplies_value else None))
             if not isinstance(node, ast.Call):
                 continue
+            if (isinstance(node.func, ast.Name) and node.func.id in ("isinstance", "issubclass")
+                    and len(node.args) == 2 and node.func not in nested_locals):
+                name = node.func.id
+                scope = local or module
+                try:
+                    builtin = scope.lookup(name).is_global()
+                    global_name = module.lookup(name)
+                    builtin = builtin and not (global_name.is_assigned() or global_name.is_imported())
+                except KeyError:
+                    # Builtins used only in a function may have no module symbol.
+                    builtin = local is not None and name in local.get_identifiers() and local.lookup(name).is_global()
+                if builtin:
+                    check = imported_name(node.args[1], aliases, module, local, nested_locals, target_only)
+                    if check:
+                        yield unit + "/" + check, "type_check", caller, node.lineno
             if node in receivers:
                 mode, target = receivers[node]
                 yield unit + "/@" + mode + ":" + target, "py_receiver", caller, node.lineno
@@ -853,7 +869,7 @@ def neighbors(db, node):
             f"""SELECT r.node,r.role,d.node,r.path,r.line,f.digest,d.path,d.line,g.digest
                             FROM bindings r JOIN bindings d ON d.symbol=r.symbol
                             JOIN files f ON f.path=r.path JOIN files g ON g.path=d.path
-                            WHERE d.role='definition' AND r.role NOT IN ('definition','imports_symbol') AND {side}.node=?
+                            WHERE d.role='definition' AND r.role IN ('py_calls','py_receiver','py_argument','py_result') AND {side}.node=?
                             ORDER BY r.path,r.line,d.path,d.line LIMIT 101""",
             (node,),
         )

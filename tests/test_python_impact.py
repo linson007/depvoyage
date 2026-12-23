@@ -59,7 +59,10 @@ def send(client: C):
             self.assertEqual(row["definition"]["line"], 4)
         path = graph.run(self.db, "find_path", node="python:shop/api.py.send", end=result["target"])
         self.assertTrue(path["path_found"])
-        self.assertEqual(self.impact("Client")["evidence"][0]["relation"], "imports_symbol")
+        classes = self.impact("Client")
+        self.assertEqual({r["relation"] for r in classes["evidence"]}, {"imports_symbol", "py_calls"})
+        self.assertEqual(classes["referencing_files"], ["shop/api.py"])
+        self.assertEqual(classes["import_only_files"], [])
         self.client.write_text(CLIENT.replace("return self", "return Foreign()"))
         self.assertEqual(self.index(), 1)
         self.assertEqual([r["line"] for r in self.impact()["evidence"]], [5, 7, 10])
@@ -176,6 +179,38 @@ async def send():
         commit()
         self.index(True)
         self.assertEqual(self.impact("Client")["files"], [])
+
+    def test_module_qualified_class_use_and_seed_dependencies(self):
+        self.api.write_text("""from . import client as remote
+
+def accepts(x):
+    return isinstance(x, remote.Client)
+
+def send():
+    return remote.Client().post()
+
+def shadow(x, isinstance):
+    return isinstance(x, remote.Client)
+""")
+        (self.shop / "unused.py").write_text("from .client import Client\n")
+        self.index()
+        result = self.impact("Client")
+        self.assertEqual(result["referencing_files"], ["shop/api.py"])
+        self.assertEqual(result["import_only_files"], ["shop/unused.py"])
+        self.assertEqual([e["line"] for e in result["evidence"] if e["relation"] == "type_check"], [4])
+        outgoing = graph.run(self.db, "python_impact", path="shop/api.py", symbol="send")
+        self.assertEqual(outgoing["dependency_files"], ["shop/client.py"])
+        self.assertEqual(outgoing["files"], [])
+        self.assertEqual({e["relation"] for e in outgoing["dependencies"]}, {"py_receiver", "py_calls"})
+        self.assertEqual(review(self.db, "shop/client.py", CLIENT, "", focused=True)[1], {"shop/api.py"})
+        self.assertEqual(
+            review(self.db, "shop/api.py", self.api.read_text(), "", focused=True)[1], {"shop/client.py"}
+        )
+        self.client.unlink()
+        self.index()
+        self.assertFalse(
+            graph.run(self.db, "python_impact", path="shop/api.py", symbol="send")["dependency_files"]
+        )
 
     def test_bounded_references(self):
         self.api.write_text("from .client import Client\n" * 105)

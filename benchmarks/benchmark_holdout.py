@@ -107,7 +107,7 @@ def declarations(body):
     return result
 
 
-def review(db, seed, before, proposed, package=None):
+def review(db, seed, before, proposed, package=None, *, focused=False):
     old, new = declarations(before), declarations(proposed)
     changed = sorted(name for name in old if old[name] != new.get(name))
     files = set()
@@ -115,12 +115,16 @@ def review(db, seed, before, proposed, package=None):
         response = graph.run(db, "python_impact", path=seed, symbol=symbol)
         if response["truncated"]:
             raise ValueError(f"Incomplete impact for {symbol}")
-        files.update(response["files"])
+        if focused:
+            files.update(response["referencing_files"])
+            files.update(response["dependency_files"])
+        else:
+            files.update(response["files"])
     return changed, {path for path in files if path.startswith((package or seed.rpartition("/")[0]) + "/")}
 
 
-def replay(project, number, seed, base, merge):
-    package = seed.rpartition("/")[0] if project in LABELS else seed.split("/")[0]
+def replay(project, number, seed, base, merge, *, package=None, focused=False):
+    package = package or seed.rpartition("/")[0]
     with TemporaryDirectory() as tmp, closing(sqlite3.connect(":memory:")) as db:
         repo = Path(tmp)
         git_sources.git(repo, "init", "-q")
@@ -140,6 +144,7 @@ def replay(project, number, seed, base, merge):
             git_sources.git(repo, "show", f"{base}:{seed}"),
             git_sources.git(repo, "show", f"{merge}:{seed}"),
             package,
+            focused=focused,
         )
         changed = (
             git_sources.git(

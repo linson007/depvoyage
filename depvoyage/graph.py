@@ -21,6 +21,7 @@ from depvoyage.semantic import discover
 REVERSE = {"consumes", "handles", "mentions"}
 PROVENANCE = {
     "py_receiver": "inferred",
+    "type_check": "inferred",
     "imports_symbol": "declared",
     "go_http_handler": "inferred",
     "java_http": "inferred",
@@ -303,23 +304,36 @@ def python_impact(db, path, symbol):
     if not path.endswith(".py") or not all(s.isidentifier() for s in symbol.split(".")):
         raise ValueError("Expected an indexed Python path and a dotted symbol")
     target = f"python:{path}.{symbol}"
-    rows = db.execute(
-        """SELECT r.node,r.role,d.node,r.path,r.line,f.digest,d.path,d.line,g.digest
-           FROM bindings d JOIN bindings r ON r.symbol=d.symbol
-           JOIN files f ON f.path=r.path JOIN files g ON g.path=d.path
-           WHERE d.role='definition' AND d.node=? AND d.path=? AND r.path!=d.path
-           AND r.role IN ('py_calls','py_receiver','imports_symbol')
-           ORDER BY r.role='imports_symbol',r.path,r.line,r.node LIMIT 101""",
-        (target, path),
-    ).fetchall()
     revisions = {}
-    evidence = [fact(db, row, revisions) for row in rows[:100]]
+
+    def links(outbound):
+        side = "r" if outbound else "d"
+        rows = db.execute(
+            f"""SELECT r.node,r.role,d.node,r.path,r.line,f.digest,d.path,d.line,g.digest
+               FROM bindings d JOIN bindings r ON r.symbol=d.symbol
+               JOIN files f ON f.path=r.path JOIN files g ON g.path=d.path
+               WHERE {side}.node=? AND {side}.path=? AND r.path!=d.path
+               AND ((d.role='definition' AND r.role IN ('py_calls','py_receiver','imports_symbol'))
+                    OR (d.role='class_definition' AND r.role IN ('py_calls','type_check')))
+               ORDER BY r.role='imports_symbol',r.path,r.line,r.node,d.path,d.line LIMIT 101""",
+            (target, path),
+        ).fetchall()
+        return [fact(db, row, revisions) for row in rows[:100]], len(rows) > 100
+
+    evidence, inbound_limit = links(False)
+    dependencies, outbound_limit = links(True)
+    files = {e["path"] for e in evidence}
+    used = {e["path"] for e in evidence if e["relation"] != "imports_symbol"}
     return {
         "target": target,
-        "files": sorted({e["path"] for e in evidence}),
+        "files": sorted(files),
+        "referencing_files": sorted(used),
+        "import_only_files": sorted(files - used),
+        "dependency_files": sorted({e["definition"]["path"] for e in dependencies}),
         "evidence": evidence,
-        "truncated": len(rows) > 100,
-        "scope": "Review candidates only. Imports may be conditional or unused. Dynamic receivers can be missed.",
+        "dependencies": dependencies,
+        "truncated": inbound_limit or outbound_limit,
+        "scope": "Cross-file review candidates only. Import-only means no other use was resolved. Dynamic receivers can be missed.",
     }
 
 

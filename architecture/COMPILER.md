@@ -59,14 +59,14 @@ Use `python3 -m unittest tests.test_py_links -v` to check aliases, parameter sha
 
 ## Python symbol impact
 
-Reindex with format 28 before using the new bindings. Supply an exact path relative to the index root and a function, class or method name. For example, in a checkout containing `shop/client.py` and `shop/api.py`, run the following commands.
+Reindex with format 29 before using the new bindings. Supply an exact path relative to the index root and a function, class or method name. For example, in a checkout containing `shop/client.py` and `shop/api.py`, run the following commands.
 
 ```sh
 depvoyage --db index.sqlite python_impact shop/client.py Client
 depvoyage --db index.sqlite python_impact shop/client.py Client.post
 ```
 
-The class query includes explicit `from` imports, including aliases, conditional imports and type-checking blocks. The method query finds direct calls with inferred receivers. Function queries can return both imported calls and explicit imports. The tool returns at most 100 cross-file references, their source and definition locations, a deduplicated file list and a truncation flag. A reference can be unused. An empty list can also mean the symbol is unresolved or outside the visible scope.
+The class query includes imported constructor calls, direct `isinstance` and `issubclass` checks with a single imported type, and explicit `from` imports, including aliases, conditional imports and type-checking blocks. The method query finds direct calls with inferred receivers. Function queries can return both imported calls and explicit imports. The tool separates `referencing_files` with resolved uses from `import_only_files`. It also reports `dependency_files` called or type-checked directly by the requested symbol. Inbound `evidence` and outbound `dependencies` each include up to 100 cross-file links with source and definition locations. Check `truncated` before using the file lists. A reference can be unused. An empty list can also mean the symbol is unresolved or outside the visible scope.
 
 `py_receiver` links use imported constructors, simple parameter annotations, single-assignment locals and context managers whose matching entry method visibly returns its receiver. Both synchronous and asynchronous contexts are supported. The resolver skips decorated classes and methods, repeated bindings and unsupported factories. Annotations can be inaccurate, and dynamic proxies, inheritance and runtime overrides can change dispatch. These inferred links are available to graph traversal and excluded from static-only code slices. They do not imply argument or return-value flow.
 

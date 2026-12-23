@@ -1,5 +1,6 @@
 """Replay frozen PR seeds, scoring pre-edit and seed-only review predictions separately."""
 
+import argparse
 import json
 from pathlib import Path
 
@@ -18,10 +19,15 @@ def totals(rows, review):
     return counts
 
 
-def run():
-    rows = [replay(*case) for case in PR_CASES]
+def run(cases=PR_CASES):
+    rows = [replay(*case, package=case[2].partition("/")[0], focused=True) for case in cases]
     return {"pre_edit": totals(rows, False), "review": totals(rows, True), "cases": rows}
 
 
 if __name__ == "__main__":
-    print(json.dumps(run(), indent=2))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--validation", action="store_true", help="Use the second, six-PR validation sample")
+    cases = PR_CASES
+    if parser.parse_args().validation:
+        cases = json.loads(Path(__file__).with_name("history_validation.json").read_text())
+    print(json.dumps(run(cases), indent=2))

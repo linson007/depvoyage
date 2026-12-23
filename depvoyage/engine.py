@@ -30,7 +30,7 @@ from depvoyage import (
 )
 from depvoyage.extractors import extract, supported
 
-INDEX_FORMAT = "28"
+INDEX_FORMAT = "29"
 RUNTIME = "@runtime/observations.depvoyage.jsonl"
 INCIDENTS = "@incidents/runtime.incident.jsonl"
 SKIP = {
