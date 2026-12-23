@@ -1,0 +1,4 @@
+{"source":"capability:partial order cancellation","relation":"implements","target":"capability:order cancellation"}
+{"source":"url:https://wms.example/release","relation":"blocks","target":"capability:partial order cancellation","conditions":["paid","before_dispatch"],"reference":"Fictional warehouse policy 42"}
+{"source":"url:https://wms.example/release","relation":"owned_by","target":"team:Warehouse integrations"}
+{"source":"route:POST /v1/orders/cancel","relation":"owned_by","target":"team:Order management"}

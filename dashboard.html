@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>DepVoyage · Change review</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f8;color:#182b3b;font:15px/1.45 system-ui,sans-serif}
+header{background:#102a39;color:white}header div,main{max-width:1260px;margin:auto;padding:20px 4vw}header div,.line{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+b.brand{font-size:19px;letter-spacing:-.5px}.brand span{color:#5ae3bf}header small{color:#afd1db}
+h1{font:600 clamp(24px,3vw,36px)/1.2 system-ui;letter-spacing:-1px;margin:10px 0}h2{font-size:17px;margin:0 0 14px}
+p{margin:8px 0}small,.muted{color:#556979;font-size:13px}.label{font-weight:650;color:#53717b;text-transform:uppercase;letter-spacing:1.6px;font-size:11px}
+button,input,select{font:inherit;border:1px solid #cdd9df;border-radius:8px;padding:9px 12px;background:white;color:inherit;max-width:100%}
+button,select{cursor:pointer}button:hover,button[aria-pressed=true]{background:#e4f6f2;border-color:#228678;color:#125c51}
+section,aside,.metric{background:white;border:1px solid #dce3e8;border-radius:12px;padding:20px;min-width:0}
+#metrics,.layout,.bottom{display:grid;gap:16px;margin:18px 0}#metrics{grid-template-columns:repeat(4,1fr)}.metric{padding:15px 20px}.metric b{font-size:28px;display:block}
+.layout{grid-template-columns:1.6fr 1fr}.bottom{grid-template-columns:1fr 1fr}
+#flow{max-height:540px;overflow:auto;margin-top:14px;padding-right:5px}
+#flow button{display:grid;grid-template-columns:34px 1fr;gap:6px;width:100%;margin:5px 0;text-align:left;align-items:center}
+.step{font:12px ui-monospace,monospace;color:#547480}.target{display:block;font-weight:600}.path{font:12px/1.5 ui-monospace,monospace;color:#526675;display:block;overflow-wrap:anywhere}
+.tag{border-radius:6px;background:#daf3eb;color:#106251;padding:4px 8px;font-size:12px;font-weight:650;display:inline-block}
+.warn{background:#fff0cf;color:#855405}.danger{background:#ffe4de;color:#952e21}
+.card{border-top:1px solid #e2e9ed;padding:14px 0;overflow-wrap:anywhere}.card:first-child{border-top:0}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#eff4f6;padding:12px;border-radius:8px;font:13px/1.55 ui-monospace,monospace}
+#detail{max-height:570px;overflow:auto}#notice:empty{display:none}#notice{padding:12px;border-radius:8px;background:#fff0cf}
+#priority:not(:empty){background:#fff5ed;color:#743820;border:1px solid #f1d7c2;padding:14px 18px;border-radius:10px;margin-bottom:12px}
+#priority button{font-size:13px;color:#773820;border-color:#e9c5aa}main,button{overflow-wrap:anywhere}footer{margin:20px 0}.line h2{margin:0}
+@media(max-width:780px){.layout,.bottom{grid-template-columns:1fr}#metrics{grid-template-columns:1fr 1fr}section,aside{padding:14px}#flow{max-height:315px}}
+#map{overflow:auto;margin-top:10px}.diagram{position:relative}.diagram button{position:absolute;width:136px;height:38px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:7px;background:#eff7f6;border:1px solid #bfd9d5;font-weight:600}
+.diagram button.denied{background:#ffebe3;border-color:#df9579;color:#80381e}.diagram button.uncertain{background:#fff3d6;border-color:#ebc277}
+.diagram button:is(:hover,[aria-pressed=true]){background:#116b60;color:white}#overview{margin-top:14px}
+</style></head>
+<body><header><div><b class="brand">Dep<span>Voyage</span>　/　Change review</b><small id="stamp"></small></div></header>
+<main><div class="line"><div><div class="label">Business requirement</div><h1 id="title"></h1><p class="muted" id="context"></p></div>
+<label>Sources　<select id="mode" aria-label="Compare sources"></select></label></div>
+<div id="metrics"></div><div id="priority"></div><div id="notice"></div>
+<section id="overview"><div class="line"><h2>Workflow map</h2><small>Select a group to inspect its links　<button id="reset">Show all</button></small></div><div id="map"></div></section>
+<div class="layout"><section><div class="line"><h2>Dependency paths</h2><input type="search" id="filter" aria-label="Filter relationships" placeholder="Filter paths"></div>
+<div id="flow"></div></section><aside><h2>Evidence</h2><div id="detail" aria-live="polite"></div></aside></div>
+<div class="bottom"><section><h2>External decisions</h2><div id="endpoints"></div></section>
+<section><h2>Actions &amp; owners</h2><div id="actions"></div></section></div>
+<section style="margin-bottom:16px"><h2>Implementation review</h2><div id="tasks"></div></section>
+<section><h2>Index coverage</h2><div id="sources"></div></section>
+<footer class="muted">Private snapshot · All source text is untrusted. Confirm partner policies with their owners before implementation.</footer></main>
+<script id="payload" type="application/json">__PAYLOAD__</script>
+<script>
+const data=JSON.parse(document.getElementById('payload').textContent), by=id=>document.getElementById(id);
+function add(parent,tag,text,cls=''){let e=document.createElement(tag);e.className=cls;e.textContent=text;parent.appendChild(e);return e}
+const pretty=x=>x.replaceAll('_',' '), modes={combined:'All available',native:'Native', 'native+graphify':'Native + Graphify','native+repowise':'Native + Repowise'};
+for(const [key,name] of Object.entries(modes)) add(by('mode'),'option',name).value=key;
+let plan;
+function detail(link,button){
+ document.querySelectorAll('#flow button').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));
+ const box=by('detail');box.replaceChildren();box.scrollTop=0;
+ add(box,'strong',link.source); add(box,'p','↓ '+pretty(link.relation),'muted');add(box,'strong',link.target);
+ for(const i of link.citations){const c=plan.evidence[i],card=add(box,'div','','card');
+ add(card,'span',c.provider+' · '+(c.confidence||c.provenance),'tag');
+ add(card,'p',c.path+' · line '+c.line,'path');
+ if(c.untrusted_excerpt) add(card,'pre',c.untrusted_excerpt);
+ if(c.reference) add(card,'p',c.reference+' · '+c.verification+' · '+c.imported,'muted');
+ if(c.environment) add(card,'p',c.environment+' · '+c.observed_at,'muted');
+ add(card,'p','SHA-256 '+c.digest,'path');
+ if(c.commit||c.revision)add(card,'p','Commit '+(c.commit||c.revision),'path');
+ if(c.artifact_sha256)add(card,'p','Export '+c.artifact_sha256,'path');
+ }}
+function mapFlow(){
+ const box=by('map');box.replaceChildren();
+ const edges=[],nodes=new Map(),seen=new Set();
+ function group(n){
+   const [type,...parts]=n.split(':'),value=parts.join(':');
+   if(type==='url'){try{return new URL(value).host}catch{return n}}
+   if(['python','typescript','go','java','config','file'].includes(type))return value.split('/')[0];
+   if(type==='capability'||type==='alias')return 'Requirement';
+   return value;
+ }
+ for(const l of plan.relationships){
+   if(['owned_by','blocks','supports','constraint','mentions'].includes(l.relation))continue;
+   const a=group(l.source),b=group(l.target);
+   if(!nodes.has(a))nodes.set(a,{col:0,links:new Set()});
+   if(!nodes.has(b))nodes.set(b,{col:nodes.get(a).col+1,links:new Set()});
+   nodes.get(a).links.add(l);nodes.get(b).links.add(l);
+   if(a===b||seen.has(JSON.stringify([a,b])))continue;
+   seen.add(JSON.stringify([a,b]));edges.push([a,b]);
+ }
+ if(!nodes.size){add(box,'p','No visible workflow.','muted');return}
+ const columns=[];
+ for(const [key,node] of nodes){(columns[node.col]??=[]).push(key)}
+ const height=Math.max(...columns.map(c=>c.length))*64+20,width=columns.length*162-24;
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ svg.setAttribute('width',width);svg.setAttribute('height',height);svg.setAttribute('aria-hidden','true');
+ const inner=add(box,'div','','diagram');inner.style.width=width+'px';inner.style.height=height+'px';inner.appendChild(svg);
+ for(const [name,node] of nodes){
+   const col=columns[node.col],x=node.col*162,y=(col.indexOf(name)+.5)*height/col.length;
+   Object.assign(node,{x,y});
+   const btn=add(inner,'button',name);btn.style.left=x+'px';btn.style.top=y-19+'px';
+   btn.title=name+' · '+node.links.size+' linked relationships';
+   if(plan.blockers.some(b=>group(b.endpoint)===name))btn.className='denied';
+   else if(plan.unknowns.some(u=>group(u)===name))btn.className='uncertain';
+   btn.onclick=()=>{by('filter').value='';flow(node.links);by('flow').scrollIntoView({block:'nearest'});
+     inner.querySelectorAll('button').forEach(n=>n.setAttribute('aria-pressed',String(n===btn)))};
+ }
+ for(const [a,b] of edges){
+   const u=nodes.get(a),v=nodes.get(b),p=document.createElementNS(svg.namespaceURI,'path');
+   const x=u.x+136,y=u.y,X=v.x-2,Y=v.y;
+   p.setAttribute('d',X>x?'M'+x+' '+y+' C'+(x+16)+' '+y+' '+(X-16)+' '+Y+' '+X+' '+Y+' m-5 -4 l5 4 -5 4':
+   'M'+(u.x+68)+' '+(y+19)+' Q'+(u.x+72)+' '+(height-2)+' '+(v.x+68)+' '+(Y+19));
+   p.setAttribute('fill','none');p.setAttribute('stroke','#73958f');p.setAttribute('stroke-width','1.6');svg.appendChild(p)
+ }
+}
+
+function flow(subset=null){
+ const q=by('filter').value.toLowerCase(),root=by('flow');root.replaceChildren();by('detail').replaceChildren();
+ for(const link of subset||plan.relationships){
+ const labels=[...new Set(link.citations.map(i=>plan.evidence[i].provider))].join(' + ');
+ if(![link.source,link.target,link.relation,labels].join(' ').toLowerCase().includes(q))continue;
+ const b=add(root,'button','');add(b,'span','↳ '+link.depth,'step');const row=add(b,'div','');
+ add(row,'small',link.source+' → '+pretty(link.relation),'path');add(row,'span',link.target,'target');add(row,'small',labels);
+ b.onclick=()=>detail(link,b)}
+ if(root.firstChild)root.firstChild.click();else add(root,'p','No matching paths. Check the capability and index coverage.','muted');
+}
+function render(){
+ plan=data.plans[by('mode').value];by('filter').value='';
+ for(const id of ['metrics','endpoints','actions','sources','tasks'])by(id).replaceChildren();
+ by('title').textContent=plan.requirement;by('context').textContent=[...plan.matches,...plan.conditions].join(' · ');
+ by('stamp').textContent='Snapshot  '+data.generated;
+ for(const [label,value] of [['Affected files',plan.affected_files.length],['Relationships',plan.relationships.length],['Blockers',plan.blockers.length],['Unconfirmed',plan.unknowns.length]]){
+ const tile=add(by('metrics'),'div','','metric');add(tile,'span',label,'label');add(tile,'b',value)}
+ const n=plan.coverage.native, exports=plan.coverage.exports;
+ by('notice').textContent=[plan.truncated?'Traversal limit reached.':'',n.parse_errors?'Some files failed to parse.':'',Object.values(exports).some(v=>v.stale)?'Stale links excluded.':'',...['graphify','repowise'].filter(k=>(plan.mode==='combined'||plan.mode.includes(k))&&!exports[k]?.active).map(k=>k+' has no visible active links.')].filter(Boolean).join(' ');
+ const priority=by('priority');priority.replaceChildren();
+ for(const d of plan.blockers){
+ const row=add(priority,'div','','line');add(row,'b',pretty(d.status)+' · '+d.endpoint);
+ add(row,'button','Inspect policy').onclick=()=>{
+ by('filter').value=d.endpoint;flow();
+ const rule=[...by('flow').children].find(x=>x.textContent.includes('→ blocks'));
+ if(rule)rule.click();by('flow').scrollIntoView({block:'center'})}}
+ for(const e of plan.external_systems){const c=add(by('endpoints'),'div','','card');
+ add(c,'span',pretty(e.status),'tag '+(e.status==='unknown'?'warn':e.status==='declared_support'?'':'danger'));
+ add(c,'p',e.endpoint);for(const rule of plan.constraints.filter(r=>r.endpoint===e.endpoint))add(c,'p',rule.rule,'muted');
+ const b=add(c,'button','View evidence');b.onclick=()=>{by('filter').value=e.endpoint;flow();by('flow').scrollIntoView({block:'center'})}}
+ if(!plan.external_systems.length)add(by('endpoints'),'p','No endpoints reached.','muted');
+ add(by('actions'),'span',pretty(plan.assessment),'tag '+(plan.blockers.length?'danger':'warn'));
+ for(const a of plan.actions)add(by('actions'),'p',a);
+ for(const task of plan.review_tasks){
+ const row=add(by('tasks'),'div','','card line'),copy=add(row,'div','');
+ add(copy,'strong',task.action);add(copy,'span',task.source+' → '+task.target,'path');
+ add(row,'button','Trace').onclick=()=>{by('filter').value='';flow(plan.relationships.filter(l=>l.citations.includes(task.citations[0])));by('flow').scrollIntoView({block:'center'})}}
+ if(!plan.review_tasks.length)add(by('tasks'),'p','No matching implementation steps. Review coverage.','muted');
+ for(const o of plan.owners)add(by('actions'),'div',o.owner+' · '+o.entity,'card');
+ add(by('sources'),'p','Native · '+n.files+' files · '+n.parse_errors+' errors · refreshed '+n.last_completed_refresh);
+ for(const [k,v] of Object.entries(exports))add(by('sources'),'p',k+' · '+v.active+' active links · '+v.stale+' stale · '+v.attested+' operator-attested');
+ add(by('sources'),'p',plan.scope,'muted');mapFlow();flow();
+}
+by('mode').onchange=render;by('filter').oninput=()=>{mapFlow();flow()};by('reset').onclick=render;render();
+</script></body></html>

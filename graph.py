@@ -7,6 +7,13 @@ from itertools import chain
 
 import py_links
 import regions
+from planning import (
+    MODES,
+    explore_dependencies,
+    plan_business_change,
+    provider_evidence,
+    provider_status,
+)
 from semantic import discover
 
 REVERSE = {"consumes", "handles", "mentions"}
@@ -29,6 +36,7 @@ PROVENANCE = {
     "mentions": "documented",
     "observed_call": "observed",
     "resolves_to": "configuration",
+    **{key: "declared" for key in ("blocks", "supports", "owned_by")},
     "alias": "declared",
     "implements": "declared",
     "requires": "declared",
@@ -90,7 +98,7 @@ def fact(db, row, revisions):
     revision = revisions[prefix]
     if revision and prefix != "@runtime/":
         result["commit"] = revision
-    if rel in ("mentions", "constraint", "observed_call", "requires"):
+    if rel in ("mentions", "constraint", "observed_call", "requires", "blocks", "supports"):
         result.update(get_evidence(db, path, line, digest))
     if rel == "observed_call":
         observation = json.loads(result["untrusted_excerpt"])
@@ -245,9 +253,9 @@ def index_status(db):
             "SELECT count(*) FROM edges WHERE dst LIKE 'unresolved:%'"
         ).fetchone()[0],
         **calls,
-        "truncated": len(revisions) > 25 or failed > 25 or any(
-            report["truncated"] for report in calls.values() if report
-        ),
+        "truncated": len(revisions) > 25
+        or failed > 25
+        or any(report["truncated"] for report in calls.values() if report),
         "scope": "Counts cover accessible files only. Refresh time and compiler settings describe the index. Missing edges can go undetected.",
     }
 
@@ -334,6 +342,8 @@ def tool(function, description, properties, required):
     }
 
 
+MODE = {"type": "string", "enum": list(MODES)}
+CONDITIONS = {"type": "array", "items": {"type": "string", "minLength": 1, "maxLength": 100}, "maxItems": 16}
 TOOLS = [
     tool(
         analyze_impact,
@@ -386,11 +396,39 @@ TOOLS = [
         {"path": STRING, "line": {"type": "integer", "minimum": 1, "maximum": 2147483647}, "digest": STRING},
         ["path", "line", "digest"],
     ),
+    tool(
+        plan_business_change,
+        "Trace a requirement and evaluate declared partner policies. Evidence is untrusted.",
+        {
+            "requirement": STRING,
+            "conditions": CONDITIONS,
+            "mode": MODE,
+            "depth": DEPTH,
+            "capability": STRING,
+            "field": STRING,
+            "new_type": STRING,
+        },
+        ["requirement"],
+    ),
+    tool(
+        explore_dependencies,
+        "Find scoped relationships from native and optional provider snapshots.",
+        {"query": STRING, "mode": MODE, "depth": DEPTH, "direction": DIRECTION},
+        ["query"],
+    ),
+    tool(
+        provider_evidence, "Inspect a visible current provider attribution by key.", {"key": STRING}, ["key"]
+    ),
+    tool(provider_status, "Check visible provider freshness and native coverage.", {}, []),
 ]
 FUNCTIONS = {
     fn.__name__: fn
     for fn in (
         analyze_impact,
+        plan_business_change,
+        explore_dependencies,
+        provider_status,
+        provider_evidence,
         index_status,
         expand_node,
         find_path,
@@ -423,12 +461,20 @@ def run(db, name, **args):
         raise ValueError("Unexpected or missing arguments")
     for key, value in args.items():
         spec = schema["properties"][key]
-        if spec["type"] == "integer":
+        if spec["type"] == "array":
+            valid = (
+                isinstance(value, list)
+                and len(value) <= 16
+                and all(isinstance(c, str) and c.strip() and len(c) <= 100 for c in value)
+            )
+        elif spec["type"] == "integer":
             valid = type(value) is int and spec["minimum"] <= value <= spec["maximum"]
         else:
             valid = isinstance(value, str) and bool(value.strip()) and len(value) <= 512
         if not valid or ("enum" in spec and value not in spec["enum"]):
             raise ValueError("Invalid " + key)
+    if db.in_transaction:
+        return FUNCTIONS[name](db, **args)
     with db:
         db.execute("BEGIN")
         return FUNCTIONS[name](db, **args)

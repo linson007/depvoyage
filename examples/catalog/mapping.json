@@ -1,0 +1,16 @@
+{
+  "capabilities": [{
+    "name": "partial order cancellation",
+    "entry": "capability:order cancellation",
+    "tickets": ["ORD-42"],
+    "policies": [{
+      "endpoint": "url:https://wms.example/release",
+      "decision": "blocks",
+      "conditions": ["paid","before_dispatch"],
+      "expires": "2030-12-31",
+      "page": "72",
+      "version": 3
+    }]
+  }],
+  "owners": {"url:https://wms.example/release": "default/warehouse"}
+}

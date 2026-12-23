@@ -5,6 +5,7 @@
 | If you want to… | Start here |
 | --- | --- |
 | Understand the product in five minutes | [Follow a customer request](#follow-a-customer-request) |
+| Plan a change with optional Graphify and Repowise exports | [Provider adapters, policy registry and dashboard](PROVIDERS.md) |
 | Understand what gets indexed and when | [System design](SYSTEM.md) |
 | Follow a compiler-resolved call | [Compiler analysis](COMPILER.md) |
 | Explore nested code decisions | [Directional slices](SLICES.md) |

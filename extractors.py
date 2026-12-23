@@ -4,7 +4,7 @@ import ast
 import json
 import re
 import symtable
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -125,7 +125,8 @@ class PythonGraph(Extract):
     def visit_FunctionDef(self, node):
         previous = self.in_function, self.guards, self.assigned
         self.assigned = {
-            n.id for n in ast.walk(node)
+            n.id
+            for n in ast.walk(node)
             if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and n not in self.nested_locals
         }
         self.in_function, self.guards = True, []
@@ -257,8 +258,9 @@ def python(path, source, regions=None, ports=None):
     versions = local_versions(tree, unreachable, literals, module, nested_locals)
     loops = resolved_loops(tree, literals)
     if ports is not None:
-        ports.extend(bindings(path, tree, versions, unreachable, loops, module=module,
-                              nested_locals=nested_locals))
+        ports.extend(
+            bindings(path, tree, versions, unreachable, loops, module=module, nested_locals=nested_locals)
+        )
     if regions is not None:
         regions.extend(python_regions(tree))
     visitor = PythonGraph(path, tree, versions, unreachable, loops, nested_locals)
@@ -293,7 +295,17 @@ def manifest(path, source):
         if not isinstance(row, dict):
             raise json.JSONDecodeError("Expected an object", line, 0)
         src, rel, dst = (row.get(k) for k in ("source", "relation", "target"))
-        if rel not in ("implements", "alias", "observed_call", "requires", "constraint", "maps_to"):
+        if rel not in (
+            "implements",
+            "alias",
+            "observed_call",
+            "requires",
+            "constraint",
+            "maps_to",
+            "owned_by",
+            "blocks",
+            "supports",
+        ):
             raise ValueError("Unknown manifest relation")
         if rel == "observed_call":
             if len(line) > 400:
@@ -312,6 +324,26 @@ def manifest(path, source):
                 raise ValueError("Expected a typed identifier")
             if node.startswith("url:") and endpoint(node[4:]) != node:
                 raise ValueError("Use canonical URLs")
+        if rel in ("blocks", "supports"):
+            conditions = row.get("conditions", [])
+            if (
+                not src.startswith("url:")
+                or not dst.startswith("capability:")
+                or len(line) > 400
+                or not isinstance(conditions, list)
+                or len(conditions) > 16
+                or not all(isinstance(c, str) and 0 < len(c) <= 100 for c in conditions)
+                or set(row) - {"source", "relation", "target", "conditions", "expires", "reference"}
+            ):
+                raise ValueError("Invalid endpoint policy")
+            if "expires" in row:
+                if not isinstance(row["expires"], str) or not re.fullmatch(
+                    r"\d{4}-\d{2}-\d{2}", row["expires"]
+                ):
+                    raise ValueError("Invalid policy expiry")
+                date.fromisoformat(row["expires"])
+        if rel == "owned_by" and not dst.startswith("team:"):
+            raise ValueError("Expected a team identifier")
         yield src, rel, dst, n
 
 

@@ -23,6 +23,9 @@ RUNTIME = "@runtime/observations.depvoyage.jsonl"
 SKIP = {
     "@runtime",
     ".depvoyage",
+    ".repowise",
+    ".repowise-workspace",
+    "graphify-out",
     ".agents",
     ".codex",
     ".git",
@@ -78,7 +81,7 @@ def index(
     with db:
         db.execute("BEGIN IMMEDIATE")
         parsers = ("yaml", "tree_sitter", "tree_sitter_java", "tree_sitter_go", "tree_sitter_typescript")
-        version = "21:" + "".join(str(int(find_spec(mod) is not None)) for mod in parsers)
+        version = "22:" + "".join(str(int(find_spec(mod) is not None)) for mod in parsers)
         compilers = {}
         if typescript:
             if not find_spec("tree_sitter") or not find_spec("tree_sitter_typescript"):
@@ -278,9 +281,7 @@ def store_file(db, path, data, digest, extra=(), *, gaps=None):
             if not 1 <= line <= len(lines):
                 raise ValueError("Invalid compiler location")
             db.execute("INSERT OR IGNORE INTO excerpts VALUES(?,?,?)", (path, line, lines[line - 1][:400]))
-        db.execute(
-            "INSERT INTO call_gaps VALUES(?,?,?)", (path, gaps["count"], json.dumps(gaps["samples"]))
-        )
+        db.execute("INSERT INTO call_gaps VALUES(?,?,?)", (path, gaps["count"], json.dumps(gaps["samples"])))
     for symbol, role, node, line in ports:
         db.execute("INSERT INTO bindings VALUES(?,?,?,?,?)", (path, symbol, role, node, line))
         db.execute("INSERT OR IGNORE INTO excerpts VALUES(?,?,?)", (path, line, lines[line - 1][:400]))
@@ -373,6 +374,7 @@ def main():
             flag = key if key in schema["required"] else "--" + key
             action.add_argument(
                 flag,
+                action="append" if spec["type"] == "array" else "store",
                 type=int if spec["type"] == "integer" else str,
                 default=argparse.SUPPRESS,
                 choices=spec.get("enum"),

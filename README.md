@@ -1,10 +1,12 @@
 # DepVoyage
 
-Trace a proposed change across repositories before writing code. DepVoyage indexes local sources into SQLite and exposes nine read-only tools over MCP. It runs locally without an LLM or a hosted database.
+Trace a proposed change across repositories before writing code. DepVoyage indexes local sources into SQLite and exposes thirteen read-only tools over MCP. It runs locally without an LLM or a hosted database.
 
 **Status** Local developer preview. DepVoyage finds candidate relationships. Review the cited evidence before treating a dependency as real.
 
 [Product walkthrough](architecture/README.md) · [System diagrams](architecture/SYSTEM.md) · [Roadmap](architecture/ROADMAP.md)
+
+[Plan a business change with Graphify and Repowise](architecture/PROVIDERS.md) · [Preview the interactive report](architecture/change-review.png)
 
 ## Quick start
 
@@ -91,6 +93,10 @@ Try this request against the demo.
 
 | MCP tool | Inputs | Result |
 |---|---|---|
+| `plan_business_change` | requirement, optional conditions, capability, mode, depth and field/type | [Review tasks, blockers, owners, unknowns and evidence](architecture/PROVIDERS.md#agent-interface) |
+| `explore_dependencies` | query, optional mode, direction and depth | Traverse native and provider evidence |
+| `provider_status` | none | Visible active and stale provider relationships |
+| `provider_evidence` | key | Source bindings and export reference for a current link |
 | `index_status` | none | Refresh time, visible Git revisions, file counts, errors and unresolved references |
 | `discover` | intent | [Semantic matches from locally embedded labels](architecture/DISCOVERY.md) |
 | `analyze_impact` | intent, optional depth | Ranked starting nodes and nearby evidence |
@@ -157,7 +163,7 @@ Repeat `--allow` to restrict returned evidence to exact top-level directories. O
 
 ### Add partner and runtime evidence
 
-Use a file ending in `.depvoyage.jsonl` with one JSON object per line. Use typed identifiers copied from a query. Supported relations are `alias`, `implements`, `constraint`, `maps_to`, `requires` and `observed_call`. Observations require an environment and timezone-aware timestamp. Keep observation lines within 400 characters.
+Use a file ending in `.depvoyage.jsonl` with one JSON object per line. Use typed identifiers copied from a query. Supported relations are `alias`, `implements`, `constraint`, `maps_to`, `requires`, `observed_call`, `owned_by`, `blocks` and `supports`. [Policy rules](architecture/PROVIDERS.md#business-capability-registry) are scoped to endpoint and capability. Observations require an environment and timezone-aware timestamp. Keep observation lines within 400 characters.
 
 ```json
 {"source":"field:Reservation.units","relation":"requires","target":"type:integer"}
