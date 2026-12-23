@@ -9,7 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
 
-from depvoyage import engine, git_sources, java_analysis, py_links
+from depvoyage import engine, git_sources, graph, java_analysis, py_links
 
 REVISIONS = {
     "boutique": {"GoogleCloudPlatform/microservices-demo": "097f332bca595d1fa12c1550cf993467bbf5dab3"},
@@ -29,7 +29,7 @@ COMPILER = dict(boutique="go", otel="go", spring="java", socks="java", medusa="t
 # Each row gives a source call site, the intended implementation and a symbol.
 # Service probes deliberately skip local client wrappers and generated stubs.
 B = "microservices-demo/src/"
-O = "opentelemetry-demo/src/"
+OTEL = "opentelemetry-demo/src/"
 S = "src/main/java/works/weave/socks/"
 ORDERS = "orders/" + S + "orders/controllers/OrdersController.java"
 P = "/src/main/java/org/springframework/samples/petclinic/"
@@ -59,9 +59,9 @@ PROBES = {
         ("local", B + "checkoutservice/main.go", 252, B + "checkoutservice/main.go", 376, "chargeCard"),
     ],
     "otel": [
-        ("service", O + "checkout/main.go", 476, O + "product-catalog/main.go", 388, "GetProduct"),
-        ("service", O + "checkout/main.go", 512, O + "payment/index.js", 12, "chargeServiceHandler"),
-        ("local", O + "checkout/main.go", 260, O + "checkout/main.go", 503, "chargeCard"),
+        ("service", OTEL + "checkout/main.go", 476, OTEL + "product-catalog/main.go", 388, "GetProduct"),
+        ("service", OTEL + "checkout/main.go", 512, OTEL + "payment/index.js", 12, "chargeServiceHandler"),
+        ("local", OTEL + "checkout/main.go", 260, OTEL + "checkout/main.go", 503, "chargeCard"),
     ],
     "socks": [
         ("service", ORDERS, 85, "payment/service.go", 41, "Authorise"),
@@ -186,7 +186,22 @@ def score(db, probe):
     )
     implementations = sorted({handler for (handler,) in routes})
     matched |= any(handler.endswith("." + symbol) for handler in implementations)
+    # Require a path visible through the same traversal exposed to MCP clients.
+    rpc_targets, spring_targets = [], []
+    for caller, rel, handler in db.execute(
+        """SELECT DISTINCT c.src,c.rel,h.dst FROM edges c JOIN edges h ON c.dst=h.src
+           WHERE c.path=? AND c.line=? AND h.path=?
+           AND ((c.rel='grpc_calls' AND h.rel IN ('grpc_go_handler','grpc_handler'))
+             OR (c.rel='webclient_calls' AND h.rel='spring_handler')) ORDER BY 1,2,3""",
+        (src, line, dst),
+    ):
+        path = graph.run(db, "find_path", node=caller, end=handler, direction="forward", depth=2)["evidence"]
+        if len(path) == 2 and path[0]["relation"] == rel and path[0]["line"] == line:
+            (rpc_targets if rel == "grpc_calls" else spring_targets).append(handler)
+    matched |= any(handler.endswith("." + symbol) for handler in rpc_targets + spring_targets)
     return dict(
+        spring_targets=spring_targets,
+        rpc_targets=rpc_targets,
         kind=kind,
         source=f"{src}:{line}",
         target=f"{dst}:{end}",

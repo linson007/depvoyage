@@ -372,10 +372,28 @@ def manifest(path, source):
         yield src, rel, dst, n
 
 
-def compiled(path, source, regions=None, flows=None):
+def compiled(path, source, regions=None, flows=None, ports=None):
     from depvoyage.languages import parse
 
-    return parse(path, source, regions, flows)
+    return parse(path, source, regions, flows, ports)
+
+
+def javascript(path, source):
+    from depvoyage.grpc_links import javascript as registrations
+
+    return registrations(path, source)
+
+
+def proto(path, source):
+    from depvoyage.grpc_links import proto as declarations
+
+    return declarations(path, source)
+
+
+def spring_application(path, source):
+    from depvoyage.spring_links import application
+
+    return application(path, source)
 
 
 def go_module(path, source):
@@ -385,6 +403,10 @@ def go_module(path, source):
 
 REGISTRY = {
     "go.mod": go_module,
+    "application.yml": spring_application,
+    "application.yaml": spring_application,
+    ".js": javascript,
+    ".proto": proto,
     "openapi.yml": openapi,
     "openapi.yaml": openapi,
     "openapi.json": openapi,
@@ -418,6 +440,10 @@ def extract(path, source, regions=None, ports=None, flows=None):
     fn = handler(path)
     if fn is python:
         return python(path, source, regions, ports, flows)
+    if fn is go_module and ports is not None:
+        from depvoyage.grpc_links import module
+
+        module(path, source, ports)
     if fn is compiled:
-        return list(fn(path, source, regions, flows))
+        return list(fn(path, source, regions, flows, ports))
     return list(fn(path, source))

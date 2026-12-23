@@ -229,8 +229,12 @@ Repeat `--allow` to restrict returned evidence to exact top-level directories. O
 
 ## What the graph represents
 
+**Index upgrade** Run your usual index command once after upgrading to format 26. It rebuilds earlier indexes. Rebuild and republish replicas from matching shards. Install [language dependencies](CONTRIBUTING.md#run-locally) for Go, Java, JavaScript registration parsing and YAML.
+
 - **Python** follows recognized routes, HTTP calls, topic publishers and subscribers, [imported functions](architecture/COMPILER.md#python-imports-and-argument-flow) and [local values and branch guards](architecture/SLICES.md#python-local-values).
 - **Java** recognizes common Spring mapping annotations, KafkaListener, kafkaTemplate.send and selected restTemplate methods. **TypeScript** recognizes consumer.subscribe and producer.send with literal topic objects, fetch and axios verbs. **Go** recognizes http.Get, Post and PostForm. These syntax patterns do not resolve receiver types or overloads.
+- **gRPC** links Go clients to registered Go methods and selected JavaScript `addService` handlers through the fully qualified service and method. It uses checked-in `*_grpc.pb.go` constants and `go.mod` within one top-level folder. Protobuf service declarations add contract evidence. Dynamic dispatch and generated files missing from the checkout can leave gaps.
+- **Spring WebClient** matches a builder call with a literal URI or string field default to the HTTP verb, service name and normalized controller path. Runtime configuration, custom URI builders and proxy rewrites may change the destination. [See the supported forms and limitations](architecture/PUBLIC_BENCHMARK.md#service-resolution).
 - **Configuration** connects literal `${key}` and Python os.getenv references to application.properties keys ending in .topic, _TOPIC, .url or _URL. Keep files in the same directory or use the conventional src/main/java and src/main/resources layout. No process secrets are read. Config links can be followed in either direction.
 - **Discovery** ranks up to five nodes by keyword overlap. Exact topic strings and URLs join sources. Separate clusters can share names. Markdown links provide documentary mentions. A mention alone cannot establish partner support.
 - **Native traversal** follows candidate effects from route to handler, publisher to topic to consumer, caller to callee, and input to derived value. Backward reverses those steps. Limits are 12 hops, 100 adjacent rows per node and 50 distinct facts per native traversal. [Combined queries](architecture/PROVIDERS.md#agent-interface) have separate limits. Inspect `truncated` and `parse_errors`. Missing links never prove safety.
@@ -256,7 +260,7 @@ The converter keeps the latest HTTP client span per service and URL, drops query
 
 [Seven-project public benchmark](architecture/PUBLIC_BENCHMARK.md) · [Raw results](benchmarks/public_results.json)
 
-Across nine pinned repositories the standard index recorded 20,893 files with nine parse errors. Optional compilers resolved four local helpers in the microservice examples. All nine selected cross-service calls remained unresolved. Review missing service boundaries manually before relying on an impact report.
+The [service benchmark rerun](benchmarks/service_results.json) recovered **7 of 9** selected cross-service calls, up from 0 on the same pinned sources. Both Sock Shop calls remain unresolved. Treat inferred links as candidates and review missing service boundaries manually.
 
 The [cross-repository evaluation](architecture/EVALUATION.md) traces Angular HTTP methods through OpenAPI v3 operations to inferred Java controller implementations. Run `.venv/bin/python -m benchmarks.benchmark_petclinic --fetch` with the optional compiler and language dependencies to reproduce it from two pinned public Git revisions.
 

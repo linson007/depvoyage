@@ -101,11 +101,18 @@ def call(node):
             return "calls_" + name.split(".")[1].lower().replace("form", ""), "url", value
 
 
-def parse(path, source, regions=None, flows=None):
+def parse(path, source, regions=None, flows=None, ports=None):
     language = {".java": "java", ".go": "go", ".ts": "typescript"}[Path(path).suffix]
     tree = parser(language).parse(source.encode())
     if tree.root_node.has_error:
         raise SyntaxError(path)
+
+    if language == "go" and ports is not None and any(
+        key in source for key in ("Client", "Server", "FullMethodName", "context.Context")
+    ):
+        from depvoyage.grpc_links import go
+
+        go(path, tree.root_node, ports)
 
     if flows is not None:
         from depvoyage.structured_flow import graphs
@@ -149,6 +156,11 @@ def parse(path, source, regions=None, flows=None):
                             target = "route:" + name[:-7].upper() + " /" + route.lstrip("/")
                         yield scope, "handles", target or f"unresolved:{scope}:{n}", n
         elif node.type in ("method_invocation", "call_expression"):
+            if language == "java" and text(field(node, "name")) == "uri":
+                from depvoyage.spring_links import webclient
+
+                for target, location in webclient(node):
+                    yield scope, "webclient_calls", target, location
             result = call(node)
             if result:
                 rel, kind, value = result

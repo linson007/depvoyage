@@ -20,6 +20,13 @@ from depvoyage.semantic import discover
 
 REVERSE = {"consumes", "handles", "mentions"}
 PROVENANCE = {
+    "webclient_calls": "inferred",
+    "application_name": "configuration",
+    "spring_handler": "inferred",
+    "declares_rpc": "contract",
+    "grpc_calls": "inferred",
+    "grpc_handler": "inferred",
+    "grpc_go_handler": "inferred",
     **{key: "compiler" for key in ("ts_calls", "ts_flows", "ts_controls", "ts_returns", "ts_http")},
     **{
         key: "contract"

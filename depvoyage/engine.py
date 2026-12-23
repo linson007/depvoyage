@@ -16,14 +16,16 @@ from depvoyage import (
     git_sources,
     go_analysis,
     graph,
+    grpc_links,
     incidents,
     java_analysis,
     semantic,
+    spring_links,
     ts_analysis,
 )
 from depvoyage.extractors import extract, supported
 
-INDEX_FORMAT = "25"
+INDEX_FORMAT = "26"
 RUNTIME = "@runtime/observations.depvoyage.jsonl"
 INCIDENTS = "@incidents/runtime.incident.jsonl"
 SKIP = {
@@ -61,6 +63,7 @@ def index(
 ):
     db.executescript("""
         CREATE TABLE IF NOT EXISTS bindings(path TEXT, symbol TEXT, role TEXT, node TEXT, line INTEGER);
+        CREATE INDEX IF NOT EXISTS grpc_facts ON bindings(role) WHERE role GLOB 'rpc_*';
         CREATE INDEX IF NOT EXISTS binding_file ON bindings(path);
         CREATE INDEX IF NOT EXISTS binding_symbol ON bindings(symbol,role);
         CREATE INDEX IF NOT EXISTS binding_node ON bindings(node,role);
@@ -84,6 +87,10 @@ def index(
         CREATE TABLE IF NOT EXISTS call_gaps(path TEXT PRIMARY KEY, total INTEGER, samples TEXT);
         CREATE TABLE IF NOT EXISTS files(path TEXT PRIMARY KEY, digest TEXT, error TEXT);
         CREATE TABLE IF NOT EXISTS edges(path TEXT, src TEXT, rel TEXT, dst TEXT, line INTEGER);
+        CREATE INDEX IF NOT EXISTS grpc_derived ON edges(rel) WHERE rel IN ('grpc_calls','grpc_go_handler');
+        CREATE INDEX IF NOT EXISTS spring_derived ON edges(rel) WHERE rel='spring_handler';
+        CREATE INDEX IF NOT EXISTS spring_apps ON edges(rel) WHERE rel='application_name';
+        CREATE INDEX IF NOT EXISTS http_handlers ON edges(rel) WHERE rel='handles';
         CREATE INDEX IF NOT EXISTS outgoing ON edges(src);
         CREATE INDEX IF NOT EXISTS incoming ON edges(dst);
         CREATE INDEX IF NOT EXISTS origin ON edges(path);
@@ -146,6 +153,9 @@ def index(
             db.execute("DELETE FROM revisions")
             db.execute("DELETE FROM changes_at_head")
             changed, removed = refresh_files(db, root, compilers)
+        if changed or removed:
+            grpc_links.resolve(db)
+            spring_links.resolve(db)
         model_key = semantic.REVISION if embeddings else "disabled"
         if db.execute("SELECT value FROM metadata WHERE key='model'").fetchone() != (model_key,):
             db.execute("UPDATE concepts SET vector=NULL WHERE vector IS NOT NULL")
@@ -322,7 +332,7 @@ def store_file(db, path, data, digest, extra=(), *, gaps=None):
     for symbol, role, node, line in ports:
         db.execute("INSERT INTO bindings VALUES(?,?,?,?,?)", (path, symbol, role, node, line))
         db.execute("INSERT OR IGNORE INTO excerpts VALUES(?,?,?)", (path, line, lines[line - 1][:400]))
-        if role == "py_calls":
+        if role in ("py_calls", "rpc_client", "rpc_method"):
             db.executemany(
                 "INSERT OR IGNORE INTO words VALUES(?,?,?)", ((path, t, node) for t in graph.terms(node))
             )
