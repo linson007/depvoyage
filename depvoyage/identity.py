@@ -12,7 +12,11 @@ SCOPE = "depvoyage:read"
 
 def folders_for_token(policy, token, principal=None):
     """All trust material is operator-supplied. JWT headers never select a network location."""
-    if not isinstance(policy, dict) or set(policy) != {"issuer", "audience", "subjects", "jwks"}:
+    required = {"issuer", "audience", "subjects", "jwks"}
+    if not isinstance(policy, dict) or not required <= set(policy) <= required | {
+        "max_token_seconds",
+        "revoked_jti",
+    }:
         raise ValueError("Invalid issuer policy")
     issuer, audience = policy["issuer"], policy["audience"]
     if not isinstance(issuer, str) or not isinstance(audience, str) or not audience.strip():
@@ -63,6 +67,18 @@ def folders_for_token(policy, token, principal=None):
         raise PermissionError("Missing identity")
     if not all(type(claims[k]) is int for k in ("iat", "exp")) or claims["exp"] <= claims["iat"]:
         raise PermissionError("Invalid lifetime")
+    maximum = policy.get("max_token_seconds", 3600)
+    revoked = policy.get("revoked_jti", [])
+    if type(maximum) is not int or maximum <= 0 or claims["exp"] - claims["iat"] > maximum:
+        raise PermissionError("Token lifetime exceeds policy")
+    if "nbf" in claims and type(claims["nbf"]) is not int:
+        raise PermissionError("Invalid token start time")
+    if (
+        not isinstance(revoked, list)
+        or not all(isinstance(j, str) for j in revoked)
+        or claims["jti"] in revoked
+    ):
+        raise PermissionError("Revoked token or invalid policy")
     if principal is not None:
         principal["caller_id"] = hashlib.sha256(json.dumps([issuer, claims["sub"]]).encode()).hexdigest()
     return policy["subjects"][claims["sub"]]

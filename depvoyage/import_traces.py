@@ -61,7 +61,14 @@ if __name__ == "__main__":
     parser.add_argument("export", type=Path)
     parser.add_argument("--environment", required=True)
     args = parser.parse_args()
-    rows = list(observations(json.loads(args.export.read_text()), args.environment))
+    from depvoyage.json_util import read_artifact
+
+    try:
+        rows = list(observations(json.loads(read_artifact(args.export)), args.environment))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError) as exc:
+        parser.error(
+            f"Invalid telemetry export ({type(exc).__name__}). Check required fields and batch size."
+        )
     if not rows:
         sys.exit("No matching HTTP client spans")
     for item in rows:

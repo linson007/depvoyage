@@ -11,6 +11,8 @@ from urllib.parse import urlsplit
 from depvoyage import deployment, flow
 from depvoyage.contracts import openapi
 from depvoyage.java_context import maven
+from depvoyage.packages import MANIFESTS, dependencies
+from depvoyage.json_util import unique
 from depvoyage.py_links import bindings, local_versions, resolved_loops
 from depvoyage.regions import python_regions
 
@@ -154,7 +156,7 @@ class PythonGraph(Extract):
         self.versions = versions
         super().__init__(path)
         self.path = path
-        self.clients = {"client", "self.client", "requests", "httpx", "requests.Session()"}
+        self.clients = {"client", "self.client", "requests", "httpx", "requests.Session()", "httpx.Client()", "httpx.AsyncClient()"}
         self.producers = set()
         self.routers = {"app": "", "router": ""}
         for stmt in ast.walk(tree):
@@ -397,7 +399,10 @@ def manifest(path, source):
     for n, line in enumerate(source.split("\n"), 1):
         if not line.strip():
             continue
-        row = json.loads(line)
+        try:
+            row = json.loads(line, object_pairs_hook=unique)
+        except json.JSONDecodeError as exc:
+            raise json.JSONDecodeError(exc.msg, source, sum(len(part)+1 for part in source.split("\n")[:n-1])+exc.pos) from exc
         if not isinstance(row, dict):
             raise json.JSONDecodeError("Expected an object", line, 0)
         src, rel, dst = (row.get(k) for k in ("source", "relation", "target"))
@@ -493,8 +498,33 @@ def spring_application(path, source, profile=None):
 
 
 def go_module(path, source):
-    # Invalidation input to the Go compiler. No unscoped graph links.
-    return []
+    return dependencies(path, source)
+
+
+def avro_lines(source):
+    """Locate only direct fields of the outer record in validated JSON."""
+    stack = []
+    key = None
+    lines = {}
+    line = 1
+    for match in re.finditer(r'"(?:\\.|[^"\\])*"|[{}\[\]\n:,]', source):
+        token = match[0]
+        if token == "\n":
+            line += 1
+        elif token in "[{":
+            stack.append("fields" if stack == ["{"] and key == "fields" and token == "[" else token)
+            key = None
+        elif token in "]}":
+            stack.pop()
+            key = None
+        elif token == ",":
+            key = None
+        elif token.startswith('"'):
+            if key is None:
+                key = json.loads(token)
+            elif key == "name" and stack == ["{", "fields", "{"]:
+                lines[json.loads(token)] = line
+    return lines
 
 
 def avro_schema(path, source):
@@ -510,6 +540,7 @@ def avro_schema(path, source):
                 fields = document.get("fields", [])
                 if not isinstance(fields, list):
                     raise ValueError("Expected an Avro field list")
+                locations = avro_lines(source)
                 for item in fields:
                     if isinstance(item, dict) and isinstance(item.get("name"), str) and "type" in item:
                         label = item["name"]
@@ -521,13 +552,13 @@ def avro_schema(path, source):
                             typ = "|".join(typ)
                         if not isinstance(typ, str) or not re.fullmatch(r"[.\w|]+", typ):
                             continue
-                        match = re.search(r'"name"\s*:\s*' + re.escape(json.dumps(label)), source)
-                        line = source.count("\n", 0, match.start()) + 1 if match else 1
+                        line = locations.get(label, 1)
                         yield "avro:" + full, "declares_field", f"field:{path}#{full}.{label}", line
                         yield f"field:{path}#{full}.{label}", "declares_type", "type:" + typ, line
 
 
 REGISTRY = {
+    **dict.fromkeys(MANIFESTS, dependencies),
     ".avsc": avro_schema,
     "pom.xml": maven,
     "go.mod": go_module,

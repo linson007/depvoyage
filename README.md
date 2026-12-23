@@ -297,7 +297,20 @@ Repeat `--allow` to restrict returned evidence to exact top-level directories. O
 
 ## What the graph represents
 
-**Index upgrade** Run your usual index command once after upgrading to format 31. It rebuilds earlier indexes. Rebuild and republish replicas from matching shards. Install [language dependencies](CONTRIBUTING.md#run-locally) for Go, Java, JavaScript registration parsing and YAML.
+### Choosing what to index
+
+Run these commands from the project checkout. Replace the example path with your source folder. Each refresh uses the filters you pass that time.
+
+```sh
+python3 -m depvoyage --db local.sqlite index example --include build --exclude vendor
+python3 -m depvoyage --db local.sqlite index_status
+```
+
+Repeat `--exclude` to skip directory names anywhere in the tree. Use `--include` for `build`, `dist`, `venv` or `node_modules` when they contain source. Exclusions take priority. Add `--fast` to successive filesystem runs to skip unchanged non-compiler files using device, inode, mode, size, modification time and change time. Omit it on filesystems with unreliable timestamps or for a full content check. Git mode uses commit IDs.
+
+Direct dependency edges cover literal requirements, PEP 621 project dependencies, npm runtime, optional and peer declarations, Go requirements and common Gradle coordinates alongside Maven. JSON and TOML citations identify the manifest as a whole. Versions, build logic, transitive dependencies and environment markers need manual review. Python 3.9 and 3.10 need `tomli` for pyproject files. See [accuracy and limitations](architecture/ACCURACY.md).
+
+**Index upgrade** Run your usual index command once after upgrading to format 32. It rebuilds earlier indexes. Rebuild and republish replicas from matching shards. Install [language dependencies](CONTRIBUTING.md#run-locally) for Go, Java, JavaScript registration parsing and YAML.
 
 - **Python** follows recognized routes, HTTP calls, topic publishers and subscribers, [imported functions](architecture/COMPILER.md#python-imports-and-argument-flow) and [local values and branch guards](architecture/SLICES.md#python-local-values).
 - **Java** recognizes common Spring mapping annotations, KafkaListener, kafkaTemplate.send and selected restTemplate methods. **TypeScript** recognizes consumer.subscribe and producer.send with literal topic objects, fetch and axios verbs. **Go** recognizes http.Get, Post and PostForm. These syntax patterns do not resolve receiver types or overloads.

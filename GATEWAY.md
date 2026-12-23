@@ -66,3 +66,15 @@ python3 -m depvoyage.http_gateway --db "$DB" --policy "$UID_POLICY" --audit "$AU
 The service binds to 127.0.0.1. Terminate TLS at a trusted reverse proxy, preserve the public Host, enforce body, rate and timeout limits, and disable logging of authorization headers and request bodies. Expose POST `/mcp` and GET `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-protected-resource`. Any Origin header must exactly match the configured origin. The external authorization server handles client registration, interactive sign-in and token issuance. Use a short-lived access token in the Authorization bearer header. Never place credentials in URLs.
 
 This stateless [MCP HTTP transport](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports) accepts JSON requests with Accept listing both application/json and text/event-stream. It supports version 2025-06-18, JSON responses and 202 for accepted notifications. GET streams are disabled. [Resource discovery](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization) points to the configured issuer. Verify user revocation, key rollover and audit availability with the actual proxy and identity provider before rollout.
+
+## Limit tools and check service health
+
+A UID or federated subject may keep its existing folder array for all tools or use an object like this one.
+
+```json
+{"users":{"1001":{"folders":["orders"],"tools":["index_status","find_path"]}}}
+```
+
+Both folder lists and tool lists intersect when federation is enabled. Clients see only allowed tools. Request `GET /health` with the same bearer token and `index_status` permission for visible file and parse error counts, mode and last completed refresh. Expose that path only through the same protected proxy. Monitor the timestamp separately because a successful read can serve a stale snapshot.
+
+Use one writer per audit path. Each record is flushed to disk. At 64 MiB the gateway renames the segment with a timestamp and starts a new private file. Archive or delete completed segments under your retention policy and monitor free space. Rotation alone does not cap total disk use.

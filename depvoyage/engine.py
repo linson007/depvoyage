@@ -14,6 +14,7 @@ from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from depvoyage.packages import MANIFESTS
 from depvoyage import (
     __version__,
     context,
@@ -35,7 +36,7 @@ from depvoyage import (
 )
 from depvoyage.extractors import PROFILE_FILE, extract, supported
 
-INDEX_FORMAT = "31"
+INDEX_FORMAT = "32"
 RUNTIME = "@runtime/observations.depvoyage.jsonl"
 INCIDENTS = "@incidents/runtime.incident.jsonl"
 SKIP = {
@@ -58,15 +59,15 @@ SKIP = {
 }
 
 
-def sources(root, skipped=None):
+def sources(root, skipped=None, skip=SKIP):
     def fail(error):
         raise error
 
     for directory, dirs, names in os.walk(root, onerror=fail):
         if skipped is not None:
-            for name in SKIP.intersection(dirs):
+            for name in skip.intersection(dirs):
                 skipped["folders"][name] = skipped["folders"].get(name, 0) + 1
-        dirs[:] = sorted(set(dirs) - SKIP)
+        dirs[:] = sorted(set(dirs) - skip)
         for name in sorted(names):
             if supported(str((Path(directory) / name).relative_to(root))):
                 yield Path(directory) / name
@@ -90,7 +91,16 @@ def index(
     pins=(),
     profile=None,
     generated=None,
+    include=(),
+    exclude=(),
+    fast=False,
+    checkouts=(),
 ):
+    if set(include) - {"venv", "build", "dist", "node_modules"}:
+        raise ValueError("Can include only venv, build, dist or node_modules")
+    if any(not name or "/" in name or name in (".", "..") for name in exclude):
+        raise ValueError("Exclude expects a directory name")
+    skip = SKIP.difference(include).union(exclude)
     db.executescript("""
         CREATE TABLE IF NOT EXISTS spring_settings(path TEXT,src TEXT,rel TEXT,dst TEXT,line INTEGER);
         CREATE INDEX IF NOT EXISTS spring_setting_paths ON spring_settings(path);
@@ -127,6 +137,7 @@ def index(
         CREATE TABLE IF NOT EXISTS revisions(prefix TEXT PRIMARY KEY, head TEXT);
         CREATE TABLE IF NOT EXISTS excerpts(path TEXT, line INTEGER, body TEXT, PRIMARY KEY(path,line));
         CREATE TABLE IF NOT EXISTS call_gaps(path TEXT PRIMARY KEY, total INTEGER, samples TEXT);
+        CREATE TABLE IF NOT EXISTS file_stats(path TEXT PRIMARY KEY, signature TEXT);
         CREATE TABLE IF NOT EXISTS files(path TEXT PRIMARY KEY, digest TEXT, error TEXT);
         CREATE TABLE IF NOT EXISTS edges(path TEXT, src TEXT, rel TEXT, dst TEXT, line INTEGER);
         CREATE INDEX IF NOT EXISTS deploy_derived ON edges(rel) WHERE rel='selects_workload';
@@ -165,6 +176,7 @@ def index(
             "tree_sitter_go",
             "tree_sitter_typescript",
             "tree_sitter_kotlin",
+            "tomllib" if sys.version_info >= (3, 11) else "tomli",
         )
         version = INDEX_FORMAT + ":" + "".join(str(int(find_spec(mod) is not None)) for mod in parsers)
         if generated and not git_mode:
@@ -176,33 +188,68 @@ def index(
                 raise ValueError("Expected one Spring profile name")
             version += ":profile=" + profile
         db.execute("INSERT OR REPLACE INTO metadata VALUES('spring_profile',?)", (profile or "",))
+        version += f":py{sys.version_info.major}.{sys.version_info.minor}"
+        if skip != SKIP:
+            version += ":filters=" + hashlib.sha256(json.dumps(sorted(skip)).encode()).hexdigest()
+        base_version = version
         if code:
             version += ":code"
         compilers = {}
+        compiler_versions = {}
         if typescript:
             if not find_spec("tree_sitter") or not find_spec("tree_sitter_typescript"):
                 raise ValueError("Install requirements/languages.txt for --typescript")
-            version += ":ts2"
+            compiler_versions[".ts"] = "ts2"
             compilers[".ts"] = ts_analysis.compile_files
         if go:
             if not find_spec("tree_sitter") or not find_spec("tree_sitter_go"):
                 raise ValueError("Install requirements/languages.txt for --go")
-            version += ":go5"
+            compiler_versions[".go"] = "go5"
             compilers[".go"] = go_analysis.compile_files
         if java or java_modules:
             if not find_spec("tree_sitter") or not find_spec("tree_sitter_java"):
                 raise ValueError("Install requirements/languages.txt for --java")
-            version += ":java-modules1" if java_modules else ":java2"
+            compiler_versions[".java"] = "java-modules1" if java_modules else "java2"
             if groups:
-                version += ":" + hashlib.sha256(json.dumps(groups, sort_keys=True).encode()).hexdigest()
+                compiler_versions[".java"] += (
+                    ":" + hashlib.sha256(json.dumps(groups, sort_keys=True).encode()).hexdigest()
+                )
             compilers[".java"] = java_analysis.compile_files
             if java_modules:
                 helper = stack.enter_context(TemporaryDirectory())
                 compilers[".java"] = partial(java_analysis.compile_files, helper=helper)
+        version += "".join(":" + value for value in compiler_versions.values())
+        previous = db.execute("SELECT value FROM metadata WHERE key='extractors'").fetchone()
+        refresh_suffixes = set()
+        populate_code = False
+        old_metadata = dict(db.execute("SELECT key,value FROM metadata"))
+        if (
+            not git_mode
+            and previous
+            and previous[0] != version
+            and old_metadata.get("filesystem_base") == base_version
+        ):
+            # Compiler evidence belongs to one language. Invalidate only those
+            # units whose compiler settings changed, retaining other facts.
+            refresh_suffixes = set(json.loads(old_metadata["compilers"])) - set(compilers)
+            for suffix, marker in compiler_versions.items():
+                if ":" + marker + ":" not in previous[0] + ":":
+                    refresh_suffixes.add(suffix)
+            # A grouped Java build also carries the group digest.
+            if ".java" in compilers and not previous[0].endswith(":" + compiler_versions[".java"]):
+                refresh_suffixes.add(".java")
+            populate_code = code and not context.active(db)
+            if not code and context.active(db):
+                context.clear(db)
+            db.execute("UPDATE metadata SET value=? WHERE key='extractors'", (version,))
+        elif previous and not code and previous[0].replace(":code", "") == version and context.active(db):
+            context.clear(db)
+            db.execute("UPDATE metadata SET value=? WHERE key='extractors'", (version,))
         if db.execute("SELECT value FROM metadata WHERE key='extractors'").fetchone() != (version,):
             context.clear(db)
             db.execute("DELETE FROM occurrences")
             for table in (
+                "file_stats",
                 "spring_settings",
                 "spring_specs",
                 "revisions",
@@ -221,9 +268,11 @@ def index(
                 db.execute(f"DELETE FROM {table}")
             db.execute("INSERT OR REPLACE INTO metadata VALUES('extractors',?)", (version,))
         context.configure(db, code)
+        if git_mode or not fast:
+            db.execute("DELETE FROM file_stats")
         if git_mode:
             db.execute("DELETE FROM metadata WHERE key='skipped'")
-            changed, removed = refresh_git(db, root, compilers, java_modules, pins)
+            changed, removed = refresh_git(db, root, compilers, java_modules, pins, skip, checkouts)
             added, expired = springdoc.refresh(db, generated)
             changed += added
             removed += expired
@@ -236,7 +285,9 @@ def index(
             db.execute("DELETE FROM revisions")
             db.execute("DELETE FROM occurrences")
             db.execute("DELETE FROM changes_at_head")
-            changed, removed = refresh_files(db, root, compilers, java_modules)
+            changed, removed = refresh_files(
+                db, root, compilers, java_modules, skip, fast, refresh_suffixes, populate_code
+            )
 
         if changed or removed:
             if profile:
@@ -259,6 +310,7 @@ def index(
         metadata = {
             "refreshed_at": datetime.now(timezone.utc).isoformat(),
             "mode": "git" if git_mode else "filesystem",
+            "filesystem_base": "" if git_mode else base_version,
             "compilers": json.dumps(sorted(compilers)),
             "java_diagnostics": "enabled" if java or java_modules else "disabled",
             "go_diagnostics": "enabled" if go else "disabled",
@@ -285,19 +337,57 @@ def compilation_unit(path, java_modules=False):
     return (source_suffix(path), path.partition("/")[0] if "/" in path else "")
 
 
-def refresh_files(db, root, compilers, java_modules=False):
+def refresh_files(
+    db, root, compilers, java_modules=False, skip=SKIP, fast=False, refresh_suffixes=(), populate_code=False
+):
+    stats = dict(db.execute("SELECT path,signature FROM file_stats")) if fast else {}
     old = dict(db.execute("SELECT path,digest FROM files"))
     changed = 0
     units = {}
     dirty = set()
     skipped = {"folders": {}, "unsupported_files": 0}
-    for file in sources(root, skipped):
+    for file in sources(root, skipped, skip):
         path = str(file.relative_to(root))
         if not file.is_file() or file.is_symlink() or root not in file.resolve().parents:
             continue
-        data = file.read_bytes()
+        try:
+            cached = (
+                fast
+                and source_suffix(path) not in compilers
+                and source_suffix(path) not in refresh_suffixes
+                and not populate_code
+            )
+            if cached:
+                info = file.stat()
+                signature = str(
+                    (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns, info.st_mode)
+                )
+                if old.get(path) and signature == stats.get(path):
+                    del old[path]
+                    continue
+            data = file.read_bytes()
+        except OSError as exc:
+            old.pop(path, None)
+            clear(db, path)
+            db.execute(
+                "INSERT INTO files VALUES(?,?,?)", (path, "", type(exc).__name__ + ": cannot read file")
+            )
+            changed += 1
+            if source_suffix(path) in compilers:
+                dirty.add(compilation_unit(path, java_modules))
+            continue
         digest = hashlib.sha256(data).hexdigest()
-        modified = old.pop(path, None) != digest
+        modified = old.pop(path, None) != digest or source_suffix(path) in refresh_suffixes
+        if populate_code and not modified and path.endswith(context.SUFFIXES):
+            try:
+                source = data.decode().replace("\r\n", "\n").replace("\r", "\n")
+            except UnicodeDecodeError:
+                pass
+            else:
+                regions = db.execute(
+                    "SELECT start,end,kind,name FROM regions WHERE path=? ORDER BY rowid", (path,)
+                )
+                context.add(db, path, source, regions)
         if source_suffix(path) in compilers:
             unit = compilation_unit(path, java_modules)
             units.setdefault(unit, {})[path] = data
@@ -306,6 +396,8 @@ def refresh_files(db, root, compilers, java_modules=False):
         elif modified:
             store_file(db, path, data, digest)
             changed += 1
+        if cached:
+            db.execute("INSERT OR REPLACE INTO file_stats VALUES(?,?)", (path, signature))
     db.execute("INSERT OR REPLACE INTO metadata VALUES('skipped',?)", (json.dumps(skipped, sort_keys=True),))
     for path in old:
         if source_suffix(path) in compilers:
@@ -316,8 +408,12 @@ def refresh_files(db, root, compilers, java_modules=False):
     return changed, len(old)
 
 
-def refresh_git(db, root, compilers, java_modules=False, pins=()):
-    repos = git_sources.repositories(root, SKIP)
+def refresh_git(db, root, compilers, java_modules=False, pins=(), skip=SKIP, checkouts=()):
+    repos = git_sources.repositories(root, skip)
+    if checkouts:
+        if not pins or "" in repos or any(name + "/" not in repos for name in checkouts):
+            raise ValueError("Selected deployments require matching pinned checkouts")
+        repos = {name + "/": repos[name + "/"] for name in sorted(checkouts)}
     revisions = dict(db.execute("SELECT prefix,head FROM revisions"))
     # A filesystem index or a switch between single and multiple checkouts
     # has a different path namespace. Reconcile all paths in that case.
@@ -350,8 +446,8 @@ def refresh_git(db, root, compilers, java_modules=False, pins=()):
         ):
             previous = None
             stale.update(path for (path,) in db.execute("SELECT path FROM files") if path.startswith(prefix))
-        git_sources.index_changes(db, repo, prefix, head, SKIP)
-        entries = git_sources.changes(repo, previous, head, SKIP)
+        git_sources.index_changes(db, repo, prefix, head, skip)
+        entries = git_sources.changes(repo, previous, head, skip)
         if compilers:
             entries = list(entries)
             dirty = {
@@ -361,7 +457,7 @@ def refresh_git(db, root, compilers, java_modules=False, pins=()):
             }
             # A deletion can invalidate facts whose evidence lives in an unchanged caller.
             if dirty:
-                snapshot = git_sources.changes(repo, None, head, SKIP) if previous else entries
+                snapshot = git_sources.changes(repo, None, head, skip) if previous else entries
                 selected = [
                     (name, oid)
                     for name, oid in snapshot
@@ -445,6 +541,14 @@ def store_file(db, path, data, digest, extra=(), *, gaps=None):
             db.executemany("INSERT INTO regions VALUES(?,?,?,?,?)", ((path, *r) for r in regions))
     except (ValueError, SyntaxError, RecursionError, ImportError) as exc:
         edges, ports, error = [], [], type(exc).__name__
+        if isinstance(exc, SyntaxError):
+            error += f" at line {exc.lineno or '?'}: {exc.msg[:180]}"
+        elif isinstance(exc, UnicodeDecodeError):
+            error += f" at byte {exc.start}: {exc.reason}"
+        elif isinstance(exc, ImportError):
+            error += f": missing parser {exc.name or 'dependency'}"
+        elif isinstance(exc, json.JSONDecodeError):
+            error += f" at line {exc.lineno}: {exc.msg[:180]}"
     if source is not None:
         context.add(db, path, source, regions)
     db.execute("INSERT INTO files VALUES(?,?,?)", (path, digest, error))
@@ -452,6 +556,7 @@ def store_file(db, path, data, digest, extra=(), *, gaps=None):
     if (ports or edges) and (
         deployment.manifest(path)
         or path.endswith(".avsc")
+        or Path(path).name in MANIFESTS | {"go.mod"}
         or Path(path).name in ("pom.xml", "application.yml", "application.yaml")
     ):
         # Configuration and schema lines may contain unrelated private values.
@@ -489,6 +594,7 @@ def store_edge(db, path, src, rel, dst, line):
 def clear(db, path):
     context.clear(db, path)
     for table in (
+        "file_stats",
         "spring_settings",
         "spring_specs",
         "words",
@@ -599,6 +705,13 @@ def main():
     actions = parser.add_subparsers(required=True, dest="action")
     indexing = actions.add_parser("index")
     indexing.add_argument("root", type=Path)
+    indexing.add_argument("--include", action="append", default=[], help="Re-enable a skipped directory name")
+    indexing.add_argument(
+        "--exclude", action="append", default=[], help="Skip this directory name (repeatable)"
+    )
+    indexing.add_argument(
+        "--fast", action="store_true", help="Trust unchanged filesystem metadata for non-compiler inputs"
+    )
     indexing.add_argument("--go", action="store_true", help="Resolve Go packages with go/types")
     indexing.add_argument(
         "--java-modules", action="store_true", help="Run javac separately per src/<set>/java tree"
@@ -666,36 +779,51 @@ def main():
                 pins=args.revision,
                 profile=args.spring_profile,
                 generated=args.springdoc,
+                include=args.include,
+                exclude=args.exclude,
+                fast=args.fast,
             )
             result.update(report)
     else:
         if not args.db.is_file():
             parser.error("Database missing. Run index first.")
-        db = sqlite3.connect(args.db.resolve().as_uri() + "?mode=ro", uri=True)
-        try:
-            require_current_index(db)
-        except (ValueError, sqlite3.Error) as exc:
-            parser.error(str(exc))
-        graph.restrict(db, args.allow)
-        if args.action == "serve":
-            for line in sys.stdin:
-                try:
-                    reply = dispatch(db, json.loads(line))
-                except json.JSONDecodeError:
-                    reply = {
-                        "jsonrpc": "2.0",
-                        "id": None,
-                        "error": {"code": -32700, "message": "Parse error"},
-                    }
-                if reply:
-                    print(json.dumps(reply), flush=True)
-            return
-        kwargs = vars(args).copy()
-        del kwargs["db"], kwargs["action"], kwargs["allow"]
-        try:
-            result = graph.run(db, "analyze_impact" if args.action == "query" else args.action, **kwargs)
-        except ValueError as exc:
-            parser.error(str(exc))
+        with closing(sqlite3.connect(args.db.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            try:
+                require_current_index(db)
+            except (ValueError, sqlite3.Error) as exc:
+                parser.error(str(exc))
+            graph.restrict(db, args.allow)
+            if args.action == "serve":
+                for line in sys.stdin:
+                    try:
+                        request = None
+                        request = json.loads(line)
+                        reply = dispatch(db, request)
+                    except (json.JSONDecodeError, RecursionError):
+                        reply = {
+                            "jsonrpc": "2.0",
+                            "id": None,
+                            "error": {"code": -32700, "message": "Parse error"},
+                        }
+                    except Exception:
+                        if db.in_transaction:
+                            db.rollback()
+                        if isinstance(request, dict) and "id" not in request:
+                            continue
+                        reply = {
+                            "jsonrpc": "2.0",
+                            "id": request.get("id") if isinstance(request, dict) else None,
+                            "error": {"code": -32603, "message": "Request failed"},
+                        }
+                    if reply:
+                        print(json.dumps(reply), flush=True)
+                return
+            kwargs = vars(args).copy()
+            del kwargs["db"], kwargs["action"], kwargs["allow"]
+            try:
+                result = graph.run(db, "analyze_impact" if args.action == "query" else args.action, **kwargs)
+            except ValueError as exc:
+                parser.error(str(exc))
     print(json.dumps(result, indent=2))
 
 

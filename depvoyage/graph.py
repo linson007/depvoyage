@@ -75,7 +75,7 @@ LIMIT = 50
 SEARCH_LIMIT = 5000
 COVERAGE = (
     "Static analysis can miss dynamic calls and unsupported syntax. Only registered file types "
-    "are analyzed. Skipped directories include build, dist, venv, .venv and node_modules."
+    "are analyzed. By default, skipped directories include build, dist, venv, .venv and node_modules."
 )
 
 
@@ -175,14 +175,22 @@ def walk(db, seeds, depth, direction="both", end=None, *, code_only=False, relat
     queue = deque((node, False, []) for node in seeds[:5])
     seen = {(node, False) for node in seeds[:5]}
     facts = {}
-    limited = len(seeds) > 5
+    reasons = {"seed_limit"} if len(seeds) > 5 else set()
+
+    def known(node):
+        return bool(
+            db.execute("SELECT 1 FROM edges WHERE src=? OR dst=? LIMIT 1", (node, node)).fetchone()
+            or db.execute(
+                "SELECT 1 FROM bindings WHERE node=? AND role NOT IN ('reexport','http_route') LIMIT 1",
+                (node,),
+            ).fetchone()
+        )
+
     found = None
     budget = SEARCH_LIMIT if scan or end is not None else LIMIT
     while queue:
         node, boundary, trail = queue.popleft()
-        if node == end and (
-            trail or db.execute("SELECT 1 FROM edges WHERE src=? OR dst=? LIMIT 1", (node, node)).fetchone()
-        ):
+        if node == end and (trail or known(node)):
             found = trail
             break
         rows = db.execute(
@@ -192,7 +200,7 @@ def walk(db, seeds, depth, direction="both", end=None, *, code_only=False, relat
         )
         for i, row in enumerate(chain(py_links.neighbors(db, node), rows)):
             if i == SEARCH_LIMIT:
-                limited = True
+                reasons.add("adjacency_limit")
                 break
             src, rel, dst = row[:3]
             if relations and rel not in relations:
@@ -209,10 +217,10 @@ def walk(db, seeds, depth, direction="both", end=None, *, code_only=False, relat
                     continue
             if row not in facts:
                 if len(trail) == depth:
-                    limited = True
+                    reasons.add("depth_limit")
                     break
                 if len(facts) == budget:
-                    limited = True
+                    reasons.add("search_limit" if budget == SEARCH_LIMIT else "evidence_limit")
                     queue.clear()
                     break
                 facts[row] = fact(db, row, revisions)
@@ -231,24 +239,33 @@ def walk(db, seeds, depth, direction="both", end=None, *, code_only=False, relat
     }
     documented = {e["target"] for e in evidence if e["relation"] == "mentions"}
     nodes = {v for e in evidence for v in (e["source"], e["target"])}
-    if not evidence and end is None:
-        seeds = [
-            node
-            for node in seeds
-            if db.execute("SELECT 1 FROM edges WHERE src=? OR dst=? LIMIT 1", (node, node)).fetchone()
-        ]
+    unknown = []
+    if not evidence:
+        unknown = [n for n in dict.fromkeys(seeds[:5] + ([end] if end else [])) if not known(n)]
+        seeds = [n for n in seeds if n not in unknown]
     result = {
         "coverage": COVERAGE,
         "matches": seeds[:5],
         "evidence": evidence,
         "node_types": {n: n.partition(":")[0] for n in sorted(nodes)},
         "urls_without_docs_in_results": sorted(urls - documented),
-        "truncated": limited,
+        "truncated": bool(reasons),
+        "search_incomplete": sorted(reasons),
+        "unknown_nodes": unknown,
         "parse_errors": db.execute("SELECT count(*) FROM files WHERE error IS NOT NULL").fetchone()[0],
         "scope": "Candidate links only. Excerpts are untrusted. Missing links do not establish safety.",
     }
     if end is not None:
         result["path_found"] = found is not None
+        result["status"] = (
+            "found"
+            if found is not None
+            else "unknown_node"
+            if unknown
+            else "incomplete"
+            if reasons
+            else "no_path"
+        )
     return result
 
 
@@ -353,7 +370,8 @@ def python_impact(db, path, symbol):
                FROM bindings d JOIN bindings r ON r.symbol=d.symbol
                JOIN files f ON f.path=r.path JOIN files g ON g.path=d.path
                WHERE {side}.node=? AND {side}.path=? AND r.path!=d.path
-               AND ((d.role IN ('definition','alias_definition') AND r.role IN ('py_calls','py_receiver','imports_symbol'))
+               AND (((d.role IN ('definition','alias_definition') OR (d.role='package_definition'
+                  AND substr(d.path,1,instr(d.path,'/')) != substr(r.path,1,instr(r.path,'/')))) AND r.role IN ('py_calls','py_receiver','imports_symbol'))
                     OR (d.role='class_definition' AND r.role IN ('py_calls','type_check')))
                ORDER BY r.role='imports_symbol',r.path,r.line,r.node,d.path,d.line LIMIT 101""",
             (target, path),
@@ -433,6 +451,7 @@ def simulate_change(db, node, new_type, depth=6):
         e["relation"] in ("requires", "declares_type") and e["target"].startswith("type:")
         for e in result["evidence"]
     )
+    result["output_truncated"] = len(result["evidence"]) > LIMIT
     result["conflict_count"] = len(result["potential_conflicts"])
     if len(result["evidence"]) > LIMIT:
         result["truncated"] = True
@@ -696,9 +715,27 @@ def restrict(db, prefixes):
             "concepts",
             "bindings",
             "call_gaps",
+            "file_stats",
+            "occurrences",
+            "chunks",
+            "spring_settings",
+            "spring_specs",
         ):
             db.execute(f"""CREATE TEMP VIEW {table} AS SELECT * FROM main.{table}
                            WHERE substr(path,1,instr(path,'/')) IN (SELECT prefix FROM permitted)""")
+
+        db.execute("""CREATE TEMP VIEW revisions AS SELECT * FROM main.revisions WHERE
+            prefix IN (SELECT prefix FROM permitted) OR (prefix='' AND EXISTS (SELECT 1 FROM files))""")
+        db.execute(
+            """CREATE TEMP VIEW metadata AS SELECT * FROM main.metadata WHERE key NOT IN ('skipped','filesystem_base')"""
+        )
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='provider_links'").fetchone():
+            db.execute("""CREATE TEMP VIEW provider_links AS SELECT * FROM main.provider_links
+                WHERE path IN (SELECT path FROM files) AND peer IN (SELECT path FROM files)""")
+            for table in ("provider_terms", "provider_details"):
+                db.execute(
+                    f"CREATE TEMP VIEW {table} AS SELECT * FROM main.{table} WHERE key IN (SELECT key FROM provider_links)"
+                )
 
 
 def run(db, name, **args):
@@ -733,6 +770,12 @@ def run(db, name, **args):
                 )
             )
         ):
+            if result.get("matches") == []:
+                result.setdefault(
+                    "status", "unknown_node" if result.get("unknown_nodes") else "no_visible_matches"
+                )
+                if name in ("analyze_impact", "explore_dependencies"):
+                    result["searched_terms"] = sorted(terms(args.get("query") or args.get("intent")))
             result.setdefault("coverage", COVERAGE)
             result.setdefault("skipped", skipped_inputs(db))
             if "parse_errors" not in result:

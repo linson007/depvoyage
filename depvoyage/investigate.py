@@ -175,8 +175,11 @@ def main():
         graph.restrict(db, args.allow)
         report = investigate(db, args.trace, args.environment, predict)
     if args.html:
-        with os.fdopen(os.open(args.html, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as stream:
-            stream.write(render(report))
+        try:
+            with os.fdopen(os.open(args.html, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as stream:
+                stream.write(render(report))
+        except OSError as exc:
+            parser.error(f"Cannot create a new report: {exc.strerror}")
     print(json.dumps(report, indent=2))
 
 

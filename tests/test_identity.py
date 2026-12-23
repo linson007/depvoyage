@@ -94,6 +94,13 @@ class Federation(unittest.TestCase):
             self.db, self.policy, self.audit, os.getuid(), self.request, self.issuer, token
         )
 
+    def test_lifetime_and_revocation(self):
+        policy = json.loads(self.issuer.read_text())
+        for rule in ({"revoked_jti": ["fixture"]}, {"max_token_seconds": 120}):
+            self.issuer.write_text(json.dumps(dict(policy, **rule)))
+            self.assertIn("error", self.access(self.sign()))
+        self.assertIn("result", self.access(self.sign(exp=int(time.time()) + 60)))
+
     def test_deny_without_grant(self):
         for token in [
             None,
@@ -245,6 +252,10 @@ class Federation(unittest.TestCase):
         policy["audience"] = resource
         self.issuer.write_text(json.dumps(policy))
         token = self.sign(aud=resource)
+        self.assertEqual(send_request(path="/health", method="GET")[0], 401)
+        status, _, body = send_request(token, path="/health", method="GET")
+        self.assertEqual(status, 200)
+        self.assertEqual(set(json.loads(body)), {"files", "parse_errors", "mode", "last_completed_refresh"})
         status, _, output = send_request(token)
         self.assertEqual(status, 200)
         self.assertIn(b"fulfilment", output)

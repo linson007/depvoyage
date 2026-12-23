@@ -246,6 +246,14 @@ class Operations(unittest.TestCase):
     def test_rollout_selection(self):
         doc = {"kind": "List", "items": [deployment(self.first), deployment(self.second, namespace="other")]}
         self.assertEqual(releases.deployment_pins(doc, "staging"), ["orders=" + self.first])
+        other = deployment(self.second)
+        other["spec"]["template"]["metadata"]["annotations"]["depvoyage.io/checkout"] = "other"
+        other["status"]["readyReplicas"] = 0
+        doc["items"].append(other)
+        self.assertEqual(releases.deployment_pins(doc, "staging", ["orders"]), ["orders=" + self.first])
+        with self.assertRaises(ValueError):
+            releases.deployment_pins(doc, "staging", ["missing"])
+        doc["items"].pop()
         doc["items"].append(deployment(self.second))
         with self.assertRaises(ValueError):
             releases.deployment_pins(doc, "staging")

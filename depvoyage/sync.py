@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from depvoyage import engine, incidents, releases
+from depvoyage.json_util import read_artifact
 from depvoyage.import_traces import observations
 
 
@@ -29,11 +30,13 @@ class TraceDirectory:
         for path in sorted(self.directory.iterdir()):
             if not path.name.endswith(".json") or path.is_symlink() or not path.is_file():
                 continue
+            if len(current) >= 1000:
+                raise ValueError("Rotate batch directory to fewer than 1001 files")
             info = path.stat()
             key = (path, info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns, info.st_size)
             rows = self.cache.get(key)
             if rows is None:
-                payload = json.loads(path.read_bytes())
+                payload = json.loads(read_artifact(path))
                 rows = list(observations(payload, self.environment, strict=True))
             current[key] = rows
             for row in rows:
@@ -58,12 +61,14 @@ class IncidentDirectory(TraceDirectory):
                 or not path.name.endswith((".incident.jsonl", ".otlp.json"))
             ):
                 continue
+            if len(current) >= 1000:
+                raise ValueError("Rotate batch directory to fewer than 1001 files")
             info = path.stat()
             key = (path, info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns, info.st_size)
             rows = self.cache.get(key)
             if rows is None:
                 rows = []
-                content = path.read_text()
+                content = read_artifact(path).decode()
                 if path.name.endswith(".otlp.json"):
                     payload = json.loads(content)
                     if not isinstance(payload, dict) or not (
@@ -106,6 +111,7 @@ def refresh(
     pins=(),
     profile=None,
     generated=None,
+    checkouts=(),
 ):
     now = time.time() if now is None else now
     data = traces.snapshot(now) if traces else b""
@@ -137,6 +143,7 @@ def refresh(
         pins=pins,
         profile=profile,
         generated=generated,
+        checkouts=checkouts,
     )
     result["incident_records"] = signals.count(b"\n")
     result["observations"] = data.count(b"\n")
@@ -161,6 +168,9 @@ def main():
     source.add_argument("--deployments", type=Path, help="Reload a kubectl deployment list on each refresh")
     source.add_argument("--kube-context", help="Query deployments in this kubectl context on each refresh")
     parser.add_argument("--namespace")
+    parser.add_argument(
+        "--checkout", action="append", default=[], help="Pin only these deployment checkouts (repeatable)"
+    )
     parser.add_argument("--code", action="store_true")
     parser.add_argument("--semantic", action="store_true")
     parser.add_argument("--go", action="store_true")
@@ -173,6 +183,8 @@ def main():
         "--wal", action="store_true", help="Enable persistent WAL on a local database for concurrent readers"
     )
     args = parser.parse_args()
+    if args.checkout and not args.namespace:
+        parser.error("--checkout requires --namespace")
     if bool(args.namespace) != bool(args.deployments or args.kube_context):
         parser.error("Pair --namespace with --deployments or --kube-context")
     if bool(args.traces or args.incidents) != bool(args.environment) or min(args.interval, args.max_age) < 1:
@@ -183,14 +195,24 @@ def main():
     )
     if not args.db.exists():
         args.db.touch(mode=0o600, exist_ok=False)
-    db = sqlite3.connect(args.db)
+    if not args.root.is_dir():
+        parser.error("Missing checkout directory")
+    db = sqlite3.connect(args.db, timeout=20)
+    failures = 0
+    last_success = (
+        db.execute("SELECT value FROM metadata WHERE key='refreshed_at'").fetchone()
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='metadata'").fetchone()
+        else None
+    )
+    last_success = last_success[0] if last_success else None
     try:
         if args.wal and db.execute("PRAGMA journal_mode=WAL").fetchone()[0] != "wal":
             parser.error("Cannot enable WAL on this database")
         while True:
+            started = time.monotonic()
             try:
                 pins = (
-                    releases.discover(args.namespace, args.deployments, args.kube_context)
+                    releases.discover(args.namespace, args.deployments, args.kube_context, args.checkout)
                     if args.namespace
                     else args.revision
                 )
@@ -209,6 +231,7 @@ def main():
                     pins=pins,
                     profile=args.spring_profile,
                     generated=args.springdoc,
+                    checkouts=args.checkout,
                 )
             except (
                 OSError,
@@ -221,8 +244,19 @@ def main():
                 RecursionError,
                 subprocess.SubprocessError,
             ) as exc:
+                failures += 1
+                delay = min(args.interval * 2 ** min(6, failures - 1), max(900, args.interval))
                 print(
-                    json.dumps({"error": type(exc).__name__, "action": "refresh aborted"}),
+                    json.dumps(
+                        {
+                            "error": type(exc).__name__,
+                            "action": "refresh aborted",
+                            "stale": True,
+                            "consecutive_failures": failures,
+                            "last_success": last_success,
+                            "retry_in_seconds": None if args.once else delay,
+                        }
+                    ),
                     file=sys.stderr,
                     flush=True,
                 )
@@ -231,11 +265,15 @@ def main():
             else:
                 if args.namespace:
                     result["deployed_checkouts"] = len(pins)
-                result["at"] = datetime.now(timezone.utc).isoformat()
+                failures = 0
+                delay = args.interval
+                result["at"] = last_success = datetime.now(timezone.utc).isoformat()
+                result["duration_ms"] = round(1000 * (time.monotonic() - started), 2)
+                result["stale"] = False
                 print(json.dumps(result), flush=True)
                 if args.once:
                     return int(bool(result["errors"]))
-            time.sleep(args.interval)
+            time.sleep(delay)
     except KeyboardInterrupt:
         return 0
     finally:

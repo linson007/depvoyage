@@ -99,8 +99,7 @@ def normalize(row):
             raise ValueError("Missing span status")
         base["error"] = row["error"]
         if "method" in row:
-            if ("url" not in base or not isinstance(row["method"], str)
-                    or row["method"] not in HTTP_METHODS):
+            if "url" not in base or not isinstance(row["method"], str) or row["method"] not in HTTP_METHODS:
                 raise ValueError("Expected an HTTP method and canonical URL")
             base["method"] = row["method"]
             if "resend" in row:
@@ -401,12 +400,23 @@ def main():
     args = parser.parse_args()
     if (args.metric is None) != (args.above is None):
         parser.error("Pair --metric and --above")
-    lines = [
-        json.dumps(r, separators=(",", ":"))
-        for r in convert(
-            json.loads(args.export.read_text()), args.environment, args.service, args.metric, args.above
+    from depvoyage.json_util import read_artifact
+
+    try:
+        lines = [
+            json.dumps(r, separators=(",", ":"))
+            for r in convert(
+                json.loads(read_artifact(args.export)),
+                args.environment,
+                args.service,
+                args.metric,
+                args.above,
+            )
+        ]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError) as exc:
+        parser.error(
+            f"Invalid telemetry export ({type(exc).__name__}). Check required fields and batch size."
         )
-    ]
     if not lines or any(len(line) > 400 for line in lines):
         parser.error("No matching signals or record exceeds 400 characters")
     print("\n".join(lines))

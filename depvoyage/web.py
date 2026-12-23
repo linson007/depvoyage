@@ -52,7 +52,8 @@ LINKS = """SELECT path,src,rel,dst,line FROM edges
     UNION ALL
     SELECT r.path,r.node,r.role,d.node,r.line FROM bindings r
     JOIN bindings d ON d.symbol=r.symbol
-    WHERE d.role IN ('definition','alias_definition') AND r.role IN ('py_calls','py_receiver')"""
+    WHERE (d.role IN ('definition','alias_definition') OR (d.role='package_definition'
+                  AND substr(d.path,1,instr(d.path,'/')) != substr(r.path,1,instr(r.path,'/')))) AND r.role IN ('py_calls','py_receiver')"""
 
 
 def summary(db, path):

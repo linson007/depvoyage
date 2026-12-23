@@ -245,6 +245,12 @@ func f(){ c:=kafka.ReaderConfig{Topic:"paid"}; http.HandleFunc("GET /go",handler
         ingest("a.py")
         ingest("b.py")
         ingest("b.py")
+        extra = {"relativePath": "a.py", "occurrences": [{"symbol": "b", "range": [0, 0, 1]}]}
+        self.assertEqual(java_context.ingest(self.db, {"documents": [extra]}, "", "head"), 1)
+        with self.assertRaises(ValueError):
+            java_context.ingest(self.db, {"documents": [{"relativePath": "a.py"}]}, "", "head")
+        self.assertEqual(self.db.execute("SELECT count(*) FROM occurrences").fetchone()[0], 3)
+        java_context.ingest(self.db, {"documents": [extra]}, "", "head", replace=True)
         with self.assertRaises(ValueError):
             ingest("missing.py")
         self.assertEqual(self.db.execute("SELECT count(*) FROM occurrences").fetchone()[0], 2)

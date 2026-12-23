@@ -14,6 +14,16 @@ from depvoyage import compatibility, context, engine, grading
 from depvoyage.publish_index import reader
 
 REMOVED = {
+    "accepts_body": "removed_body",
+    "includes_schema": "removed_schema_link",
+    "requires": "removed_requirement",
+    "owned_by": "removed_owner",
+    "alias": "removed_alias",
+    "feign_calls": "removed_feign_target",
+    "webclient_calls": "removed_webclient_target",
+    "grpc_handler": "removed_rpc_handler",
+    "grpc_go_handler": "removed_rpc_handler",
+    "depends_on": "removed_dependency",
     "handles": "removed_route",
     "defines_operation": "removed_operation",
     "declares_field": "removed_field",
@@ -22,7 +32,20 @@ REMOVED = {
     "declares_rpc": "removed_rpc",
     "declares_avro": "removed_avro_record",
 }
-ADDED = {"requires_field": "required_field", "blocks": "policy_block"}
+ADDED = {
+    "requires": "added_requirement",
+    "owned_by": "added_owner",
+    "accepts_body": "added_body",
+    "includes_schema": "added_schema_link",
+    "alias": "added_alias",
+    "feign_calls": "added_feign_target",
+    "webclient_calls": "added_webclient_target",
+    "grpc_handler": "added_rpc_handler",
+    "grpc_go_handler": "added_rpc_handler",
+    "depends_on": "added_dependency",
+    "requires_field": "required_field",
+    "blocks": "policy_block",
+}
 
 
 def snapshot(db):
@@ -67,7 +90,8 @@ def compare(base, head, report=None, checks=(), *, live=None):
     if v != w:
         raise ValueError("Use identical extractor settings for both snapshots")
     errors = sorted(old_errors.keys() | new_errors.keys())
-    changed = sorted(p for p in old.keys() | new.keys() if old.get(p) != new.get(p) and p not in errors)
+    # Recovered files contribute new facts. Never treat a failed parse as a removal.
+    changed = sorted(p for p in old.keys() | new.keys() if old.get(p) != new.get(p) and p not in new_errors)
     findings = []
     for path in changed:
         before, after = facts(base, path), facts(head, path)
@@ -138,6 +162,7 @@ def compare(base, head, report=None, checks=(), *, live=None):
         ],
         "changed": changed,
         "parse_errors": errors,
+        "resolved_parse_errors": sorted(old_errors.keys() & new.keys()),
         "check_errors": failures,
         "changed_parse_errors": sorted(p for p, digest in new_errors.items() if old_errors.get(p) != digest),
         "candidates": findings,
@@ -244,7 +269,11 @@ def main():
         if args.gate:
             if result["incompatible"]:
                 raise SystemExit(1)
-            if result["changed_parse_errors"] or result["missing_compatibility_checks"]:
+            if (
+                result["check_errors"]
+                or result["changed_parse_errors"]
+                or result["missing_compatibility_checks"]
+            ):
                 raise SystemExit(2)
 
 
@@ -252,6 +281,7 @@ if __name__ == "__main__":
     try:
         main()
     except (
+        RecursionError,
         ValueError,
         KeyError,
         TypeError,

@@ -29,3 +29,9 @@ htmlcov/
 # Generated GitHub Pages output
 /site/dist/
 /CodeContextforAgents.html
+
+# Local review notes and rotated gateway segments
+/GAPS.md
+/gaps/
+*.audit.jsonl.*
+.mypy_cache/

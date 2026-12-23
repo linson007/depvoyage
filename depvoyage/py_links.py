@@ -634,7 +634,34 @@ def class_bindings(path, tree, unit, parts):
                 yield f"{unit}/@{mode}:{key}", "definition", f"python:{path}.{cls.name}.{method.name}", method.lineno
 
 
-def receiver_calls(fn, resolve, nested_locals):
+def constructor_fields(cls, resolve):
+    """Accept only unconditional constructor assignments without other writes."""
+    writes = Counter(n.attr for n in ast.walk(cls) if isinstance(n, ast.Attribute)
+                     and isinstance(n.value, ast.Name) and n.value.id == "self"
+                     and isinstance(n.ctx, (ast.Store, ast.Del)))
+    fields = {}
+    for fn in cls.body:
+        if not isinstance(fn, FUNCTION) or fn.name != "__init__" or fn.decorator_list:
+            continue
+        params = {a.arg: a.annotation for a in fn.args.args + fn.args.kwonlyargs if a.annotation}
+        for n in ast.walk(fn):
+            if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del)):
+                params.pop(n.id, None)
+        for stmt in fn.body:
+            if not isinstance(stmt, ast.Assign) or len(stmt.targets) != 1:
+                continue
+            target = stmt.targets[0]
+            if not (isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name)
+                    and target.value.id == "self" and writes[target.attr] == 1):
+                continue
+            value = stmt.value
+            expr = value.func if isinstance(value, ast.Call) else params.get(getattr(value, "id", None))
+            if expr and (name := resolve(expr)):
+                fields[target.attr] = name
+    return fields
+
+
+def receiver_calls(fn, resolve, nested_locals, fields):
     """Only single-bound local receivers with a lexical source of type evidence."""
     writes = Counter()
     for node in ast.walk(fn):
@@ -685,6 +712,10 @@ def receiver_calls(fn, resolve, nested_locals):
                 if isinstance(obj, ast.Name) and obj not in nested_locals and obj.id in env:
                     mode, name = env[obj.id]
                     sites[call] = mode, name + "." + call.func.attr
+                elif (isinstance(obj, ast.Attribute) and isinstance(obj.value, ast.Name)
+                      and obj.value.id == "self" and writes["self"] == 1 and obj.attr in fields
+                      and obj.value not in nested_locals and not fn.decorator_list):
+                    sites[call] = "instance", fields[obj.attr] + "." + call.func.attr
                 elif isinstance(obj, ast.Call):
                     name = resolve(obj.func)
                     if name:
@@ -775,17 +806,19 @@ def bindings(path, tree, versions, unreachable=(), loops=None, *, module,
     def scopes():
         for item in tree.body:
             if not isinstance(item, ast.ClassDef):
-                yield item, "", tables
+                yield item, "", tables, {}
                 continue
             cls = tables.get((item.name, item.lineno))
             if cls is None:
                 continue
             methods = {(t.get_name(), t.get_lineno()): t for t in cls.get_children()}
+            fields = constructor_fields(item, lambda expr: imported_name(
+                expr, aliases, module, None, nested_locals, set()))
             for method in item.body:
                 if isinstance(method, FUNCTION):
-                    yield method, "." + item.name, methods
+                    yield method, "." + item.name, methods, fields
 
-    for stmt, owner, scope_tables in scopes():
+    for stmt, owner, scope_tables, fields in scopes():
         local = None
         target_only = set()
         receivers = {}
@@ -799,7 +832,7 @@ def bindings(path, tree, versions, unreachable=(), loops=None, *, module,
                 stmt, lambda expr, scope=local, targets=target_only: imported_name(
                     expr, aliases, module, scope, nested_locals, targets
                 ),
-                nested_locals,
+                nested_locals, fields,
             )
             caller += "." + stmt.name
             pending = [(n, None) for n in stmt.body]
@@ -859,6 +892,7 @@ def bindings(path, tree, versions, unreachable=(), loops=None, *, module,
             repo, sep, qualified = name.partition(".")
             if sep and "." in qualified and repo != unit and repo in absolute_roots:
                 yield repo + "/" + qualified, "py_calls", caller, node.lineno
+                yield "@package:" + name, "py_calls", caller, node.lineno
             args = list(enumerate(node.args)) + [(kw.arg, kw.value) for kw in node.keywords if kw.arg]
             for slot, value in args:
                 if isinstance(value, (ast.Name, ast.Attribute)):
@@ -884,12 +918,28 @@ def bindings(path, tree, versions, unreachable=(), loops=None, *, module,
 
 def resolve_exports(db):
     """Refresh one-hop package exports without copying caller facts across folder grants."""
-    db.execute("DELETE FROM bindings WHERE role='alias_definition'")
+    db.execute("DELETE FROM bindings WHERE role IN ('alias_definition','package_definition')")
     db.execute("""INSERT INTO bindings
         SELECT DISTINCT d.path,e.node,'alias_definition',d.node,d.line FROM bindings e
         JOIN bindings d ON d.symbol=e.symbol AND d.role='definition'
         WHERE e.role='reexport' AND e.node!=e.symbol
         AND NOT EXISTS (SELECT 1 FROM bindings b WHERE b.symbol=e.node AND b.role='definition')""")
+
+
+    # Fallback only for unambiguous absolute imports. Recompute on deletion
+    # and addition so a new checkout can invalidate an earlier resolution.
+    db.execute("""INSERT INTO bindings
+        WITH candidates AS (
+            SELECT DISTINCT '@package:' || substr(symbol,instr(symbol,'/')+1) AS key,
+                   path,node,line FROM bindings
+            WHERE role IN ('definition','alias_definition') AND instr(symbol,'/')>0
+        )
+        SELECT min(path),key,'package_definition',min(node),min(line) FROM candidates c
+        WHERE EXISTS (SELECT 1 FROM bindings r WHERE r.symbol=c.key AND r.role='py_calls')
+        AND NOT EXISTS (SELECT 1 FROM bindings x WHERE x.role IN ('definition','alias_definition')
+            AND x.symbol=substr(c.key,10,instr(substr(c.key,10),'.')-1)
+                || '/' || substr(c.key,10+instr(substr(c.key,10),'.')))
+        GROUP BY key HAVING count(*)=1""")
 
 
 def neighbors(db, node):
@@ -899,7 +949,8 @@ def neighbors(db, node):
             f"""SELECT r.node,r.role,d.node,r.path,r.line,f.digest,d.path,d.line,g.digest
                             FROM bindings r JOIN bindings d ON d.symbol=r.symbol
                             JOIN files f ON f.path=r.path JOIN files g ON g.path=d.path
-                            WHERE d.role IN ('definition','alias_definition') AND r.role IN ('py_calls','py_receiver','py_argument','py_result') AND {side}.node=?
+                            WHERE (d.role IN ('definition','alias_definition') OR (d.role='package_definition'
+                  AND substr(d.path,1,instr(d.path,'/')) != substr(r.path,1,instr(r.path,'/')))) AND r.role IN ('py_calls','py_receiver','py_argument','py_result') AND {side}.node=?
                             ORDER BY r.path,r.line,d.path,d.line LIMIT 5001""",
             (node,),
         )

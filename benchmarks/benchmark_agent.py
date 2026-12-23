@@ -101,7 +101,9 @@ def benchmark(noise=25, model_path=None):
                     dict(
                         case=i,
                         mode="scripted",
-                        correct=decision["status"] == expected,
+                        # Frozen four-way labels treat an expired rule as no active policy.
+                        correct=("unknown" if decision["status"] == "expired" else decision["status"])
+                        == expected,
                         content_bytes=len(compact.encode()),
                     )
                 )

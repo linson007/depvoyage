@@ -22,6 +22,8 @@ from depvoyage import engine, graph
 from depvoyage.json_util import unique
 
 MAX_REQUEST = 65536
+AUDIT_BYTES = 64 * 1024 * 1024
+AUDIT_LOCK = threading.Lock()
 
 
 def peer_uid(conn):
@@ -54,7 +56,21 @@ def grants(path, uid):
         policy = json.load(handle, object_pairs_hook=unique)
     if not isinstance(policy, dict) or set(policy) != {"users"} or not isinstance(policy["users"], dict):
         raise ValueError("Expected users mapping")
-    return validated(policy["users"].get(str(uid)))
+    return permission(policy["users"].get(str(uid)))
+
+
+def permission(grant):
+    tools = set(graph.FUNCTIONS)
+    if isinstance(grant, dict):
+        if (
+            set(grant) != {"folders", "tools"}
+            or not isinstance(grant["tools"], list)
+            or any(not isinstance(name, str) or name not in tools for name in grant["tools"])
+        ):
+            raise PermissionError("Invalid tool list")
+        tools = set(grant["tools"])
+        grant = grant["folders"]
+    return validated(grant), tools
 
 
 def validated(folders):
@@ -89,12 +105,20 @@ def audit(path, uid, request, outcome, elapsed, principal=None):
         "tool": tool if tool in [t["name"] for t in graph.TOOLS] else None,
         "outcome": outcome,
     }
-    fd = os.open(path, os.O_APPEND | os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(fd, "ab", buffering=0) as handle:
-        check_file(os.fstat(fd), private=True)
-        data = (json.dumps(event) + "\n").encode()
-        if handle.write(data) != len(data):
-            raise OSError("Incomplete audit entry")
+    data = (json.dumps(event) + "\n").encode()
+    with AUDIT_LOCK:
+        if path.exists():
+            info = path.lstat()
+            check_file(info, private=True)
+            if info.st_size + len(data) > AUDIT_BYTES:
+                # Keep completed segments for the operator's retention policy.
+                path.rename(path.with_name(f"{path.name}.{time.time_ns()}"))
+        fd = os.open(path, os.O_APPEND | os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "ab", buffering=0) as handle:
+            check_file(os.fstat(fd), private=True)
+            if handle.write(data) != len(data):
+                raise OSError("Incomplete audit entry")
+            os.fsync(fd)
 
 
 def authorized(
@@ -103,11 +127,11 @@ def authorized(
     started = time.monotonic()
     principal = {}
     try:
-        allowed = grants(policy, uid)
+        allowed, tools = grants(policy, uid)
         if federation is not None:
             from depvoyage import identity
 
-            subject = validated(
+            subject, subject_tools = permission(
                 identity.verify(
                     federation,
                     token,
@@ -118,20 +142,25 @@ def authorized(
                     principal=principal,
                 )
             )
+            tools.intersection_update(subject_tools)
             allowed = validated(sorted(set(allowed).intersection(subject)))
         elif token is not None or resource is not None:
             raise PermissionError("Federation is disabled")
+        if request.get("method") == "tools/call" and request.get("params", {}).get("name") not in tools:
+            raise PermissionError("Tool unavailable")
     except Exception:
         outcome = "denied"
         response = failure(request, "Access denied")
     else:
         try:
             check_file(db_path.stat(), private=True)
-            with closing(sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True)) as db:
+            with closing(sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True, timeout=10)) as db:
                 db.set_progress_handler(lambda: time.monotonic() - started > 20, 10000)
                 engine.require_current_index(db)
                 graph.restrict(db, allowed)
                 response = engine.dispatch(db, request)
+                if request.get("method") == "tools/list" and response and "result" in response:
+                    response["result"]["tools"] = [t for t in graph.TOOLS if t["name"] in tools]
             outcome = (
                 "error"
                 if response and ("error" in response or response.get("result", {}).get("isError"))
@@ -172,20 +201,32 @@ class Handler(socketserver.StreamRequestHandler):
         uid = None
         token = None
         try:
+            reason = "peer_identity"
             uid = peer_uid(self.request)
+            reason = "invalid_frame"
             raw = self.read_line(started)
             if raw.startswith(b"Bearer "):
+                reason = "invalid_bearer"
                 if len(raw) > 16392 or not raw.endswith(b"\n"):
                     raise ValueError
                 token = raw[7:-1].decode("ascii")
                 raw = self.read_line(started)
+            reason = "invalid_frame"
             if len(raw) > MAX_REQUEST or not raw.endswith(b"\n"):
                 raise ValueError
-            request = json.loads(raw)
+            reason = "invalid_json"
+            request = json.loads(raw, object_pairs_hook=unique)
             if not isinstance(request, dict):
                 raise TypeError
-        except (ValueError, TypeError, RecursionError, OSError):
-            audit(self.server.paths[2], uid, {}, "rejected", time.monotonic() - started)
+        except (ValueError, TypeError, RecursionError, OSError) as exc:
+            audit(
+                self.server.paths[2],
+                uid,
+                {},
+                "rejected",
+                time.monotonic() - started,
+                {"transport": "unix", "reason": "timeout" if isinstance(exc, TimeoutError) else reason},
+            )
             response = failure({}, "Invalid request")
         else:
             try:

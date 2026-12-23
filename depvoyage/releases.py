@@ -4,10 +4,10 @@ import json
 import re
 import subprocess
 
-from depvoyage.json_util import unique
+from depvoyage.json_util import unique, read_artifact
 
 
-def deployment_pins(document, namespace):
+def deployment_pins(document, namespace, checkouts=()):
     """Use rollout-complete Deployment pod templates carrying explicit provenance."""
     if not isinstance(document, dict) or document.get("kind") not in ("DeploymentList", "List"):
         raise ValueError("Expected kubectl get deployments -o json")
@@ -28,6 +28,8 @@ def deployment_pins(document, namespace):
         name = annotations["depvoyage.io/checkout"]
         if not isinstance(name, str) or not re.fullmatch(r"[\w.-]+", name) or name == "..":
             raise ValueError("Expected a checkout name or . for one repository")
+        if checkouts and name not in checkouts:
+            continue
         status = item["status"]
         desired = spec.get("replicas", 1)
         generation = metadata["generation"]
@@ -53,16 +55,18 @@ def deployment_pins(document, namespace):
             raise ValueError("Deployment needs a full Git commit ID")
         if commits.setdefault(name, revision) != revision:
             raise ValueError("Multiple active revisions for one checkout")
+    if checkouts and set(checkouts) != commits.keys():
+        raise ValueError("Missing selected deployment")
     if not commits or ("." in commits and len(commits) > 1):
         raise ValueError("No unambiguous deployment view")
     return [sha if repo == "." else repo + "=" + sha for repo, sha in sorted(commits.items())]
 
 
-def discover(namespace, export=None, context=None):
+def discover(namespace, export=None, context=None, checkouts=()):
     if not namespace or bool(export) == bool(context):
         raise ValueError("Specify a namespace and exactly one deployment source")
     if export:
-        data = export.read_bytes()
+        data = read_artifact(export)
     else:
         data = subprocess.check_output(
             [
@@ -79,4 +83,4 @@ def discover(namespace, export=None, context=None):
             stdin=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
-    return deployment_pins(json.loads(data, object_pairs_hook=unique), namespace)
+    return deployment_pins(json.loads(data, object_pairs_hook=unique), namespace, checkouts)

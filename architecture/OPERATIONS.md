@@ -70,3 +70,17 @@ python3 -m depvoyage.impact_gate --db "$lab/db" "Allow partial order cancellatio
 ```
 
 The example exits 1 because the warehouse blocks this change. The gate exits 2 for unresolved or missing coverage and 0 when all reached endpoints have declared support without review flags. Treat any execution error as a hold. Run against a current, complete and trusted operator index. Never expose privileged evidence or untrusted output in public CI logs. A passing policy check cannot guarantee that the proposed change is safe.
+
+## Refresh independent deployment groups
+
+For a directory of Git checkouts, use one database per group. Repeat `--checkout` for every required member. The command below reads a local deployment export.
+
+```sh
+python3 -m depvoyage.sync ./repos --db orders.sqlite --namespace staging --deployments deployments.json --checkout orders --checkout billing --wal --once
+```
+
+Only selected checkouts appear in this database. Each must have an unambiguous completed rollout and a locally available full commit. Without a selection, all checkouts still need pins. Avoid applying a selection to a database intended to cover all services.
+
+On local storage, `--wal` allows concurrent readers. Sync waits up to 20 seconds for database locks. Failures preserve the previous snapshot and emit the last success, failure count and next retry delay. The delay doubles up to 64 times the interval with a 15-minute ceiling for normal polling. Success resets it and reports elapsed milliseconds. Alert on stale refreshes using [authenticated health](../GATEWAY.md#limit-tools-and-check-service-health).
+
+Publish telemetry batches by atomic rename. Limit each input directory to 1,000 matching files and each export to 128 MiB. Rotate completed batches outside the watched directory. Age limits filter observations and do not remove files. Oversized or malformed batches abort the refresh.

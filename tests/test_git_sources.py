@@ -55,6 +55,31 @@ class GitIndex(unittest.TestCase):
             sql = f"SELECT * FROM {table}"
             self.assertCountEqual(self.db.execute(sql).fetchall(), fresh.execute(sql).fetchall())
 
+    def test_deployment_selection_and_filters(self):
+        shutil.copytree(self.repo, self.root / "shipping")
+        self.refresh()
+        pin = self.git("rev-parse", "HEAD").decode().strip()
+        options = dict(git_mode=True, pins=["shipping=" + pin], checkouts=["shipping"])
+        engine.index(self.db, self.root, **options)
+        self.assertEqual(list(self.db.execute("SELECT prefix FROM revisions")), [("shipping/",)])
+        self.assertEqual(
+            list(self.db.execute("SELECT path FROM files ORDER BY path")),
+            [("shipping/guide.md",), ("shipping/publish.py",)],
+        )
+        with self.assertRaises(ValueError):
+            engine.index(self.db, self.root, exclude=["shipping"], **options)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM files").fetchone()[0], 2)
+
+    def test_batched_patch_paths(self):
+        (self.repo / "guide.md").write_text("first\nsecond")
+        self.file.write_text("one\ntwo\nthree")
+        self.commit()
+        with patch.object(git_sources, "git", wraps=git_sources.git) as calls:
+            self.refresh()
+            self.assertEqual(sum("--unified=0" in c.args for c in calls.call_args_list), 1)
+        self.assertEqual(list(self.db.execute("SELECT * FROM changes_at_head ORDER BY path"))[0][-2:], (1, 2))
+        self.assertEqual(list(self.db.execute("SELECT * FROM changes_at_head ORDER BY path"))[1][-2:], (1, 3))
+
     def test_snapshot_and_delta(self):
         self.assertEqual(self.refresh()["reindexed"], 2)
         self.file.write_text('broker.publish({}, topic="shipment.created")')

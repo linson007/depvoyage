@@ -33,8 +33,11 @@ jobs:
           if [[ "$RUNNER_OS" == "macOS" ]] && ! command -v go; then brew install go; fi
           go version
       - run: npm ci --prefix depvoyage/compiler --ignore-scripts --no-audit --no-fund
-      - run: python -m pip install -r requirements/languages.txt -r requirements/identity.txt -r requirements/scip.txt -r requirements/http.txt -r requirements/regex.txt
-      - run: python -m unittest discover -v
+      - run: python -m pip install --require-hashes -r requirements/ci.lock
+      - run: python -m pip install coverage==7.18.0
+      - run: python -m coverage run --source=depvoyage -m unittest discover -v
+      - run: python -m coverage report --fail-under=80
+      - run: python -m benchmarks.benchmark_abstention
       - run: python -m benchmarks.benchmark --pairs 100 --queries 20 --repos 4
       - run: python -m benchmarks.benchmark_team --users 550 --clients 16 --teams 55 --mixed
       - run: python -m benchmarks.benchmark_team --users 60 --clients 8 --teams 6 --mixed --rotate-grants --duration 2 --interval 1
@@ -50,9 +53,10 @@ jobs:
         with:
           python-version: '3.13'
       - run: python -m scripts.check_docs
-      - run: python -m pip install ruff==0.17.8
+      - run: python -m pip install ruff==0.17.8 mypy==2.5.0
+      - run: mypy --follow-imports=skip depvoyage/packages.py depvoyage/json_util.py depvoyage/releases.py depvoyage/git_sources.py
       - run: ruff check --select E9,F depvoyage tests benchmarks
-      - run: ruff format --check depvoyage/web.py depvoyage/http_links.py tests/test_gap_review.py benchmarks/benchmark_fresh_sites.py
+      - run: ruff format --check depvoyage/packages.py tests/test_subq.py benchmarks/benchmark_abstention.py depvoyage/web.py depvoyage/http_links.py tests/test_gap_review.py benchmarks/benchmark_fresh_sites.py
       - run: node --check depvoyage/web.js
       - name: Check release tag against package version
         if: startsWith(github.ref, 'refs/tags/v')

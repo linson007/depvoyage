@@ -266,13 +266,21 @@ def plan_business_change(
             state = "blocked"
         elif "supports" in proof:
             state = "declared_support"
+        elif "expired" in proof:
+            state = "expired"
         else:
             state = "unknown"
         decisions.append({"endpoint": url, "status": state, "citations": proof})
-    unknowns = [d["endpoint"] for d in decisions if d["status"] == "unknown"]
+    unknowns = [d["endpoint"] for d in decisions if d["status"] in ("unknown", "expired")]
     blockers = [d for d in decisions if d["status"] in ("blocked", "conflict")]
     actions = [f"Resolve {d['status']} for {d['endpoint']}" for d in blockers]
-    actions.extend("Confirm partner capability for " + url for url in unknowns)
+    expired = [d["endpoint"] for d in decisions if d["status"] == "expired"]
+    actions.extend(
+        "Renew expired partner policy for " + url
+        if url in expired
+        else "Confirm partner capability for " + url
+        for url in unknowns
+    )
     if (
         result["alternatives"]
         and not capability
@@ -315,6 +323,7 @@ def plan_business_change(
         external_systems=decisions,
         blockers=blockers,
         unknowns=unknowns,
+        expired=expired,
         actions=actions,
     )
     return result

@@ -1,6 +1,6 @@
 # Agent context for coding, review and incident analysis
 
-Start with the native SQLite index. All examples work without Graphify or Repowise unless they explicitly select an export. Use separate private databases for independent source roots and deployment environments. Format 31 requires reindexing and rebuilding old replicas.
+Start with the native SQLite index. All examples work without Graphify or Repowise unless they explicitly select an export. Use separate private databases for independent source roots and deployment environments. Format 32 requires reindexing and rebuilding old replicas.
 
 ## Coverage by workflow
 
@@ -64,7 +64,7 @@ Search returns pointers. A line can indicate a chunk start when only the header 
 
 ## Java and contract evidence
 
-Use the optional [Java compiler](COMPILER.md) for local resolution and the syntax extractors when a build is unavailable. Run [scip-java](https://scip-code.github.io/scip-java/docs/getting-started.html) in isolated trusted CI at the pinned revision, for example `scip-java index --build-tool maven --output index.scip`. This executes build logic. Keep credentials and untrusted PR builds isolated. Install the `scip` extra to import the binary file directly. CI can also supply decoded SCIP JSON with `documents[].relativePath`, `occurrences[].range`, `symbol` and `symbolRoles`. Run the import from a trusted job immediately after indexing. Each import replaces occurrences for matched documents only. An export without a matching path fails without changing existing records.
+Use the optional [Java compiler](COMPILER.md) for local resolution and the syntax extractors when a build is unavailable. Run [scip-java](https://scip-code.github.io/scip-java/docs/getting-started.html) in isolated trusted CI at the pinned revision, for example `scip-java index --build-tool maven --output index.scip`. This executes build logic. Keep credentials and untrusted PR builds isolated. Install the `scip` extra to import the binary file directly. CI can also supply decoded SCIP JSON with `documents[].relativePath`, `occurrences[].range`, `symbol` and `symbolRoles`. Run the import from a trusted job immediately after indexing. Each import merges distinct occurrences for the same revision, including overlapping files. Use `--replace` for a corrected export to replace paths with usable occurrences. An export without any matching usable occurrences fails without changing existing records.
 
 ```sh
 python3 -m depvoyage.java_context --db "$work/deployed.sqlite" --prefix orders/ --commit "$ORDERS_SHA" orders.scip

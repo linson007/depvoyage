@@ -1,6 +1,7 @@
 """Publish a read-only replica from trusted, disjoint Git index shards."""
 
 import argparse
+import os
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -73,6 +74,7 @@ def merge(out, shards):
                 out.executemany(f"INSERT INTO {table} VALUES({params})", rows)
     if not expected:
         raise ValueError("Provide at least one shard")
+    engine.py_links.resolve_exports(out)
     engine.http_links.resolve(out)
     engine.spring_links.resolve(out)
     out.execute("DELETE FROM metadata")
@@ -102,7 +104,14 @@ def publish(output, shards):
                 raise ValueError("Index integrity check failed")
         if any(Path(str(output) + suffix).exists() for suffix in ("-wal", "-journal", "-shm")):
             raise ValueError("Destination must have no active writer or SQLite sidecars")
+        with pending.open("rb") as stream:
+            os.fsync(stream.fileno())
         pending.replace(output)
+        directory = os.open(output.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
     return count
 
 

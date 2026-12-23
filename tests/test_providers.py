@@ -240,6 +240,7 @@ class ProviderTests(unittest.TestCase):
         self.rules(self.rule, dict(self.rule, relation="supports"))
         self.assertEqual(self.plan(conditions=["paid"])["blockers"][0]["status"], "conflict")
         self.rules(dict(self.rule, expires="2000-01-01"))
+        self.assertIn(WMS, self.plan(conditions=["paid"])["expired"])
         self.assertIn(WMS, self.plan(conditions=["paid"])["unknowns"])
         self.assertTrue(self.rules(dict(self.rule, conditionz=["paid"]))["errors"])
         self.assertFalse(self.plan(conditions=["paid"])["blockers"])

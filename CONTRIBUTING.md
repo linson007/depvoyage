@@ -79,3 +79,9 @@ Run `npm ci --prefix site --ignore-scripts` and `node site/check-dashboard.cjs` 
 To reproduce the additional call-site sample, install `h11==0.16.0` and `packaging==26.4` in a disposable environment and run `python -m benchmarks.benchmark_fresh_sites`. The first run found 9 of 10 manually labeled calls and 0 of 10 named distractors. The existing function-call scorer missed the SpecifierSet constructor at packaging/requirements.py line 153. These are selected sites in installed distributions outside the earlier benchmark set. They do not establish repository-wide precision or recall.
 
 For a release, update the package version and changelog, build from a clean commit and run `python scripts/check_dist.py`. Create an annotated tag matching `v` plus the package version on the tested commit. CI checks the tag against the installed version string. A tag alone does not publish the package.
+
+## Expanded CI checks
+
+The Python 3.13 integration jobs install a hash-checked lock. When a language, identity, HTTP, regex or SCIP requirement changes, run the `uv pip compile` command in the header of `requirements/ci.lock` and commit the refreshed lock with the update. CI checks the expanded suite against an 80% line coverage floor. The package job runs targeted mypy checks on manifest, artifact, deployment and Git readers. Weekly dependency audits cover that integration lock and both npm lockfiles.
+
+Run `python3 -m benchmarks.benchmark_abstention` to check ambiguous package imports and same-path HTTP routes across 100 generated services. The four-label policy benchmark keeps expired policies in its original unknown category. Query results report expiration separately.

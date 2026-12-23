@@ -32,7 +32,10 @@ def select(hosts):
             continue
         if response.returncode:
             continue
-        reply = json.loads(response.stdout)
+        try:
+            reply = json.loads(response.stdout)
+        except (ValueError, RecursionError) as exc:
+            raise PermissionError("Invalid JSON from gateway probe") from exc
         if reply != {"jsonrpc": "2.0", "id": 1, "result": {}}:
             raise PermissionError("Gateway denied or returned an invalid probe")
         return command
@@ -40,5 +43,8 @@ def select(hosts):
 
 
 if __name__ == "__main__":
-    command = select(sys.argv[1:])
-    os.execvp(command[0], command)
+    try:
+        command = select(sys.argv[1:])
+        os.execvp(command[0], command)
+    except (OSError, ValueError) as exc:
+        raise SystemExit(str(exc)) from None

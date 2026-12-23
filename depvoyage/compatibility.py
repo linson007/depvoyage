@@ -103,9 +103,15 @@ def run(base, head, old, new, changed, root, *, oasdiff=None, registry=None, sub
     for path in changed:
         tool = tool_for(path)
         if tool == "oasdiff" and oasdiff and path in old and path in new:
-            verdict = openapi_check(
-                oasdiff, blob(base, root, path, old[path]), blob(head, root, path, new[path])
-            )
+            try:
+                verdict = openapi_check(
+                    oasdiff, blob(base, root, path, old[path]), blob(head, root, path, new[path])
+                )
+            except (ValueError, OSError, subprocess.SubprocessError) as exc:
+                if failures is None:
+                    raise
+                failures.append({"path": path, "error": type(exc).__name__})
+                continue
         elif tool == "schema_registry" and registry and path in subjects and path in new:
             try:
                 verdict = registry_check(registry, subjects[path], path, blob(head, root, path, new[path]))

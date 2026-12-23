@@ -15,7 +15,9 @@ FILES = {
     "tokenizer.json": "be50c3628f2bf5bb5e3a7f17b1f74611b2561a3a27eeab05e5aa30f411572037",
 }
 _ROOT = Path(__file__).resolve().parents[1]
-_DEFAULT = _ROOT / ".depvoyage" if (_ROOT / "pyproject.toml").is_file() else Path.home() / ".cache" / "depvoyage"
+_DEFAULT = (
+    _ROOT / ".depvoyage" if (_ROOT / "pyproject.toml").is_file() else Path.home() / ".cache" / "depvoyage"
+)
 DIRECTORY = Path(os.environ.get("DEPVOYAGE_CACHE", _DEFAULT)) / "minilm"
 
 
@@ -52,7 +54,9 @@ def model():
         session = ort.InferenceSession(weights, sess_options=options, providers=["CPUExecutionProvider"])
         return np, tokenizer, session
     except (ImportError, OSError) as exc:
-        raise ValueError("Install requirements/semantic.txt and run python -m depvoyage.semantic fetch") from exc
+        raise ValueError(
+            "Install requirements/semantic.txt and run python -m depvoyage.semantic fetch"
+        ) from exc
 
 
 def encode(texts):
@@ -123,13 +127,18 @@ def discover(db, intent):
         vectors = np.stack([np.frombuffer(row[-1], dtype="<f4") for row in batch])
         for row, score in zip(batch, vectors @ query):
             node, label, path, line, digest, _ = row
-            if score < 0.25 or any(match["node"] == node for match in best):
+            if score < 0.25:
                 continue
+            previous = next((match for match in best if match["node"] == node), None)
+            if previous:
+                if previous["score"] >= float(score):
+                    continue
+                best.remove(previous)
             best.append(
                 {
                     "node": node,
                     "label": label,
-                    "score": round(float(score), 4),
+                    "score": float(score),
                     "path": path,
                     "line": line,
                     "digest": digest,
@@ -137,6 +146,8 @@ def discover(db, intent):
             )
             best.sort(key=lambda hit: (-hit["score"], hit["node"]))
             del best[5:]
+    for hit in best:
+        hit["score"] = round(hit["score"], 4)
     return {
         "matches": best,
         "model": MODEL,

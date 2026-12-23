@@ -102,7 +102,7 @@ def index_changes(db, repo, prefix, head, skip):
     if len(parents) < 2:
         return
     parent = parents[1].decode()
-    count = 0
+    names = []
     raw = git(
         repo,
         "diff",
@@ -120,23 +120,32 @@ def index_changes(db, repo, prefix, head, skip):
         name = item.decode(errors="replace")
         if not supported(name) or skip.intersection(Path(name).parts[:-1]) or name.endswith(".jsonl"):
             continue
-        if count >= 100:
+        names.append(name)
+        if len(names) >= 100:
             break
-        count += 1
-        diff = git(
-            repo,
-            "--literal-pathspecs",
-            "diff",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--no-color",
-            "--no-renames",
-            "--unified=0",
-            parent,
-            head,
-            "--",
-            name,
-        )
+    if not names:
+        return
+    # Both diffs use the same ordering and filters. Bind hunks to the NUL
+    # delimited names, never to the potentially quoted patch header.
+    patch = git(
+        repo,
+        "--literal-pathspecs",
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-color",
+        "--no-renames",
+        "--diff-filter=M",
+        "--unified=0",
+        parent,
+        head,
+        "--",
+        *names,
+    )
+    sections = re.split(rb"^diff --git ", patch, flags=re.MULTILINE)[1:]
+    if len(sections) != len(names):
+        raise ValueError("Git patch count does not match changed paths")
+    for name, diff in zip(names, sections):
         for match in re.finditer(rb"^@@ -[0-9,]+ \+([0-9]+)(?:,([0-9]+))? @@", diff, re.MULTILINE):
             start, size = int(match[1]), int(match[2] or 1)
             if size:

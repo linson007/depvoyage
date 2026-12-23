@@ -69,10 +69,12 @@ def maven(path, source):
             )
 
 
-def ingest(db, document, prefix, commit):
+def ingest(db, document, prefix, commit, *, replace=False):
     from depvoyage.engine import require_current_index
 
     require_current_index(db)
+    if not isinstance(document, dict) or "documents" not in document:
+        raise ValueError("Expected SCIP documents")
     if prefix and not re.fullmatch(r"[^/]+/", prefix):
         raise ValueError("Use a checkout prefix ending in /")
     with db:
@@ -86,17 +88,24 @@ def ingest(db, document, prefix, commit):
         matched = set()
         count = 0
         for doc in document["documents"]:
+            if not isinstance(doc, dict) or not isinstance(doc.get("relativePath"), str):
+                raise ValueError("Expected a SCIP relativePath")
             path = prefix + doc["relativePath"]
             if not db.execute("SELECT 1 FROM files WHERE path=?", (path,)).fetchone():
                 continue
-            if path not in matched:
-                db.execute("DELETE FROM occurrences WHERE prefix=? AND path=?", (prefix, path))
-                matched.add(path)
             for row in scip.occurrences(doc):
-                db.execute("INSERT INTO occurrences VALUES(?,?,?,?,?,?,?)", (prefix, commit, path, *row))
-                count += 1
+                if replace and path not in matched:
+                    db.execute("DELETE FROM occurrences WHERE prefix=? AND path=?", (prefix, path))
+                matched.add(path)
+                values = (prefix, commit, path, *row)
+                count += db.execute(
+                    """INSERT INTO occurrences SELECT ?,?,?,?,?,?,?
+                    WHERE NOT EXISTS (SELECT 1 FROM occurrences WHERE prefix=? AND head=?
+                    AND path=? AND line=? AND col=? AND symbol=? AND role=?)""",
+                    values + values,
+                ).rowcount
         if not matched:
-            raise ValueError("No SCIP paths matched the indexed checkout")
+            raise ValueError("No usable SCIP occurrences matched the indexed checkout")
         return count
 
 
@@ -143,7 +152,19 @@ if __name__ == "__main__":
     parser.add_argument("--db", required=True, type=Path)
     parser.add_argument("--prefix", default="")
     parser.add_argument("--commit", required=True)
+    parser.add_argument("--replace", action="store_true", help="Replace paths with usable occurrences")
     parser.add_argument("artifact", type=Path)
     args = parser.parse_args()
-    with closing(sqlite3.connect(args.db.resolve(strict=True).as_uri() + "?mode=rw", uri=True)) as db:
-        print(json.dumps({"occurrences": ingest(db, scip.read(args.artifact), args.prefix, args.commit)}))
+    try:
+        with closing(sqlite3.connect(args.db.resolve(strict=True).as_uri() + "?mode=rw", uri=True)) as db:
+            print(
+                json.dumps(
+                    {
+                        "occurrences": ingest(
+                            db, scip.read(args.artifact), args.prefix, args.commit, replace=args.replace
+                        )
+                    }
+                )
+            )
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, sqlite3.Error, RecursionError) as exc:
+        parser.error(f"Cannot load SCIP artifact ({type(exc).__name__}). Check the export, paths and commit.")

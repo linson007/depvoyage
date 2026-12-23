@@ -5,7 +5,7 @@ import subprocess
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from depvoyage import graph
+from depvoyage import engine, graph
 
 
 def check():
@@ -32,6 +32,9 @@ def check():
                 if unquote(link.fragment) not in anchors:
                     errors.append(f"{path} links to missing heading {url}")
 
+    for doc in ("README.md", "CHANGELOG.md", "architecture/CONTEXT.md", "architecture/COMPILER.md"):
+        if "format " + engine.INDEX_FORMAT not in Path(doc).read_text().lower():
+            errors.append(f"Refresh index upgrade instructions in {doc}")
     tools = {tool["name"] for tool in graph.TOOLS}
     if f"exposes {len(tools)} read-only MCP tools" not in Path("README.md").read_text():
         errors.append("Refresh the README MCP tool count")

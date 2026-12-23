@@ -2,6 +2,7 @@
 
 import json
 from functools import lru_cache
+from depvoyage.json_util import read_artifact
 
 
 @lru_cache(maxsize=1)
@@ -66,27 +67,43 @@ def index_type():
 
 def read(path):
     if path.suffix != ".scip":
-        return json.loads(path.read_bytes())
+        return json.loads(read_artifact(path))
     try:
         from google.protobuf.json_format import MessageToDict
     except ImportError as exc:
         raise ValueError("Install requirements/scip.txt for binary SCIP") from exc
-    index = index_type().FromString(path.read_bytes())
+    from google.protobuf.message import DecodeError
+
+    try:
+        index = index_type().FromString(read_artifact(path))
+    except DecodeError as exc:
+        raise ValueError("Invalid SCIP protobuf") from exc
     if not index.documents:
         raise ValueError("No SCIP documents")
     return {"documents": (MessageToDict(d) for d in index.documents)}
 
 
 def location(item):
+    if not isinstance(item, dict):
+        raise ValueError("Expected a SCIP occurrence")
     single = item.get("singleLineRange")
     multi = item.get("multiLineRange")
+    if any(
+        k in item and (not isinstance(item[k], dict) or not item[k])
+        for k in ("singleLineRange", "multiLineRange")
+    ):
+        raise ValueError("Invalid SCIP range")
     if single is not None:
         loc = [single.get(k, 0) for k in ("line", "startCharacter", "endCharacter")]
     elif multi is not None:
         loc = [multi.get(k, 0) for k in ("startLine", "startCharacter", "endLine", "endCharacter")]
     else:
         loc = item.get("range", [])
-    if len(loc) not in (3, 4) or any(type(v) is not int or not 0 <= v < 10**9 for v in loc):
+    if (
+        not isinstance(loc, list)
+        or len(loc) not in (3, 4)
+        or any(type(v) is not int or not 0 <= v < 10**9 for v in loc)
+    ):
         raise ValueError("Invalid SCIP range")
     return loc[0] + 1, loc[1]
 

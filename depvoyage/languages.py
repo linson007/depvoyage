@@ -130,6 +130,19 @@ def call(node, publishers):
             return "calls_" + name.split(".")[1].lower().replace("form", ""), "url", value
 
 
+def check_syntax(path, tree):
+    if tree.root_node.has_error:
+        node = tree.root_node
+        while not (node.is_error or node.is_missing):
+            child = next((c for c in node.children if c.has_error or c.is_missing), None)
+            if child is None:
+                break
+            node = child
+        raise SyntaxError(
+            "Invalid syntax", (path, node.start_point.row + 1, node.start_point.column + 1, None)
+        )
+
+
 def parse(path, source, regions=None, flows=None, ports=None):
     language = {
         ".java": "java",
@@ -140,8 +153,7 @@ def parse(path, source, regions=None, flows=None, ports=None):
         ".mjs": "typescript",
     }[Path(path).suffix]
     tree = parser(language).parse(source.encode())
-    if tree.root_node.has_error:
-        raise SyntaxError(path)
+    check_syntax(path, tree)
 
     if (
         language == "go"
@@ -271,8 +283,7 @@ def kotlin(path, source):
     import re
 
     tree = parser("kotlin").parse(source.encode())
-    if tree.root_node.has_error:
-        raise SyntaxError(path)
+    check_syntax(path, tree)
 
     def visit(node, owner, prefix):
         if node.type in ("class_declaration", "function_declaration"):

@@ -42,12 +42,13 @@ const groups = {
     "SECURITY.md": "Security",
   },
   Evaluate: {
+    ACCURACY: "Accuracy & limits",
     SHADOW: "Agent evaluation",
     PUBLIC_BENCHMARK: "Public benchmarks",
     EVALUATION: "Cross-repository study",
     TEAM: "Team load tests",
   },
-  Project: { ROADMAP: "Roadmap", "CONTRIBUTING.md": "Contributing" },
+  Project: { ROADMAP: "Roadmap", REGRESSIONS: "Compiler regressions", "CONTRIBUTING.md": "Contributing" },
 };
 const pages = new Map();
 function register(group, key, label) {

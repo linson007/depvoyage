@@ -5,6 +5,7 @@ import asyncio
 import json
 import os
 import re
+import time
 from importlib import import_module
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -63,9 +64,31 @@ class Application:
         if scope["type"] != "http":
             raise ValueError("HTTP only")
 
-        async def reject(status, headers=()):
+        started = time.monotonic()
+
+        async def reject(status, headers=(), reason=None):
             try:
-                await asyncio.to_thread(gateway.audit, self.paths[2], None, {}, "rejected", 0)
+                await asyncio.to_thread(
+                    gateway.audit,
+                    self.paths[2],
+                    None,
+                    {},
+                    "rejected",
+                    time.monotonic() - started,
+                    {
+                        "transport": "http",
+                        "status": status,
+                        "reason": reason
+                        or {
+                            403: "origin_or_host",
+                            404: "route",
+                            405: "method",
+                            406: "accept",
+                            413: "size",
+                            415: "content_type",
+                        }.get(status, "invalid_body"),
+                    },
+                )
             except OSError:
                 return await respond(send, 503)
             return await respond(send, status, headers=headers)
@@ -80,14 +103,14 @@ class Application:
                 "mcp-protocol-version",
                 "content-type",
             ):
-                return await reject(400)
+                return await reject(400, reason="duplicate_header")
             headers[name] = value.decode("latin1")
         if headers.get("host", "").lower() != self.host or headers.get("origin", self.origin) != self.origin:
             return await reject(403)
         path = scope["path"]
         method = scope["method"]
         if scope.get("query_string"):
-            return await reject(400)
+            return await reject(400, reason="query_string")
         if path in (DISCOVERY, DISCOVERY + "/mcp") and method == "GET":
             return await respond(
                 send,
@@ -99,23 +122,27 @@ class Application:
                     "bearer_methods_supported": ["header"],
                 },
             )
-        if path != "/mcp":
+        health = path == "/health" and method == "GET"
+        if health:
+            request = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "index_status"}}
+        elif path != "/mcp":
             return await reject(404)
-        if method != "POST":
+        elif method != "POST":
             return await reject(405, headers=[(b"allow", b"POST")])
-        if headers.get("mcp-protocol-version", VERSION) != VERSION:
-            return await reject(400)
-        if headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
-            return await reject(415)
-        accepted = {t.split(";")[0].strip().lower() for t in headers.get("accept", "").split(",")}
-        if not {"application/json", "text/event-stream"} <= accepted:
-            return await reject(406)
-        try:
-            request = await asyncio.wait_for(request_body(receive), timeout=5)
-        except OverflowError:
-            return await reject(413)
-        except (ValueError, RecursionError, asyncio.TimeoutError):
-            return await reject(400)
+        else:
+            if headers.get("mcp-protocol-version", VERSION) != VERSION:
+                return await reject(400, reason="protocol_version")
+            if headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+                return await reject(415)
+            accepted = {t.split(";")[0].strip().lower() for t in headers.get("accept", "").split(",")}
+            if not {"application/json", "text/event-stream"} <= accepted:
+                return await reject(406)
+            try:
+                request = await asyncio.wait_for(request_body(receive), timeout=5)
+            except OverflowError:
+                return await reject(413)
+            except (ValueError, RecursionError, asyncio.TimeoutError):
+                return await reject(400)
         scheme, _, value = headers.get("authorization", "").partition(" ")
         token = value if scheme.lower() == "bearer" else None
         reply = await asyncio.to_thread(
@@ -134,6 +161,16 @@ class Application:
             if reply["error"]["message"] == "Access denied":
                 return await respond(send, 401, headers=[(b"www-authenticate", self.challenge)])
             return await respond(send, 503)
+        if health:
+            result = reply.get("result", {})
+            if result.get("isError") or not result.get("content"):
+                return await respond(send, 503)
+            status = json.loads(result["content"][0]["text"])
+            return await respond(
+                send,
+                200,
+                {key: status[key] for key in ("last_completed_refresh", "files", "parse_errors", "mode")},
+            )
         return await respond(send, 200, reply)
 
 

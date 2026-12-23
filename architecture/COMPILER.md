@@ -59,7 +59,7 @@ Use `python3 -m unittest tests.test_py_links -v` to check aliases, parameter sha
 
 ## Python symbol impact
 
-Reindex with format 31 before using the new bindings. Supply an exact path relative to the index root and a function, class or method name. For example, in a checkout containing `shop/client.py` and `shop/api.py`, run the following commands.
+Reindex with format 32 before using the new bindings. Supply an exact path relative to the index root and a function, class or method name. For example, in a checkout containing `shop/client.py` and `shop/api.py`, run the following commands.
 
 ```sh
 depvoyage --db index.sqlite python_impact shop/client.py Client
@@ -172,7 +172,7 @@ Receiver flow and indirect calls through stored method expressions are unsupport
 In `for _, local := range items`, Go analysis tracks flow from the map expression to the named value variable.
 It skips keys, blank destinations and non-map ranges.
 This flow does not distinguish individual entries or guarantee an iteration.
-In a named function, including nested blocks and the bodies of expression switch, type switch and select clauses, `chosen, spare := first, second` and [eligible two-result calls](ROADMAP.md#go-two-result-initializers) such as `chosen, spare := Pair(items)` preserve positions for two fresh, nonblank names.
+In a named function, including nested blocks and the bodies of expression switch, type switch and select clauses, `chosen, spare := first, second` and [eligible two-result calls](REGRESSIONS.md#go-two-result-initializers) such as `chosen, spare := Pair(items)` preserve positions for two fresh, nonblank names.
 The same rules apply to local `var chosen, spare = first, second` and `var chosen, spare T = Pair(items)`, with or without an explicit type.
 
 Each specification in a grouped `var` declaration is checked separately.
@@ -194,7 +194,7 @@ Each local keeps its incoming flow unless both arms overwrite it before any read
 Reassignments in nested control flow, loops, clauses or function literals, mixed declarations, blank destinations, comma-ok lookups and select communication headers such as `case v, ok := <-ch:` have no positional binding edges.
 
 Header calls and arguments remain visible.
-Clause writes are conservative and the analyzer does not predict channel readiness. [Return-swap tests](ROADMAP.md#go-two-result-initializers) matched clean rebuilds in all 24 select, 12 local `var` and 12 nested reassignment states.
+Clause writes are conservative and the analyzer does not predict channel readiness. [Return-swap tests](REGRESSIONS.md#go-two-result-initializers) matched clean rebuilds in all 24 select, 12 local `var` and 12 nested reassignment states.
 For single-name assignments in a function body or unconditional nested block, a definite overwrite drops an unread local’s prior input flow.
 This includes overwriting an uncaptured local with a function literal.
 
