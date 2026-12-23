@@ -1,0 +1,232 @@
+{
+  "pre_edit": {
+    "actual": 4,
+    "predictions": 23,
+    "hits": 2
+  },
+  "review": {
+    "actual": 4,
+    "predictions": 31,
+    "hits": 0
+  },
+  "cases": [
+    {
+      "project": "Kludex/starlette",
+      "pr": 3768,
+      "errors": [],
+      "seed_changed": true,
+      "predicted": [
+        "starlette/_utils.py",
+        "starlette/concurrency.py"
+      ],
+      "actual": [],
+      "hits": [],
+      "seed_review": {
+        "symbols": [
+          "Response"
+        ],
+        "predicted": [
+          "starlette/applications.py",
+          "starlette/endpoints.py",
+          "starlette/middleware/authentication.py",
+          "starlette/middleware/base.py",
+          "starlette/middleware/cors.py",
+          "starlette/middleware/errors.py",
+          "starlette/middleware/exceptions.py",
+          "starlette/middleware/trustedhost.py",
+          "starlette/routing.py",
+          "starlette/schemas.py",
+          "starlette/staticfiles.py",
+          "starlette/types.py",
+          "starlette/websockets.py"
+        ],
+        "hits": []
+      }
+    },
+    {
+      "project": "Kludex/starlette",
+      "pr": 3622,
+      "errors": [],
+      "seed_changed": true,
+      "predicted": [
+        "starlette/_utils.py",
+        "starlette/concurrency.py"
+      ],
+      "actual": [],
+      "hits": [],
+      "seed_review": {
+        "symbols": [
+          "Response",
+          "Response.render"
+        ],
+        "predicted": [
+          "starlette/applications.py",
+          "starlette/endpoints.py",
+          "starlette/middleware/authentication.py",
+          "starlette/middleware/base.py",
+          "starlette/middleware/cors.py",
+          "starlette/middleware/errors.py",
+          "starlette/middleware/exceptions.py",
+          "starlette/middleware/trustedhost.py",
+          "starlette/routing.py",
+          "starlette/schemas.py",
+          "starlette/staticfiles.py",
+          "starlette/types.py",
+          "starlette/websockets.py"
+        ],
+        "hits": []
+      }
+    },
+    {
+      "project": "Kludex/starlette",
+      "pr": 3583,
+      "errors": [],
+      "seed_changed": true,
+      "predicted": [
+        "starlette/_utils.py",
+        "starlette/concurrency.py"
+      ],
+      "actual": [],
+      "hits": [],
+      "seed_review": {
+        "symbols": [
+          "FileResponse",
+          "FileResponse._handle_multiple_ranges"
+        ],
+        "predicted": [
+          "starlette/staticfiles.py"
+        ],
+        "hits": []
+      }
+    },
+    {
+      "project": "Kludex/starlette",
+      "pr": 3059,
+      "errors": [],
+      "seed_changed": true,
+      "predicted": [],
+      "actual": [],
+      "hits": [],
+      "seed_review": {
+        "symbols": [
+          "_MiddlewareFactory",
+          "_MiddlewareFactory.__call__"
+        ],
+        "predicted": [
+          "starlette/applications.py"
+        ],
+        "hits": []
+      }
+    },
+    {
+      "project": "fastapi/fastapi",
+      "pr": 15745,
+      "errors": [],
+      "seed_changed": true,
+      "predicted": [
+        "fastapi/dependencies/utils.py",
+        "fastapi/encoders.py",
+        "fastapi/utils.py"
+      ],
+      "actual": [
+        "fastapi/applications.py",
+        "fastapi/openapi/utils.py"
+      ],
+      "hits": [],
+      "seed_review": {
+        "symbols": [
+          "APIRoute",
+          "APIRoute.__init__",
+          "APIRoute.get_route_handler",
+          "APIRoute.matches",
+          "APIRouter",
+          "APIRouter.__init__",
+          "APIRouter.add_api_route",
+          "APIRouter.add_api_websocket_route",
+          "APIRouter.include_router"
+        ],
+        "predicted": [
+          "fastapi/__init__.py",
+          "fastapi/utils.py"
+        ],
+        "hits": []
+      }
+    },
+    {
+      "project": "fastapi/fastapi",
+      "pr": 14873,
+      "errors": [],
+      "seed_changed": true,
+      "predicted": [
+        "fastapi/dependencies/utils.py",
+        "fastapi/encoders.py",
+        "fastapi/utils.py"
+      ],
+      "actual": [],
+      "hits": [],
+      "seed_review": {
+        "symbols": [
+          "APIRouter",
+          "APIRouter.__init__"
+        ],
+        "predicted": [
+          "fastapi/__init__.py"
+        ],
+        "hits": []
+      }
+    },
+    {
+      "project": "fastapi/fastapi",
+      "pr": 16904,
+      "errors": [],
+      "seed_changed": true,
+      "predicted": [
+        "fastapi/concurrency.py",
+        "fastapi/dependencies/models.py",
+        "fastapi/openapi/utils.py",
+        "fastapi/routing.py",
+        "fastapi/utils.py"
+      ],
+      "actual": [],
+      "hits": [],
+      "seed_review": {
+        "symbols": [
+          "_solve_generator"
+        ],
+        "predicted": [],
+        "hits": []
+      }
+    },
+    {
+      "project": "fastapi/fastapi",
+      "pr": 16076,
+      "errors": [],
+      "seed_changed": true,
+      "predicted": [
+        "fastapi/applications.py",
+        "fastapi/dependencies/models.py",
+        "fastapi/dependencies/utils.py",
+        "fastapi/encoders.py",
+        "fastapi/routing.py",
+        "fastapi/utils.py"
+      ],
+      "actual": [
+        "fastapi/dependencies/models.py",
+        "fastapi/dependencies/utils.py"
+      ],
+      "hits": [
+        "fastapi/dependencies/models.py",
+        "fastapi/dependencies/utils.py"
+      ],
+      "seed_review": {
+        "symbols": [
+          "_get_openapi_operation_parameters",
+          "get_openapi_path",
+          "get_openapi_security_definitions"
+        ],
+        "predicted": [],
+        "hits": []
+      }
+    }
+  ]
+}

@@ -68,25 +68,26 @@ def score(db, sites):
     return {"sites": len(sites), "hits": hits, "misses": misses, "distractor_hits": negatives}
 
 
-def predict(db, seed):
+def predict(db, seed, package=None):
     if not db.execute("SELECT 1 FROM files WHERE path=?", (seed,)).fetchone():
         raise ValueError(f"Missing seed {seed}")
     return {
         other
         for src, _, _, dst in calls(db)
         for a, other in ((src, dst), (dst, src))
-        if a == seed and other != seed and other.startswith(seed.rpartition("/")[0] + "/")
+        if a == seed and other != seed and other.startswith((package or seed.rpartition("/")[0]) + "/")
     }
 
 
 def fetch(repo, project, sha):
+    slug = LABELS[project]["repo"] if project in LABELS else project
     git_sources.git(
         repo,
         "fetch",
         "-q",
         "--no-tags",
         "--depth=1",
-        f"https://github.com/{LABELS[project]['repo']}.git",
+        f"https://github.com/{slug}.git",
         sha,
     )
 
@@ -106,7 +107,7 @@ def declarations(body):
     return result
 
 
-def review(db, seed, before, proposed):
+def review(db, seed, before, proposed, package=None):
     old, new = declarations(before), declarations(proposed)
     changed = sorted(name for name in old if old[name] != new.get(name))
     files = set()
@@ -115,17 +116,18 @@ def review(db, seed, before, proposed):
         if response["truncated"]:
             raise ValueError(f"Incomplete impact for {symbol}")
         files.update(response["files"])
-    return changed, {path for path in files if path.startswith(seed.rpartition("/")[0] + "/")}
+    return changed, {path for path in files if path.startswith((package or seed.rpartition("/")[0]) + "/")}
 
 
 def replay(project, number, seed, base, merge):
+    package = seed.rpartition("/")[0] if project in LABELS else seed.split("/")[0]
     with TemporaryDirectory() as tmp, closing(sqlite3.connect(":memory:")) as db:
         repo = Path(tmp)
         git_sources.git(repo, "init", "-q")
         fetch(repo, project, base)
         git_sources.git(repo, "update-ref", "HEAD", base)
         stats = engine.index(db, repo, True)
-        predicted = predict(db, seed)
+        predicted = predict(db, seed, package)
         fetch(repo, project, merge)
         header = git_sources.git(repo, "cat-file", "commit", merge).splitlines()
         if header[1] != ("parent " + base).encode():
@@ -137,6 +139,7 @@ def replay(project, number, seed, base, merge):
             seed,
             git_sources.git(repo, "show", f"{base}:{seed}"),
             git_sources.git(repo, "show", f"{merge}:{seed}"),
+            package,
         )
         changed = (
             git_sources.git(
@@ -149,7 +152,7 @@ def replay(project, number, seed, base, merge):
                 base,
                 merge,
                 "--",
-                seed.rpartition("/")[0],
+                package,
             )
             .decode()
             .split("\0")
