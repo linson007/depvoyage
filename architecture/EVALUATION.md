@@ -19,7 +19,7 @@ The PetClinic results below measure native HTTP resolution between two public pr
 Install [language and compiler dependencies](../README.md#resolve-typescript-calls-across-files), including PyYAML. Run the following from the repository root.
 
 ```sh
-.venv/bin/python benchmark_petclinic.py --fetch
+.venv/bin/python -m benchmarks.benchmark_petclinic --fetch
 ```
 
 The command fetches two exact Git revisions into a temporary directory, indexes committed objects using an in-memory SQLite database, checks an unchanged refresh and evaluates 31 forward queries. It never builds or starts the applications. Network transfer and installation time are outside the index timing. To reuse existing checkouts at the pinned revisions, provide `--root /path/to/parent` instead. The expected directory names are the original repository names.
@@ -49,7 +49,7 @@ flowchart LR
 | Recovered pairs | 31 |
 | Extra pairs for those callers | 0 |
 
-The [expectations](../benchmark_petclinic.py) cover owners, pets, pet types, specialties, vets and visits. For example, adding a pet belongs to the owner controller. The metric compares exact caller and handler identifiers. It counts every returned implementation within three forward hops for those callers. The [contract tests](../test_contracts.py) separately exercise a wrong HTTP verb, changed host, same operation name in another repository and restricted access.
+The [expectations](../benchmarks/benchmark_petclinic.py) cover owners, pets, pet types, specialties, vets and visits. For example, adding a pet belongs to the owner controller. The metric compares exact caller and handler identifiers. It counts every returned implementation within three forward hops for those callers. The [contract tests](../tests/test_contracts.py) separately exercise a wrong HTTP verb, changed host, same operation name in another repository and restricted access.
 
 **Interpretation.** This is a regression corpus used while developing the extractor. It measures direct link recovery for selected starting functions on one application. It cannot estimate general accuracy, historical change recall, token savings or latency across thousands of repositories. A held-out evaluation should freeze expected pairs before inspecting predictions, include missing and ambiguous calls, and count unsupported cases. Report its results separately.
 
@@ -59,10 +59,10 @@ The TypeScript compiler follows a limited set of initializers, template substitu
 
 ## Historical replay — making a visit date required
 
-A [server change](https://github.com/spring-petclinic/spring-petclinic-rest/commit/5180cc9bd0163393c4e628bedc1bc4c27cfaab1b) added date to the required fields of VisitFields. The [replay](../benchmark_history.py) indexes the [parent server commit](https://github.com/spring-petclinic/spring-petclinic-rest/tree/d35009035de3b6981d8aaaaf7ac4c0995e89ff91) and a [contemporaneous client revision](https://github.com/spring-petclinic/spring-petclinic-angular/blob/328115dc1b11422fc9a3543a4755d7e2385ffd3c/src/app/visits/visit.service.ts). It asks which clients could write that field before fetching the changed server revision. It then repeats the query after the update and compares the result with a clean build.
+A [server change](https://github.com/spring-petclinic/spring-petclinic-rest/commit/5180cc9bd0163393c4e628bedc1bc4c27cfaab1b) added date to the required fields of VisitFields. The [replay](../benchmarks/benchmark_history.py) indexes the [parent server commit](https://github.com/spring-petclinic/spring-petclinic-rest/tree/d35009035de3b6981d8aaaaf7ac4c0995e89ff91) and a [contemporaneous client revision](https://github.com/spring-petclinic/spring-petclinic-angular/blob/328115dc1b11422fc9a3543a4755d7e2385ffd3c/src/app/visits/visit.service.ts). It asks which clients could write that field before fetching the changed server revision. It then repeats the query after the update and compares the result with a clean build.
 
 ```sh
-.venv/bin/python benchmark_history.py
+.venv/bin/python -m benchmarks.benchmark_history
 ```
 
 | Observation | Before | After |
@@ -78,7 +78,7 @@ The `field_impact` tool follows local JSON request references and top-level allO
 
 ## How much source is reread?
 
-Run `.venv/bin/python benchmark.py --pairs 5000 --queries 200 --repos 50`. Each publisher uses a unique topic and its consumer lives in the next repository. The fixture counts Git source blobs delivered to the indexer separately from files reindexed. Repository creation and commits fall outside refresh timings.
+Run `.venv/bin/python -m benchmarks.benchmark --pairs 5000 --queries 200 --repos 50`. Each publisher uses a unique topic and its consumer lives in the next repository. The fixture counts Git source blobs delivered to the indexer separately from files reindexed. Repository creation and commits fall outside refresh timings.
 
 One local macOS arm64 run with Python 3.13 and 10,000 generated Python files produced the following results.
 
@@ -92,7 +92,7 @@ All 200 in-process queries returned only the intended endpoint. The 95th percent
 
 ## Synthetic radio network
 
-Run `.venv/bin/python benchmark_radio.py` offline and `.venv/bin/python -m unittest -v test_benchmark_radio` for the regression tests. The [fixture and frozen labels](../benchmark_radio.py) model four repositories as separate filesystem folders in a temporary directory. The two snapshots are authored source strings. No Git history, network, running broker or application imports are needed.
+Run `.venv/bin/python -m benchmarks.benchmark_radio` offline and `.venv/bin/python -m unittest -v tests.test_benchmark_radio` for the regression tests. The [fixture and frozen labels](../benchmarks/benchmark_radio.py) model four repositories as separate filesystem folders in a temporary directory. The two snapshots are authored source strings. No Git history, network, running broker or application imports are needed.
 
 The first index and queries finish before the replay writes the studio and display updates. Both move from `radio.live` to `radio.live.v2`. The archive remains on the old topic and metrics already listens on the new one.
 
@@ -111,11 +111,11 @@ This regression uses a separate application from PetClinic and the scale generat
 
 ## Local model policy classification
 
-[benchmark_agent.py](../benchmark_agent.py) creates eight synthetic cases varying conditions, explicit support, blocking, conflict, expiry, missing rules and unrelated capabilities. All cases use the same fictional service and question, plus 25 unrelated files. The scripted check exercises the MCP dispatcher without a model. For model evaluation, supply a trusted, locally cached MLX model directory and install mlx-lm in a separate environment.
+[benchmark_agent.py](../benchmarks/benchmark_agent.py) creates eight synthetic cases varying conditions, explicit support, blocking, conflict, expiry, missing rules and unrelated capabilities. All cases use the same fictional service and question, plus 25 unrelated files. The scripted check exercises the MCP dispatcher without a model. For model evaluation, supply a trusted, locally cached MLX model directory and install mlx-lm in a separate environment.
 
 ```sh
-python3 benchmark_agent.py
-HF_HUB_OFFLINE=1 python3 benchmark_agent.py --model-path /path/to/local/model
+python3 -m benchmarks.benchmark_agent
+HF_HUB_OFFLINE=1 python3 -m benchmarks.benchmark_agent --model-path /path/to/local/model
 ```
 
 One local run used mlx-lm 0.32.2 with Qwen3.6-35B-A3B-4bit, thinking disabled and a 48-token generation limit. Each case asks the model for exactly one policy label. Prompt tokens include the chat template.
@@ -130,7 +130,7 @@ The planner computes the policy status before the model reads it. Both plan form
 
 ## Incident replay
 
-Run `python3 benchmark_incidents.py`. The [fixture](../benchmarks/incidents.json) stores the expected outcomes separately from the [runner](../benchmark_incidents.py). Each row supplies a name, service, HTTP status, error type, exception type, expected decision, expected mechanism and optional trace variant. Supply another file with `--cases`. The runner converts synthetic OTLP records, builds a temporary index and calls the MCP dispatcher. A mismatch fails the command.
+Run `python3 -m benchmarks.benchmark_incidents`. The [fixture](../benchmarks/incidents.json) stores the expected outcomes separately from the [runner](../benchmarks/benchmark_incidents.py). Each row supplies a name, service, HTTP status, error type, exception type, expected decision, expected mechanism and optional trace variant. Supply another file with `--cases`. The runner converts synthetic OTLP records, builds a temporary index and calls the MCP dispatcher. A mismatch fails the command.
 
 | Check | Local result |
 | --- | ---: |

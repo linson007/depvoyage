@@ -379,11 +379,11 @@ The select increment passed all 86 tests in `test_go`. Offline discovery passed 
 
 ## Verification
 
-Run `.venv/bin/python -m unittest discover -v` from the repository root with the optional grammars installed. Run `.venv/bin/python benchmark.py --pairs 5000 --queries 200` for the synthetic baseline. Report the corpus and measurement method with each result. Real incidents and private repositories require independent permission to publish.
+Run `.venv/bin/python -m unittest discover -v` from the repository root with the optional grammars installed. Run `.venv/bin/python -m benchmarks.benchmark --pairs 5000 --queries 200` for the synthetic baseline. Report the corpus and measurement method with each result. Real incidents and private repositories require independent permission to publish.
 
 
 ## Mixed-language release check
 
-Install the [optional compiler tools](COMPILER.md) and grammar pack. Run `.venv/bin/python -m unittest -v test_mixed` and confirm all tests run without skips. The fixture follows Java through Kafka to TypeScript and Python in two Git checkouts. Editing a TypeScript endpoint and renaming a Python module must refresh three files, remove the old module and avoid invoking Java and Go again. Editing and deleting hidden Java and Go files must refresh two files and remove two. Nine tables, including call_gaps and excerpts, must match a clean rebuild. Restricting the agent to the orders checkout must hide the other consumer, its evidence and its revision. Hidden call counts, samples and truncation must disappear from `index_status`.
+Install the [optional compiler tools](COMPILER.md) and grammar pack. Run `.venv/bin/python -m unittest -v tests.test_mixed` and confirm all tests run without skips. The fixture follows Java through Kafka to TypeScript and Python in two Git checkouts. Editing a TypeScript endpoint and renaming a Python module must refresh three files, remove the old module and avoid invoking Java and Go again. Editing and deleting hidden Java and Go files must refresh two files and remove two. Nine tables, including call_gaps and excerpts, must match a clean rebuild. Restricting the agent to the orders checkout must hide the other consumer, its evidence and its revision. Hidden call counts, samples and truncation must disappear from `index_status`.
 
 The indexer rejects compiler batches that mix languages or top-level access scopes before resolution. A filesystem regression compares fresh Java and Go reports for visible callers while a sibling folder supplies no declaration, a bodyless declaration or an implementation. All three reports must match for each language. Moving the implementation under the caller’s folder must clear both gaps.

@@ -44,10 +44,10 @@ This example uses [fictional integrations](../demo). A line in the diagram means
 Run these commands from the project root after [installing the optional language parsers](../README.md#follow-a-change-across-four-languages).
 
 ```sh
-.venv/bin/python engine.py --db demo.sqlite index demo
-.venv/bin/python engine.py --db demo.sqlite query "void purchase" --depth 12
-.venv/bin/python engine.py --db demo.sqlite find_path "alias:void purchase" "url:https://wms.example/release" --direction forward
-.venv/bin/python engine.py --db demo.sqlite simulate_change "field:Order.quantity" string
+.venv/bin/python -m depvoyage --db demo.sqlite index demo
+.venv/bin/python -m depvoyage --db demo.sqlite query "void purchase" --depth 12
+.venv/bin/python -m depvoyage --db demo.sqlite find_path "alias:void purchase" "url:https://wms.example/release" --direction forward
+.venv/bin/python -m depvoyage --db demo.sqlite simulate_change "field:Order.quantity" string
 ```
 
 Read the answer in three parts.
@@ -60,10 +60,10 @@ A useful plan now includes an item-level contract, a decision about splitting re
 
 ## Replay the cancellation investigation
 
-Run the two [stdio MCP regressions](../test_graph.py) with the optional grammars available.
+Run the two [stdio MCP regressions](../tests/test_graph.py) with the optional grammars available.
 
 ```sh
-.venv/bin/python -m unittest -v test_graph.GraphTests.test_cancellation_walkthrough test_graph.GraphTests.test_cancellation_without_observation
+.venv/bin/python -m unittest -v tests.test_graph.GraphTests.test_cancellation_walkthrough tests.test_graph.GraphTests.test_cancellation_without_observation
 ```
 
 Both passed on the fictional demo. The first indexed a temporary copy, reindexed zero files on a second scan and removed the copy before starting the MCP client. Each batch of calls opened a new server against the same SQLite snapshot.
@@ -79,7 +79,7 @@ The second test removed only the observation and refreshed one file. The cancell
 
 ## Check coverage before planning a change
 
-Call `index_status` with no arguments over MCP or run `python3 engine.py --db demo.sqlite index_status` after indexing the demo. Compare the last completed refresh with the time of the change. For Git snapshots compare each visible revision with the commit you intend to change. A filesystem scan has no Git revision.
+Call `index_status` with no arguments over MCP or run `python3 -m depvoyage --db demo.sqlite index_status` after indexing the demo. Compare the last completed refresh with the time of the change. For Git snapshots compare each visible revision with the commit you intend to change. A filesystem scan has no Git revision.
 
 The timestamp and enabled compiler modes describe the shared index. File counts, parser failures, unresolved target edges and semantic vectors cover only the caller’s accessible paths. A repository needs at least one visible indexed source to appear. Revision and failure lists each stop at 25 entries. If `truncated` is true, narrow the scope before checking a specific repository. A successful refresh can still contain parsing errors. Unsupported files and missed dependencies can leave no error at all.
 

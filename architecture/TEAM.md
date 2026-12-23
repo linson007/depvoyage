@@ -15,13 +15,13 @@ A team of 550 developers can have a few active requests or hundreds arriving tog
 The harness uses the actual Unix gateway, one OS UID, distinct signed JWT subjects, 55 team grants, a disposable key and a local WAL database. It checks returned evidence paths and audit totals. Credentials and test data stay in a temporary directory. The full burst needs sufficient thread and descriptor limits. CI uses 16 client threads for portability.
 
 ```sh
-.venv/bin/python -m pip install -r requirements-identity.txt
-.venv/bin/python benchmark_team.py --users 550 --clients 32 --duration 14400 --interval 60
-.venv/bin/python benchmark_team.py --users 550 --clients 550 --mixed --extra 100
-.venv/bin/python benchmark_team.py --users 550 --clients 550 --mixed --extra 100 --duration 14400 --interval 120
-.venv/bin/python benchmark_team.py --users 550 --teams 55 --clients 64 --mixed --rotate-grants --duration 9900 --interval 60
-.venv/bin/python benchmark_team.py --users 1000 --clients 96 --teams 100 --mixed --extra 100 --duration 180 --interval 1
-.venv/bin/python benchmark.py --pairs 5000 --repos 100 --queries 500
+.venv/bin/python -m pip install -r requirements/identity.txt
+.venv/bin/python -m benchmarks.benchmark_team --users 550 --clients 32 --duration 14400 --interval 60
+.venv/bin/python -m benchmarks.benchmark_team --users 550 --clients 550 --mixed --extra 100
+.venv/bin/python -m benchmarks.benchmark_team --users 550 --clients 550 --mixed --extra 100 --duration 14400 --interval 120
+.venv/bin/python -m benchmarks.benchmark_team --users 550 --teams 55 --clients 64 --mixed --rotate-grants --duration 9900 --interval 60
+.venv/bin/python -m benchmarks.benchmark_team --users 1000 --clients 96 --teams 100 --mixed --extra 100 --duration 180 --interval 1
+.venv/bin/python -m benchmarks.benchmark --pairs 5000 --repos 100 --queries 500
 ```
 
 Each round submits one request per identity while a writer refreshes the index. The first round synchronizes the first group of client threads at a barrier. Subsequent rounds use the thread pool without a start barrier. `--clients` is an upper bound. Mixed requests rotate by identity through dependency expansion, Python control flow, change investigation and incident triage. The expanded fixture starts with 5,665 files across 55 folders, including 5,500 unrelated Python files. Each user sees one team. Real organizations may have wider grants, larger graphs, slower filesystems and more expensive queries.

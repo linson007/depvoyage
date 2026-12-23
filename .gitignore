@@ -15,3 +15,13 @@ __pycache__/
 *.audit.jsonl
 
 node_modules/
+
+# Packaging and local checks
+/build/
+/dist/
+*.egg-info/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+*.py[cod]

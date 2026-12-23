@@ -5,9 +5,9 @@ The following commands are for a pilot on trusted machines. Refresh older indexe
 ## Investigate a deployment
 
 ```sh
-python3 investigate.py --db "$lab/db" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa staging \
+python3 -m depvoyage.investigate --db "$lab/db" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa staging \
   --html "$lab/incident.html"
-python3 benchmark_incidents.py
+python3 -m benchmarks.benchmark_incidents
 ```
 
 The first command emits JSON and a private, self-contained HTML report. It refuses to overwrite an existing report. Use repeated `--allow` flags to restrict an operator export. Sharing a report shares the included data even after access is revoked.
@@ -22,14 +22,14 @@ The MCP tool `diagnose_incident` includes candidate sources and prior failures. 
 
 ### Optional local prioritization
 
-Install mlx-lm in a separate compatible environment and pass `--model-path /trusted/local/model` to `investigate.py`. The CLI sets offline mode and offers up to 30 existing observations or source candidates. It accepts at most three valid numeric selections and rechecks selected source digests before displaying excerpts. Invalid output produces no model priorities. The model cannot issue queries, execute remediation or override the deterministic diagnosis. There is no model dependency in the MCP gateway. A selected HTTP call with one matching caller triggers a backward code slice of up to three hops. The model may select up to three follow-up citations from twelve visible upstream locations. The two rounds prioritize evidence. They do not establish execution or change the diagnosis.
+Install mlx-lm in a separate compatible environment and pass `--model-path /trusted/local/model` to `python -m depvoyage.investigate`. The CLI sets offline mode and offers up to 30 existing observations or source candidates. It accepts at most three valid numeric selections and rechecks selected source digests before displaying excerpts. Invalid output produces no model priorities. The model cannot issue queries, execute remediation or override the deterministic diagnosis. There is no model dependency in the MCP gateway. A selected HTTP call with one matching caller triggers a backward code slice of up to three hops. The model may select up to three follow-up citations from twelve visible upstream locations. The two rounds prioritize evidence. They do not establish execution or change the diagnosis.
 
 ## Continuous ingestion
 
 Publish one complete OTLP trace or log export as a new `.otlp.json` file by atomic rename. The same private directory can contain reduced `.incident.jsonl` batches. Avoid duplicate spans across files. Keep the directory outside source control. The polling worker checks for replacements, filters by environment and expires records. Restrict access to `@incidents` as described in [the runtime guide](INVESTIGATION.md#bring-runtime-evidence-into-a-local-index).
 
 ```sh
-python3 sync.py /srv/checkouts --db /srv/private/live.sqlite --wal \
+python3 -m depvoyage.sync /srv/checkouts --db /srv/private/live.sqlite --wal \
   --incidents /srv/private/batches --environment production --interval 10 --max-age 3600
 ```
 
@@ -40,9 +40,9 @@ A collector or export job must write the files. There is no network ingestion li
 On each worker, group non-overlapping repository checkouts under a parent directory. Preserve globally unique top-level names. Use identical code, parser, compiler and embedding settings. For example, one worker can index the orders and payment repositories while another indexes warehouse and shipping.
 
 ```sh
-python3 engine.py --db /private/part-a.sqlite index /srv/group-a --git
-python3 engine.py --db /private/part-b.sqlite index /srv/group-b --git
-python3 publish_index.py --output /private/replica.sqlite /private/part-a.sqlite /private/part-b.sqlite
+python3 -m depvoyage --db /private/part-a.sqlite index /srv/group-a --git
+python3 -m depvoyage --db /private/part-b.sqlite index /srv/group-b --git
+python3 -m depvoyage.publish_index --output /private/replica.sqlite /private/part-a.sqlite /private/part-b.sqlite
 ```
 
 Transfer only trusted, complete SQLite snapshots using your existing secure distribution process. Use the online backup API for an active writer. A raw database copy can omit WAL transactions. The publisher reads a transaction per shard, checks compatibility, preserves the oldest refresh timestamp and runs SQLite integrity checks before atomic replacement. Overlapping prefixes, parse errors, generated runtime snapshots and populated provider links are rejected. Use single-host sync for generated live telemetry. Static incident fixtures under ordinary repository grants are supported.
@@ -58,12 +58,12 @@ Run [the gateway](../GATEWAY.md) against a local replica on each machine. Keep a
 exec /opt/depvoyage/.venv/bin/python /opt/depvoyage/gateway.py relay --socket /run/depvoyage/mcp.sock
 ```
 
-With federation, configure the relay's private token path and service UID separately on each host. Use preverified SSH host keys. In the MCP client use `python3` with arguments `["/absolute/path/remote.py","primary-alias","secondary-alias"]`. Only use trusted SSH config aliases. The launcher probes gateways in order and starts one stdio session. A denial or malformed response stops selection. A connection failure can advance to the next alias. If the active session drops, reconnect to select again. No submitted tool call is replayed. A ping confirms transport and access, not snapshot freshness. Check `index_status` before acting. Rehearse failover, identity revocation and clock skew on staging hosts before production.
+With federation, configure the relay's private token path and service UID separately on each host. Use preverified SSH host keys. In the MCP client use the absolute path to a Python interpreter with DepVoyage installed with arguments `["-m","depvoyage.remote","primary-alias","secondary-alias"]`. Only use trusted SSH config aliases. The launcher probes gateways in order and starts one stdio session. A denial or malformed response stops selection. A connection failure can advance to the next alias. If the active session drops, reconnect to select again. No submitted tool call is replayed. A ping confirms transport and access, not snapshot freshness. Check `index_status` before acting. Rehearse failover, identity revocation and clock skew on staging hosts before production.
 
 ## Change gate
 
 ```sh
-python3 impact_gate.py --db "$lab/db" "Allow partial order cancellation" \
+python3 -m depvoyage.impact_gate --db "$lab/db" "Allow partial order cancellation" \
   --conditions paid --conditions before_dispatch
 ```
 

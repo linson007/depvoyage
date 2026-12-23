@@ -21,13 +21,13 @@ Choose the compiler when you need local argument or return flow. Import an exist
 ## Implementation
 
 1. The indexer assembles each changed top-level folder's TypeScript files from disk or committed Git blobs. Files in the root form a separate scope. A top-level folder is the retrieval permission boundary. Place each checkout under a common parent if its internal directories need to resolve each other.
-2. [The Node helper](../compiler/analyze.cjs) creates an in-memory TypeScript program. It loads the pinned compiler from DepVoyage. Project code, tsconfig plugins and dependencies from the indexed checkout are never executed. Only the supplied files are visible to module resolution.
+2. [The Node helper](../depvoyage/compiler/analyze.cjs) creates an in-memory TypeScript program. It loads the pinned compiler from DepVoyage. Project code, tsconfig plugins and dependencies from the indexed checkout are never executed. Only the supplied files are visible to module resolution.
 3. `ts_calls` links caller and resolved declaration. `ts_flows` links simple values to other values or formal parameters. `ts_returns` links a function result to a destination. `ts_controls` links a syntactic guard to a nested action. These facts carry compiler provenance. The checker resolves signatures and symbols. DepVoyage derives control and value relationships from syntax.
 4. SQLite stores evidence at the original path and line. A changed signature, renamed export or removed file can invalidate a caller even if the caller has the same digest. Recompiling the affected scope removes obsolete facts inside the same transaction. The refresh count includes files reprocessed for that reason.
 
 The backend is opt-in and supports local .ts files. It omits project-specific path aliases, external library declarations, dynamic dispatch, precise object aliasing and complete control-flow analysis. Scope size affects both peak memory and refresh time. The backend does not claim that the project type-checks or that any path was executed.
 
-Run `.venv/bin/python -m unittest test_compiler -v` to exercise renamed imports, re-exports, unchanged checkouts, rollback, deletion and isolation between folders.
+Run `.venv/bin/python -m unittest tests.test_compiler -v` to exercise renamed imports, re-exports, unchanged checkouts, rollback, deletion and isolation between folders.
 
 ## Unresolved TypeScript calls
 
@@ -55,29 +55,29 @@ flowchart LR
 
 The join happens only when the relevant node is visited. Removing the definition removes the call from the next query even when the caller's Git blob is unchanged. The evidence includes a `definition` object for checking the other side with `get_evidence`. Folder filters apply to both rows.
 
-Use `python3 -m unittest test_py_links -v` to check aliases, parameter shadowing, changes to the definition, deleted functions and backward slices. The current resolver covers direct calls from a module or a top-level function, simple actual arguments and results returned directly or assigned directly to one name with or without a type annotation. Calls inside the annotation, nested expressions and unpacking do not supply a direct assignment result edge. Dynamic imports, installed packages, arbitrary source roots, nested scopes and polymorphic dispatch remain unresolved. Analyze a parent of checkouts to group a Python package within one top-level folder.
+Use `python3 -m unittest tests.test_py_links -v` to check aliases, parameter shadowing, changes to the definition, deleted functions and backward slices. The current resolver covers direct calls from a module or a top-level function, simple actual arguments and results returned directly or assigned directly to one name with or without a type annotation. Calls inside the annotation, nested expressions and unpacking do not supply a direct assignment result edge. Dynamic imports, installed packages, arbitrary source roots, nested scopes and polymorphic dispatch remain unresolved. Analyze a parent of checkouts to group a Python package within one top-level folder.
 
 ## Java method resolution
 
 Add `--java` to `engine.py index` or `sync.py` with a JDK 17+ installation available on PATH and the language dependencies installed. It can be combined with `--typescript`. Changing compiler flags rebuilds the extraction index.
 
-[The Java helper](../compiler/AnalyzeJava.java) calls javac's parse and analyze phases on a snapshot of one top-level folder. It uses an empty project classpath and source path with annotation processing disabled. It does not execute the project's build or generate bytecode. A user with access to an indexed folder can see method names and source references within that folder.
+[The Java helper](../depvoyage/compiler/AnalyzeJava.java) calls javac's parse and analyze phases on a snapshot of one top-level folder. It uses an empty project classpath and source path with annotation processing disabled. It does not execute the project's build or generate bytecode. A user with access to an indexed folder can see method names and source references within that folder.
 
 - `java_calls` records a resolved local target. When a class declares multiple methods with the same name, the node includes parameter types to distinguish overloads.
 - `java_flows` represents simple arguments, locals and returned variables. `java_returns` connects a return value to a local variable or the caller's return.
 - On the pinned PetClinic server, the owner lookup controller links to the local ClinicService.findOwnerById declaration. Dynamic dispatch can still select another implementation at runtime.
 
-Missing third-party symbols, generated sources, incompatible language levels and unresolved dependencies can leave gaps. A successful run indicates completion of extraction, not compilation of the application. Compiler diagnostics are suppressed. Method names from syntax extraction can still be less specific than overloaded compiler identifiers. Run `.venv/bin/python -m unittest test_java -v` for the overload and invalidation checks.
+Missing third-party symbols, generated sources, incompatible language levels and unresolved dependencies can leave gaps. A successful run indicates completion of extraction, not compilation of the application. Compiler diagnostics are suppressed. Method names from syntax extraction can still be less specific than overloaded compiler identifiers. Run `.venv/bin/python -m unittest tests.test_java -v` for the overload and invalidation checks.
 
 ## Go package resolution
 
 Add `--go` to the indexer or poller with the Go toolchain on PATH and the optional language packages installed. A parent of checkouts is the preferred root. That arrangement keeps each go.mod file and its subpackages inside the same permission scope.
 
-DepVoyage runs [its own Go helper](../compiler/analyze_go.go) from a temporary directory. It parses the supplied source text and uses go/types with an in-memory importer. The helper compiles against the Go standard library, with module fetching and toolchain downloads disabled. It does not run application code, build the target project, fetch its dependencies or execute go generate. The first invocation may need time to build the helper.
+DepVoyage runs [its own Go helper](../depvoyage/compiler/analyze_go.go) from a temporary directory. It parses the supplied source text and uses go/types with an in-memory importer. The helper compiles against the Go standard library, with module fetching and toolchain downloads disabled. It does not run application code, build the target project, fetch its dependencies or execute go generate. The first invocation may need time to build the helper.
 
-Local calls emit `go_calls`. Named arguments flowing into parameters, simple assignments and single returns use `go_flows` and `go_returns`. A change to go.mod invalidates the associated scope. Run `.venv/bin/python -m unittest test_go -v` to check an aliased package import, argument and result dependencies, unchanged refresh and removal of a path after a module rename.
+Local calls emit `go_calls`. Named arguments flowing into parameters, simple assignments and single returns use `go_flows` and `go_returns`. A change to go.mod invalidates the associated scope. Run `.venv/bin/python -m unittest tests.test_go -v` to check an aliased package import, argument and result dependencies, unchanged refresh and removal of a path after a module rename.
 
-For a parameter declared through a same-package type alias, the static receiver type determines the method target. The [Go regression](../test_go.py) changes only the alias from `Retail` to `Rate` (an interface) to `Wholesale`. Each concrete value receiver links the unchanged caller to its own method body, including argument and return flow. The interface call yields one `no_body` sample at the caller and no call or flow edges to either implementation. The resolver does not infer runtime receiver types by enumerating matching methods.
+For a parameter declared through a same-package type alias, the static receiver type determines the method target. The [Go regression](../tests/test_go.py) changes only the alias from `Retail` to `Rate` (an interface) to `Wholesale`. Each concrete value receiver links the unchanged caller to its own method body, including argument and return flow. The interface call yields one `no_body` sample at the caller and no call or flow edges to either implementation. The resolver does not infer runtime receiver types by enumerating matching methods.
 
 A second regression changes only the field embedded in `Wrapper`. For both `w.Price(units, extra)` and `(Wrapper.Price)(w, units, extra)`, embedding `Retail` or `Wholesale` links directly to the declaring type’s `Price` method. The explicit receiver consumes no parameter slot. Both arguments retain their positions and the result flows back to the caller. Forward and backward paths cite the unchanged caller lines and file digest.
 

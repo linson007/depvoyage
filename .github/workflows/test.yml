@@ -17,10 +17,30 @@ jobs:
         with:
           python-version: '3.13'
       - run: python -m unittest discover -v
-      - run: npm ci --prefix compiler --ignore-scripts --no-audit --no-fund
-      - run: python -m pip install -r requirements-languages.txt -r requirements-identity.txt
+      - run: npm ci --prefix depvoyage/compiler --ignore-scripts --no-audit --no-fund
+      - run: python -m pip install -r requirements/languages.txt -r requirements/identity.txt
       - run: python -m unittest discover -v
-      - run: python benchmark.py --pairs 100 --queries 20 --repos 4
-      - run: python benchmark_team.py --users 550 --clients 16 --teams 55 --mixed
-      - run: python benchmark_team.py --users 60 --clients 8 --teams 6 --mixed --rotate-grants --duration 2 --interval 1
-      - run: python benchmark_incidents.py
+      - run: python -m benchmarks.benchmark --pairs 100 --queries 20 --repos 4
+      - run: python -m benchmarks.benchmark_team --users 550 --clients 16 --teams 55 --mixed
+      - run: python -m benchmarks.benchmark_team --users 60 --clients 8 --teams 6 --mixed --rotate-grants --duration 2 --interval 1
+      - run: python -m benchmarks.benchmark_incidents
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13'
+      - run: python -m scripts.check_docs
+      - run: python -m pip install build
+      - run: python -m build
+      - run: python scripts/check_dist.py
+      - name: Run core tests from the source distribution
+        run: |
+          mkdir "$RUNNER_TEMP/source"
+          tar -xzf dist/*.tar.gz -C "$RUNNER_TEMP/source" --strip-components=1
+          cd "$RUNNER_TEMP/source"
+          python -m unittest discover -v

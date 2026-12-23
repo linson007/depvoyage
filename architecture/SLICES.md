@@ -3,9 +3,9 @@
 A developer changing the warehouse integration might ask which values or decisions can reach the release endpoint. An agent can start with a known URL and trace backward.
 
 ```sh
-.venv/bin/python engine.py --db demo.sqlite index demo --typescript
-.venv/bin/python engine.py --db demo.sqlite code_slice "url:https://wms.example/release" backward
-.venv/bin/python engine.py --db demo.sqlite code_slice "value:python:warehouse/release.py.release:event.quantity" forward
+.venv/bin/python -m depvoyage --db demo.sqlite index demo --typescript
+.venv/bin/python -m depvoyage --db demo.sqlite code_slice "url:https://wms.example/release" backward
+.venv/bin/python -m depvoyage --db demo.sqlite code_slice "value:python:warehouse/release.py.release:event.quantity" forward
 ```
 
 The first query leads from the HTTP call to the function that sent it, the call inside the confirmation check and the inputs to that call. The second starts from the quantity field and traces candidate downstream effects. Both run entirely against the index.

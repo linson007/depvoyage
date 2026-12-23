@@ -10,11 +10,11 @@ Use the [language parsers and TypeScript compiler](../README.md#resolve-typescri
 lab=$(mktemp -d)
 cp -R demo "$lab/src"
 cp examples/partial.depvoyage.jsonl examples/cancellation.incident.jsonl "$lab/src/partners/"
-.venv/bin/python engine.py --db "$lab/db" index "$lab/src" --typescript
-.venv/bin/python engine.py --db "$lab/db" investigate_change 'Allow partial order cancellation' \
+.venv/bin/python -m depvoyage --db "$lab/db" index "$lab/src" --typescript
+.venv/bin/python -m depvoyage --db "$lab/db" investigate_change 'Allow partial order cancellation' \
   --conditions paid --conditions before_dispatch --token_budget 8192
-.venv/bin/python engine.py --db "$lab/db" inspect_flow warehouse/release.py 5
-.venv/bin/python engine.py --db "$lab/db" diagnose_incident aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa staging
+.venv/bin/python -m depvoyage --db "$lab/db" inspect_flow warehouse/release.py 5
+.venv/bin/python -m depvoyage --db "$lab/db" diagnose_incident aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa staging
 ```
 
 1. The planner cites the blocking warehouse policy and three unknown endpoints. It expands to depths 3, 6 and 12 while paths remain unexplored and relationship and citation limits allow. The budget applies to the MCP result's text content. It uses a conservative byte count for byte-level tokenizers, excluding protocol framing and the agent prompt. The default is 4,096 and the range is 512–65,536. Check `omitted` for dropped items and `truncated` for incomplete traversal. Counts survive small budgets. Use `plan_business_change` to inspect every returned citation and alternative.
@@ -23,22 +23,22 @@ cp examples/partial.depvoyage.jsonl examples/cancellation.incident.jsonl "$lab/s
 
 ## What the flow graph establishes
 
-The implementation borrows the idea of navigating services and code at different levels from [PRAXIS](https://arxiv.org/pdf/2512.22113). The existing [code slice](SLICES.md) groups evidence by syntax. The separate [flow analyzer](../flow.py) builds a statement graph and computes dominators, postdominators and reaching definitions to a fixed point. At each branch, it checks a candidate region against all incoming and outgoing edges. Every outside entry must target the header and every leaving edge must reach the same join. The join is excluded from the members. The nearest containing region supplies the parent. This covers a subset of hammock regions on the modeled graph.
+The implementation borrows the idea of navigating services and code at different levels from [PRAXIS](https://arxiv.org/pdf/2512.22113). The existing [code slice](SLICES.md) groups evidence by syntax. The separate [flow analyzer](../depvoyage/flow.py) builds a statement graph and computes dominators, postdominators and reaching definitions to a fixed point. At each branch, it checks a candidate region against all incoming and outgoing edges. Every outside entry must target the header and every leaving edge must reach the same join. The join is excluded from the members. The nearest containing region supplies the parent. This covers a subset of hammock regions on the modeled graph.
 
 Python functions support assignments, expressions, if, while, simple for and async for targets, loop else, break, continue, return and explicit raise. The analyzer models possible paths without proving feasibility. It omits implicit exceptions, short-circuit paths within expressions, alias and heap effects, and interprocedural control. A nested function is analyzed independently. Unsupported statements such as try and with, comprehensions, or exceeding 128 statement nodes, 128 names or 128 KiB of compact graph JSON produce an explicit unsupported result. Other extractors continue to run.
 
-With the optional grammars, Java methods, TypeScript block functions and Go functions use the same fixed-point solver on a narrower statement subset. This includes simple declarations, assignments, if/else, conditional loops, explicit returns and supported jumps. The analysis uses identifier spelling within a function. Complex loop headers, exception handlers, destructuring, multiple declarations and nested functions can produce unsupported results. Do not rely on it for precise aliasing, shadowing, field writes or exception edges. Multiple functions starting on the same line are ambiguous. [Regression cases](../test_structured_flow.py) check a branch join and an early return for all three languages.
+With the optional grammars, Java methods, TypeScript block functions and Go functions use the same fixed-point solver on a narrower statement subset. This includes simple declarations, assignments, if/else, conditional loops, explicit returns and supported jumps. The analysis uses identifier spelling within a function. Complex loop headers, exception handlers, destructuring, multiple declarations and nested functions can produce unsupported results. Do not rely on it for precise aliasing, shadowing, field writes or exception edges. Multiple functions starting on the same line are ambiguous. [Regression cases](../tests/test_structured_flow.py) check a branch join and an early return for all three languages.
 
 ## Bring runtime evidence into a local index
 
 Keep exports in a private directory outside Git. Convert a selected source into one normalized file per batch. Each example below is independent. Use an empty staging directory and publish completed files by atomic rename.
 
 ```sh
-python3 incidents.py spans.json --environment production > spans.incident.jsonl
-python3 incidents.py logs.json --environment production > logs.incident.jsonl
-python3 incidents.py metrics.json --environment production --metric queue.depth --above 100 > gauge.incident.jsonl
-python3 incidents.py alerts.json --environment production > alerts.incident.jsonl
-python3 incidents.py events.json --environment production --service warehouse > events.incident.jsonl
+python3 -m depvoyage.incidents spans.json --environment production > spans.incident.jsonl
+python3 -m depvoyage.incidents logs.json --environment production > logs.incident.jsonl
+python3 -m depvoyage.incidents metrics.json --environment production --metric queue.depth --above 100 > gauge.incident.jsonl
+python3 -m depvoyage.incidents alerts.json --environment production > alerts.incident.jsonl
+python3 -m depvoyage.incidents events.json --environment production --service warehouse > events.incident.jsonl
 ```
 
 - OTLP JSON spans require explicit environment, service, trace ID, span ID and start time. The importer retains parent IDs, explicit error status and selected HTTP client URLs. It strips query strings and fragments and ignores credential-bearing URLs. Review URL paths for sensitive data. Trace and span IDs are also sensitive.
@@ -49,7 +49,7 @@ python3 incidents.py events.json --environment production --service warehouse > 
 For Git-backed installations, supply the normalized batch directory separately. Use one environment per database. Grant `@incidents` explicitly to users who may see **all** records in this snapshot. The existing `@runtime` grant covers the separate latest-call import.
 
 ```sh
-python3 sync.py /srv/checkouts --db /srv/private/index.sqlite --wal \
+python3 -m depvoyage.sync /srv/checkouts --db /srv/private/index.sqlite --wal \
   --incidents /srv/private/batches --environment production --max-age 86400 --once
 ```
 
@@ -63,7 +63,7 @@ Trace-free signals must match the service and environment. Their time must be be
 
 ## Automated root-cause analysis
 
-Every `diagnose_incident` call includes an `analysis` object alongside the existing candidates, evidence and reconciliation links. The [local rules](../root_cause.py) identify a likely failure mechanism from structured telemetry. This can explain how an error surfaced across services. Establishing the underlying code defect, deployment change or infrastructure fault may require further investigation.
+Every `diagnose_incident` call includes an `analysis` object alongside the existing candidates, evidence and reconciliation links. The [local rules](../depvoyage/root_cause.py) identify a likely failure mechanism from structured telemetry. This can explain how an error surfaced across services. Establishing the underlying code defect, deployment change or infrastructure fault may require further investigation.
 
 For the cancellation example the result is `likely`. The primary site is evidence 1, the warehouse span. Two records support the timeout, the HTTP 504 on that span and the linked log at evidence 2. The ancestry list `[1, 0]` leads back to the failed orders span. The Kubernetes warning is nearby context. Check caller deadlines, retry behavior and downstream latency before attributing the timeout to a specific system.
 
@@ -80,6 +80,6 @@ The OTLP converter accepts HTTP error status attributes and recognized `error.ty
 
 Only spans explicitly marked as errors become candidates. Generic HTTP errors alone, missing detail or evidence gaps result in `inconclusive`. Distinct specific mechanisms on one site produce `conflicting_evidence`. Independent failed branches produce `multiple_candidates`. With no failed spans and no recognized gaps the result is `no_observed_failure`. Treat even a `likely` result as a hypothesis. A trace can omit a caught exception or a retry, and the indexed code may differ from the deployed revision.
 
-Run `python3 -m unittest test_root_cause test_incidents test_sync -v` for the synthetic regression cases. The [team harness](TEAM.md) also checks the returned diagnosis and service identity during mixed workloads. Historical capacity figures predate this additional check. No accuracy on real production incidents has been established.
+Run `python3 -m unittest tests.test_root_cause tests.test_incidents tests.test_sync -v` for the synthetic regression cases. The [team harness](TEAM.md) also checks the returned diagnosis and service identity during mixed workloads. Historical capacity figures predate this additional check. No accuracy on real production incidents has been established.
 
 See [operations](OPERATIONS.md) for Git correlation, prior failures, the optional local review model and HTML export.

@@ -17,11 +17,11 @@ The semantic model ranks native labels. The [planner](PROVIDERS.md#business-capa
 Run from the project root using the Python 3.13 environment in the [setup guide](../README.md).
 
 ```sh
-uv pip install -r requirements-semantic.txt
-.venv/bin/python semantic.py fetch
-.venv/bin/python engine.py --db demo.sqlite index demo --semantic
-.venv/bin/python engine.py --db demo.sqlite discover "stop my shopping transaction"
-.venv/bin/python engine.py --db demo.sqlite expand_node "capability:order cancellation" --depth 6
+uv pip install -r requirements/semantic.txt
+.venv/bin/python -m depvoyage.semantic fetch
+.venv/bin/python -m depvoyage --db demo.sqlite index demo --semantic
+.venv/bin/python -m depvoyage --db demo.sqlite discover "stop my shopping transaction"
+.venv/bin/python -m depvoyage --db demo.sqlite expand_node "capability:order cancellation" --depth 6
 ```
 
 The request and the capability name share no words. In the example, the model retrieves order cancellation alongside names such as cancel. An agent can call `get_evidence` with a match's path, line and digest to verify the label. It can then expand the node to inspect the implementation and integrations.
@@ -35,13 +35,13 @@ The explicit fetch command downloads the tokenizer and a quantized ONNX model fr
 - Each query ranks visible labels using cosine similarity and returns up to five above a 0.25 cutoff. Folder grants apply before scoring. Scores indicate model similarity, not probability of impact. Names, scores and the threshold need validation on your vocabulary.
 - Query cost grows with the number of visible label vectors. The implementation batches an exact scan of those vectors, with no repository reads. Use keyword search where that cost is too high. No matches or missing optional dependencies should trigger a targeted search, never an assumption of safety.
 
-The [semantic tests](../test_semantic.py) include a paraphrase, unrelated request, deletion and folder restriction. The model tests run only with the optional packages and artifacts installed.
+The [semantic tests](../tests/test_semantic.py) include a paraphrase, unrelated request, deletion and folder restriction. The model tests run only with the optional packages and artifacts installed.
 
 ## Fictional request evaluation
 
-Run `.venv/bin/python benchmark_discovery.py` from the checkout with the verified local artifacts and semantic dependencies already present. The command prints JSON with the model revision, counts, requests, expected nodes, one-based ranks and scored candidates. It uses temporary files and in-memory SQLite databases. It never fetches weights.
+Run `.venv/bin/python -m benchmarks.benchmark_discovery` from the checkout with the verified local artifacts and semantic dependencies already present. The command prints JSON with the model revision, counts, requests, expected nodes, one-based ranks and scored candidates. It uses temporary files and in-memory SQLite databases. It never fetches weights.
 
-[The benchmark](../benchmark_discovery.py) indexes ten travel and ten payroll capabilities together. Only the catalog enters the index. Each folder grant gets a fresh copy of that index and the same 16 requests through `discover`. Twelve requests have one manually assigned target each. Each counts once as a positive and once as a negative under the other grant. Four unsupported requests count twice each. A positive succeeds when the exact node appears within the stated rank. A negative succeeds only on an empty list. A hidden node, wrong source path or line, or unverifiable digest fails the run.
+[The benchmark](../benchmarks/benchmark_discovery.py) indexes ten travel and ten payroll capabilities together. Only the catalog enters the index. Each folder grant gets a fresh copy of that index and the same 16 requests through `discover`. Twelve requests have one manually assigned target each. Each counts once as a positive and once as a negative under the other grant. Four unsupported requests count twice each. A positive succeeds when the exact node appears within the stated rank. A negative succeeds only on an empty list. A hidden node, wrong source path or line, or unverifiable digest fails the run.
 
 Two local runs with the pinned quantized MiniLM model and unchanged 0.25 cutoff gave the same counts.
 

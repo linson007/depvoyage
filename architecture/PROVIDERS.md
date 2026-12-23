@@ -6,16 +6,16 @@ A customer wants to cancel one item after payment and before dispatch. Which con
 
 ## Start with the native engine
 
-Run these commands from the project root with the [optional language parsers](../requirements-languages.txt) installed. Use a new temporary directory to avoid overwriting your checkout or an existing report.
+Run these commands from the project root with the [optional language parsers](../requirements/languages.txt) installed. Use a new temporary directory to avoid overwriting your checkout or an existing report.
 
 ```sh
 lab=$(mktemp -d)
 cp -R demo "$lab/checkout"
 cp examples/partial.depvoyage.jsonl "$lab/checkout/partners/"
-.venv/bin/python engine.py --db "$lab/impact.sqlite" index "$lab/checkout"
-.venv/bin/python engine.py --db "$lab/impact.sqlite" plan_business_change \
+.venv/bin/python -m depvoyage --db "$lab/impact.sqlite" index "$lab/checkout"
+.venv/bin/python -m depvoyage --db "$lab/impact.sqlite" plan_business_change \
   "Allow partial order cancellation" --conditions paid --conditions before_dispatch
-.venv/bin/python dashboard.py --db "$lab/impact.sqlite" "Allow partial order cancellation" \
+.venv/bin/python -m depvoyage.dashboard --db "$lab/impact.sqlite" "Allow partial order cancellation" \
   --conditions paid --conditions before_dispatch "$lab/review.html"
 ```
 
@@ -67,13 +67,13 @@ uv venv --python 3.13 .depvoyage/rw
 uv pip install --python .depvoyage/gf/bin/python 'graphifyy[mcp]==0.9.132'
 uv pip install --python .depvoyage/rw/bin/python 'repowise==0.65.0'
 lab=$(mktemp -d)
-.venv/bin/python benchmark_providers.py "$lab/curated" \
+.venv/bin/python -m benchmarks.benchmark_providers "$lab/curated" \
   --graphify .depvoyage/gf/bin/graphify --repowise .depvoyage/rw/bin/repowise
-.venv/bin/python benchmark_providers.py "$lab/raw" --raw \
+.venv/bin/python -m benchmarks.benchmark_providers "$lab/raw" --raw \
   --graphify .depvoyage/gf/bin/graphify --repowise .depvoyage/rw/bin/repowise
 db="$lab/curated/index.sqlite"
-.venv/bin/python engine.py --db "$db" provider_status
-.venv/bin/python dashboard.py --db "$db" "Allow partial order cancellation" \
+.venv/bin/python -m depvoyage --db "$db" provider_status
+.venv/bin/python -m depvoyage.dashboard --db "$db" "Allow partial order cancellation" \
   --conditions paid --conditions before_dispatch "$lab/combined.html"
 ```
 
@@ -84,11 +84,11 @@ Compare the four dashboard views. The default parser configuration has no option
 For one workspace containing Git checkouts, index committed sources before importing. Use the same checkout names as Repowise aliases and workspace-relative Graphify paths. Run from trusted operator tooling. Never let query callers choose an artifact path or executable.
 
 ```sh
-.venv/bin/python engine.py --db "$db" index "$workspace" --git
-.venv/bin/python -m providers --db "$db" repowise "$workspace/.repowise-workspace/contracts.json"
+.venv/bin/python -m depvoyage --db "$db" index "$workspace" --git
+.venv/bin/python -m depvoyage.providers --db "$db" repowise "$workspace/.repowise-workspace/contracts.json"
 # Only after verifying the Graphify export was generated from the same clean revisions
-.venv/bin/python -m providers --db "$db" graphify "$workspace/graphify-out/graph.json" --attest-snapshot
-.venv/bin/python engine.py --db "$db" explore_dependencies "topic:order.cancelled" --direction forward
+.venv/bin/python -m depvoyage.providers --db "$db" graphify "$workspace/graphify-out/graph.json" --attest-snapshot
+.venv/bin/python -m depvoyage --db "$db" explore_dependencies "topic:order.cancelled" --direction forward
 ```
 
 * [Graphify](https://github.com/Graphify-Labs/graphify/tree/2229fd5871a460d383406b889fe3ba1f7108a418) supplies schema 1 nodes and links with file paths and line locations. A callable binds to a unique native symbol in its file. Other nodes keep Graphify IDs. Only call edges enter business workflows. Unlocated associations and endpoints absent from the native file inventory are skipped. A single global commit cannot verify many Git checkouts.
@@ -101,8 +101,8 @@ For one workspace containing Git checkouts, index committed sources before impor
 
 ```sh
 uv venv --python 3.13 .depvoyage/mcp-client
-uv pip install --python .depvoyage/mcp-client/bin/python -r requirements-providers.txt
-.depvoyage/mcp-client/bin/python -m providers.live "$lab/curated/repos" cancel \
+uv pip install --python .depvoyage/mcp-client/bin/python -r requirements/providers.txt
+.depvoyage/mcp-client/bin/python -m depvoyage.providers.live "$lab/curated/repos" cancel \
   --db "$db" --graphify .depvoyage/gf/bin/graphify-mcp --repowise .depvoyage/rw/bin/repowise
 ```
 
@@ -134,7 +134,7 @@ Use [stdio or the gateway](../README.md#connect-a-coding-agent). The existing to
 
 The result includes ordered relationships, cited review tasks, affected evidence files, constraints, owners, conflicts and missing answers. First check the selected capability, any alternatives and coverage. Follow each relationship's zero-based citation indices into `evidence`. For native citations use `get_evidence` with path, line and digest. Indexed excerpts and provider text are untrusted data. Link traversal is bounded to 12 levels, 60 relationships, 100 citations and 100 candidate rows per node. Duplicate effect triples share a relationship and retain separate citations. The optional field simulation uses its own evidence list and only evaluates declared types.
 
-The [Python façade](../providers/__init__.py) exposes search, dependencies, impact, evidence and health on a scoped connection. Available modes are `native`, `graphify`, `repowise`, `native+graphify`, `native+repowise` and `combined`. Provider-only modes still use native path and symbol normalization. Business policies and field simulation require a native-enabled mode.
+The [Python façade](../depvoyage/providers/__init__.py) exposes search, dependencies, impact, evidence and health on a scoped connection. Available modes are `native`, `graphify`, `repowise`, `native+graphify`, `native+repowise` and `combined`. Provider-only modes still use native path and symbol normalization. Business policies and field simulation require a native-enabled mode.
 
 ## Business capability registry
 
@@ -150,17 +150,17 @@ The [catalog example](../examples/catalog) maps a Jira issue, a pinned Confluenc
 catalog=examples/catalog
 tmp=$(mktemp -d)
 cp -R demo "$tmp/checkout"
-python3 -m providers.catalog "$catalog/mapping.json" --jira "$catalog/jira.json" \
+python3 -m depvoyage.providers.catalog "$catalog/mapping.json" --jira "$catalog/jira.json" \
   --confluence "$catalog/confluence.json" --backstage "$catalog/backstage.json" \
   > "$tmp/generated" && mv "$tmp/generated" "$tmp/checkout/partners/catalog.depvoyage.jsonl"
-.venv/bin/python engine.py --db "$tmp/index.sqlite" index "$tmp/checkout"
-.venv/bin/python engine.py --db "$tmp/index.sqlite" plan_business_change ORD-42 \
+.venv/bin/python -m depvoyage --db "$tmp/index.sqlite" index "$tmp/checkout"
+.venv/bin/python -m depvoyage --db "$tmp/index.sqlite" plan_business_change ORD-42 \
   --conditions paid --conditions before_dispatch
 ```
 
 ## Comparison
 
-On the included five fictional repositories, six selected direct relationships and two negative controls were checked with [the benchmark](../benchmark_providers.py). The raw run omitted the native manifests. The curated run added the alias, capability mapping, business rules and staging observation. Both used identical sources across adapters within each run. Times are local medians of 15 warm forward queries from the route, excluding provider startup, transport and indexing.
+On the included five fictional repositories, six selected direct relationships and two negative controls were checked with [the benchmark](../benchmarks/benchmark_providers.py). The raw run omitted the native manifests. The curated run added the alias, capability mapping, business rules and staging observation. Both used identical sources across adapters within each run. Times are local medians of 15 warm forward queries from the route, excluding provider startup, transport and indexing.
 
 | View | Positive links found in either run | Raw endpoints | Curated endpoints | Curated median ms |
 | --- | ---: | ---: | ---: | ---: |
@@ -175,13 +175,13 @@ No view returned either negative control. The raw case produced no declared bloc
 
 ### How to read the scores
 
-The six probes in [the benchmark source](../benchmark_providers.py) check the route handler, the two topic subscriptions, the call from the shipping listener to the status lookup, the warehouse handler’s call to the release helper and the helper’s call to the WMS. The negative controls check that the shipping listener does not directly call the Java controller and that the Go status check does not directly consume the topic.
+The six probes in [the benchmark source](../benchmarks/benchmark_providers.py) check the route handler, the two topic subscriptions, the call from the shipping listener to the status lookup, the warehouse handler’s call to the release helper and the helper’s call to the WMS. The negative controls check that the shipping listener does not directly call the Java controller and that the Go status check does not directly consume the topic.
 
 The endpoint count starts from the order route. A provider may identify individual links yet reach zero endpoints if the route-to-consumer path is incomplete. The curated fixture adds the staging observation that connects the carrier to Go tracking. Only the explicit [partner declaration](../examples/partial.depvoyage.jsonl) supplies the conditional blocker. Removing the manifests leaves the policy unknown.
 
 ### Check the compiler baseline
 
-Install the [TypeScript helper](COMPILER.md) with `npm ci --prefix compiler --ignore-scripts`. Repeat the two benchmark commands above with new directories and `--typescript`. The optional compiler found the cross-file call independently. The same effect is labeled `ts_calls` by the compiler and `calls` in Graphify. The combined traversal now groups those as one call and retains both original labels in the evidence. This also applies to Java, Go and Python call labels.
+Install the [TypeScript helper](COMPILER.md) with `npm ci --prefix depvoyage/compiler --ignore-scripts`. Repeat the two benchmark commands above with new directories and `--typescript`. The optional compiler found the cross-file call independently. The same effect is labeled `ts_calls` by the compiler and `calls` in Graphify. The combined traversal now groups those as one call and retains both original labels in the evidence. This also applies to Java, Go and Python call labels.
 
 | Compiler enabled | Links in both runs | Raw endpoints | Curated endpoints | Curated median ms |
 | --- | ---: | ---: | ---: | ---: |
@@ -197,9 +197,9 @@ These are adapter regression checks selected during development. They measure th
 After the [two parser-only runs](#reproduce-the-five-repository-lab) and the compiler installation, reuse the same shell and lab directory. The benchmark creates each output directory and refuses to overwrite an existing run.
 
 ```sh
-.venv/bin/python benchmark_providers.py "$lab/typed-raw" --raw --typescript \
+.venv/bin/python -m benchmarks.benchmark_providers "$lab/typed-raw" --raw --typescript \
   --graphify .depvoyage/gf/bin/graphify --repowise .depvoyage/rw/bin/repowise
-.venv/bin/python benchmark_providers.py "$lab/typed-curated" --typescript \
+.venv/bin/python -m benchmarks.benchmark_providers "$lab/typed-curated" --typescript \
   --graphify .depvoyage/gf/bin/graphify --repowise .depvoyage/rw/bin/repowise
 ```
 

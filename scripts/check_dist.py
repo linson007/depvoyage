@@ -1,0 +1,102 @@
+"""Check release contents and smoke-test a wheel without importing the source checkout."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import venv
+import zipfile
+from pathlib import Path
+
+
+def check(directory):
+    (wheel,) = directory.glob("*.whl")
+    (source,) = directory.glob("*.tar.gz")
+    with tarfile.open(source) as archive:
+        files = {name.partition("/")[2] for name in archive.getnames()}
+        for name in (
+            "tests/__init__.py",
+            "tests/support.py",
+            "benchmarks/incidents.json",
+            "example/partners/guide.md",
+            "demo/warehouse/release.py",
+            "examples/catalog/mapping.json",
+            "requirements/identity.txt",
+            "SECURITY.md",
+            "CONTRIBUTING.md",
+        ):
+            if name not in files:
+                raise ValueError(f"Missing from source archive: {name}")
+    with zipfile.ZipFile(wheel) as archive:
+        for name in archive.namelist():
+            if not name.startswith("depvoyage/") and ".dist-info/" not in name:
+                raise ValueError(f"Unexpected wheel entry: {name}")
+        files.update(archive.namelist())
+    for name in files:
+        if (
+            set(Path(name).parts) & {".depvoyage", ".agents", ".codex", "node_modules", "__pycache__"}
+            or ".sqlite" in name
+        ):
+            raise ValueError(f"Unexpected local state: {name}")
+
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        venv.create(root / "env", with_pip=True)
+        binary = root / "env/bin"
+        env = {k: v for k, v in os.environ.items() if k not in {"PYTHONPATH", "PYTHONHOME"}}
+
+        def run(*argv, data=None):
+            return subprocess.run(
+                [str(binary / argv[0]), *argv[1:]],
+                cwd=root,
+                env=env,
+                input=data,
+                text=True,
+                stdout=subprocess.PIPE,
+                check=True,
+                timeout=60,
+            ).stdout
+
+        run("python", "-I", "-m", "pip", "install", "--no-index", "--no-deps", str(wheel.resolve()))
+        run(
+            "python",
+            "-I",
+            "-c",
+            """
+from importlib.resources import files
+from importlib.metadata import version
+import depvoyage
+assert depvoyage.__version__ == version('depvoyage')
+for asset in ('dashboard.html', 'compiler/analyze.cjs', 'compiler/AnalyzeJava.java',
+              'compiler/analyze_go.go', 'compiler/package-lock.json', 'compiler/package.json'):
+    assert files('depvoyage').joinpath(asset).is_file(), asset
+""",
+        )
+        for cmd in ("depvoyage", "depvoyage-sync", "depvoyage-gateway"):
+            run(cmd, "--help")
+        run("python", "-I", "-m", "depvoyage.providers", "--help")
+        fixture = root / "example"
+        shutil.copytree(Path(__file__).resolve().parents[1] / "example", fixture)
+        for expected in (4, 0):
+            result = json.loads(run("depvoyage", "--db", "check.sqlite", "index", "example"))
+            if result["errors"] or result["reindexed"] != expected:
+                raise ValueError(result)
+        shutil.rmtree(fixture)
+        request = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "analyze_impact", "arguments": {"intent": "partial order cancellation"}},
+        }
+        reply = json.loads(run("depvoyage", "--db", "check.sqlite", "serve", data=json.dumps(request) + "\n"))
+        impact = json.loads(reply["result"]["content"][0]["text"])
+        if sum(f["relation"] == "consumes" for f in impact["evidence"]) != 2:
+            raise ValueError("Missing consumers in installed wheel")
+        print(f"Verified {wheel.name} and {source.name}")
+
+
+if __name__ == "__main__":
+    check(Path(sys.argv[1] if len(sys.argv) > 1 else "dist"))

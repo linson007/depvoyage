@@ -6,6 +6,8 @@ The native engine indexes local sources in SQLite and exposes 16 read-only MCP t
 
 **Status** Local developer preview. DepVoyage finds candidate relationships. Review the cited evidence before treating a dependency as real.
 
+[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Production readiness](architecture/READINESS.md)
+
 [Product walkthrough](architecture/README.md) · [System diagrams](architecture/SYSTEM.md) · [Roadmap](architecture/ROADMAP.md)
 
 [Plan a business change with Graphify and Repowise](architecture/PROVIDERS.md) · [Preview the interactive report](architecture/change-review.png)
@@ -25,7 +27,7 @@ All three projects support local queries through MCP. Choose based on the questi
 
 ### What the five-repository demo measured
 
-The [cancellation benchmark](benchmark_providers.py) checks six specific links and two negative controls. The table shows what DepVoyage recovered from each configuration using the same fictional repositories.
+The [cancellation benchmark](benchmarks/benchmark_providers.py) checks six specific links and two negative controls. The table shows what DepVoyage recovered from each configuration using the same fictional repositories.
 
 | DepVoyage configuration | Selected links | Endpoints reached from the order route with curated metadata |
 | --- | ---: | ---: |
@@ -44,8 +46,8 @@ These results cover the relationships our adapters import from Graphify 0.9.132 
 The Python and Markdown example needs Python 3.9+ with SQLite. Run from the repository root.
 
 ```sh
-python3 engine.py index example
-python3 engine.py query "Allow partial order cancellation after confirmation"
+python3 -m depvoyage index example
+python3 -m depvoyage query "Allow partial order cancellation after confirmation"
 python3 -m unittest discover -v
 ```
 
@@ -58,21 +60,36 @@ POST /orders/{order_id}/cancel
       └── cancel_shipment   → carrier → open question
 ```
 
+### Install from this checkout
+
+For a standalone CLI on Linux or macOS, install the local project in a virtual environment. The core installation uses only the Python standard library at runtime.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install .
+.venv/bin/depvoyage --version
+.venv/bin/depvoyage --db ./demo-install.sqlite index example
+```
+
+The installation provides `depvoyage`, `depvoyage-gateway` and `depvoyage-sync`. Use an absolute executable and database path in MCP configurations. Use the [editable setup](CONTRIBUTING.md#run-locally) when working on the code or adding the TypeScript compiler.
+
+**Upgrading a checkout** Existing `engine.py` and `gateway.py` launch commands still work. Other Python modules moved under `depvoyage/`. For example, run `python3 -m depvoyage.sync` instead of `python3 sync.py`. Update imports to use the package prefix. Run tests from [tests](tests) with unittest discovery and benchmarks as modules such as `python3 -m benchmarks.benchmark_team`. Optional dependency lists moved under [requirements](requirements).
+
 ## Follow a change across four languages
 
 Use Python 3.13 for the optional Tree-sitter packages. The files in [demo](demo) are small parser fixtures. No application builds or credentials are required.
 
 ```sh
 python3.13 -m venv .venv
-.venv/bin/python -m pip install -r requirements-languages.txt
-.venv/bin/python engine.py --db demo.sqlite index demo
-.venv/bin/python engine.py --db demo.sqlite query "void purchase" --depth 10
-.venv/bin/python engine.py --db demo.sqlite find_path "alias:void purchase" "url:https://wms.example/release" --direction forward
-.venv/bin/python engine.py --db demo.sqlite expand_node "topic:order.cancelled" --direction forward --depth 3
-.venv/bin/python engine.py --db demo.sqlite simulate_change "field:Order.quantity" string
+.venv/bin/python -m pip install -r requirements/languages.txt
+.venv/bin/python -m depvoyage --db demo.sqlite index demo
+.venv/bin/python -m depvoyage --db demo.sqlite query "void purchase" --depth 10
+.venv/bin/python -m depvoyage --db demo.sqlite find_path "alias:void purchase" "url:https://wms.example/release" --direction forward
+.venv/bin/python -m depvoyage --db demo.sqlite expand_node "topic:order.cancelled" --direction forward --depth 3
+.venv/bin/python -m depvoyage --db demo.sqlite simulate_change "field:Order.quantity" string
 ```
 
-With uv, use `uv venv --python 3.13` and `uv pip install -r requirements-languages.txt` for setup. Without the grammar packages, the indexer reports parser import errors for the affected files. Installing the packages and rerunning the index refreshes coverage.
+With uv, use `uv venv --python 3.13` and `uv pip install -r requirements/languages.txt` for setup. Without the grammar packages, the indexer reports parser import errors for the affected files. Installing the packages and rerunning the index refreshes coverage.
 
 ```text
 void purchase → order cancellation → Spring POST route
@@ -88,9 +105,9 @@ The [manifest](demo/partners/contracts.depvoyage.jsonl) supplies the alias, busi
 Install the optional TypeScript compiler in the DepVoyage checkout, alongside the Tree-sitter packages. Run from the project root with Node.js and npm.
 
 ```sh
-npm ci --prefix compiler --ignore-scripts
-.venv/bin/python engine.py --db demo.sqlite index demo --typescript
-.venv/bin/python engine.py --db demo.sqlite find_path "typescript:shipping/listener.ts.listen" "typescript:shipping/status.ts.lookup" --direction forward
+npm ci --prefix depvoyage/compiler --ignore-scripts
+.venv/bin/python -m depvoyage --db demo.sqlite index demo --typescript
+.venv/bin/python -m depvoyage --db demo.sqlite find_path "typescript:shipping/listener.ts.listen" "typescript:shipping/status.ts.lookup" --direction forward
 ```
 
 Use the same `--typescript` flag on subsequent index or sync commands. See [compiler analysis](architecture/COMPILER.md) for scope, incremental cost and evidence labels.
@@ -119,7 +136,7 @@ The [operations guide](architecture/OPERATIONS.md) covers deployment revision ch
 
 - A literal Python HTTP URL with `timeout=float(os.getenv("WMS_TIMEOUT"))` can link to numeric `WMS_TIMEOUT=1` in a colocated `application.properties`. Dynamic keys, indirect timeout variables and runtime overrides are unresolved.
 - The Git index records changed lines for up to 100 modified supported files at HEAD relative to its first parent. A matching line is a review lead. Check the deployment hash and source digest before attributing a regression.
-- Run `python3 benchmark_incidents.py` to replay [35 synthetic cases](architecture/EVALUATION.md#incident-replay). The suite tests the rules and cannot estimate independently labeled production accuracy.
+- Run `python3 -m benchmarks.benchmark_incidents` to replay [35 synthetic cases](architecture/EVALUATION.md#incident-replay). The suite tests the rules and cannot estimate independently labeled production accuracy.
 
 ## Connect a coding agent
 
@@ -168,9 +185,9 @@ The equivalent CLI subcommands use the same names except `analyze_impact`, which
 ## Index local repositories
 
 ```sh
-python3 engine.py --db working.sqlite index /path/to/checkouts
-python3 engine.py --db committed.sqlite index --git /path/to/checkouts
-python3 engine.py --db committed.sqlite query "release inventory"
+python3 -m depvoyage --db working.sqlite index /path/to/checkouts
+python3 -m depvoyage --db committed.sqlite index --git /path/to/checkouts
+python3 -m depvoyage --db committed.sqlite query "release inventory"
 ```
 
 Use the environment with the grammar packages when needed. Repeat the same indexing command to refresh.
@@ -185,8 +202,8 @@ Use the environment with the grammar packages when needed. Repeat the same index
 Run the poller under the account that owns the database. It reads local Git HEADs and optionally consumes a directory of OTLP JSON exports. Existing MCP sessions see committed updates on their next query.
 
 ```sh
-python3 sync.py /path/to/checkouts --db team.sqlite --interval 60
-python3 sync.py /path/to/checkouts --db team.sqlite --once \
+python3 -m depvoyage.sync /path/to/checkouts --db team.sqlite --interval 60
+python3 -m depvoyage.sync /path/to/checkouts --db team.sqlite --once \
   --traces /path/to/batches --environment production --max-age 86400
 ```
 
@@ -205,7 +222,7 @@ For multiple OS accounts on Linux or macOS, use the [shared MCP gateway](GATEWAY
 Use trusted local checkouts and a separate database per access boundary. Anyone with database access can read its contents. Evidence lines, endpoints and identifiers can include private information. Keep exported traces and generated manifests private.
 
 ```sh
-python3 engine.py --db demo.sqlite --allow warehouse --allow orders serve
+python3 -m depvoyage --db demo.sqlite --allow warehouse --allow orders serve
 ```
 
 Repeat `--allow` to restrict returned evidence to exact top-level directories. Omission allows all indexed paths. The filter applies to search, traversal, errors and evidence retrieval. Allowed files can still name other systems. The process owner controls the arguments. This filter provides no authentication or isolation from a user who can open the database directly.
@@ -230,18 +247,18 @@ Use a file ending in `.depvoyage.jsonl` with one JSON object per line. Use typed
 To import an OTLP JSON export, write a new manifest in a trusted working directory and refresh the filesystem index.
 
 ```sh
-python3 import_traces.py /path/to/export.json --environment staging > /path/to/checkouts/operations/observations.depvoyage.jsonl
+python3 -m depvoyage.import_traces /path/to/export.json --environment staging > /path/to/checkouts/operations/observations.depvoyage.jsonl
 ```
 
 The converter keeps the latest HTTP client span per service and URL, drops query strings and fragments and ignores credential-bearing URLs. It skips explicitly different environments and uses the supplied environment for untagged resources. Review URL paths for sensitive values. Use a separate index per environment. Imported observations describe past traffic. No collector runs in the background.
 
 ## Validation
 
-The [cross-repository evaluation](architecture/EVALUATION.md) traces Angular HTTP methods through OpenAPI v3 operations to inferred Java controller implementations. Run `.venv/bin/python benchmark_petclinic.py --fetch` with the optional compiler and language dependencies to reproduce it from two pinned public Git revisions.
+The [cross-repository evaluation](architecture/EVALUATION.md) traces Angular HTTP methods through OpenAPI v3 operations to inferred Java controller implementations. Run `.venv/bin/python -m benchmarks.benchmark_petclinic --fetch` with the optional compiler and language dependencies to reproduce it from two pinned public Git revisions.
 
 ```sh
 .venv/bin/python -m unittest discover -v
-.venv/bin/python benchmark.py --pairs 5000 --queries 200 --repos 50
+.venv/bin/python -m benchmarks.benchmark --pairs 5000 --queries 200 --repos 50
 ```
 
 The synthetic scale benchmark creates temporary Git checkouts with synthetic Python publishers and consumers in separate repositories when `--repos` exceeds one. It reports cold and incremental refresh times, database size, in-process query latency, serialized response size and endpoint precision and recall. Unique identifiers make this a repeatable performance check. Real-world accuracy, ambiguous business language, network and LLM costs require separate evaluation.

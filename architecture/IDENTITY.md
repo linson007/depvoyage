@@ -30,7 +30,7 @@ The [operator import, live lookup and report commands](PROVIDERS.md#combine-both
 
 Suppose the Unix account can read orders and fulfilment. Its federated subject can read fulfilment and shipping. Only **fulfilment** is visible. Either administrator can revoke the overlap. With the issuer policy enabled, every request also needs a valid token, including initialization.
 
-1. Configure the [Unix gateway](../GATEWAY.md) and its UID policy first. Install `requirements-identity.txt` in the service's Python environment.
+1. Configure the [Unix gateway](../GATEWAY.md) and its UID policy first. Install `requirements/identity.txt` in the service's Python environment.
 2. Create a service-owned issuer policy outside the project, using your trusted issuer's exact identifier, the dedicated API audience, subject IDs and public signing keys. The values below are placeholders.
 
 ```json
@@ -66,4 +66,4 @@ Audit records identify the Unix account and tool outcome. They omit tokens, subj
 
 ## Validation boundary
 
-[Integration tests](../test_identity.py) generate temporary keys and exercise the socket relay, intersection of grants, key replacement, expired and malformed tokens, wrong audience and issuer, missing scopes and unknown subjects. Run `.venv/bin/python -m unittest -v test_identity.Federation.test_issuer_rollover` for the offline rehearsal. The in-process simulated issuer signs tokens and supplies public keys through temporary policy files. The test calls gateway authorization directly and checks overlap, retirement of an unexpired token, failed updates, recovery and audit outcomes. It bypasses socket transport and does not exercise provider issuance or propagation delays. Validate against a staging tenant before rollout. Public Internet transport, provider discovery, automatic JWKS refresh and hosted SSO are outside this local gateway mode.
+[Integration tests](../tests/test_identity.py) generate temporary keys and exercise the socket relay, intersection of grants, key replacement, expired and malformed tokens, wrong audience and issuer, missing scopes and unknown subjects. Run `.venv/bin/python -m unittest -v tests.test_identity.Federation.test_issuer_rollover` for the offline rehearsal. The in-process simulated issuer signs tokens and supplies public keys through temporary policy files. The test calls gateway authorization directly and checks overlap, retirement of an unexpired token, failed updates, recovery and audit outcomes. It bypasses socket transport and does not exercise provider issuance or propagation delays. Validate against a staging tenant before rollout. Public Internet transport, provider discovery, automatic JWKS refresh and hosted SSO are outside this local gateway mode.

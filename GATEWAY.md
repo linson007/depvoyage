@@ -18,9 +18,9 @@ From the repository root, use a new private directory for this exercise.
 
 ```sh
 mkdir -m 700 .depvoyage
-python3 engine.py --db .depvoyage/example.sqlite index example
+python3 -m depvoyage --db .depvoyage/example.sqlite index example
 printf '{"users":{"%s":["fulfilment"]}}\n' "$(id -u)" > .depvoyage/policy.json
-python3 gateway.py serve --socket .depvoyage/mcp.sock \
+python3 -m depvoyage.gateway serve --socket .depvoyage/mcp.sock \
   --db .depvoyage/example.sqlite --policy .depvoyage/policy.json \
   --audit .depvoyage/requests.audit.jsonl
 ```

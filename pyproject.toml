@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "depvoyage"
+dynamic = ["version", "optional-dependencies"]
+description = "Local dependency analysis, change planning and incident investigation for coding agents"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "MIT"
+license-files = ["LICENSE"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Programming Language :: Python :: 3",
+  "Operating System :: POSIX",
+]
+
+[project.urls]
+Repository = "https://github.com/linson007/depvoyage"
+Issues = "https://github.com/linson007/depvoyage/issues"
+Documentation = "https://github.com/linson007/depvoyage/tree/main/architecture"
+
+[project.scripts]
+depvoyage = "depvoyage.engine:main"
+depvoyage-gateway = "depvoyage.gateway:main"
+depvoyage-sync = "depvoyage.sync:main"
+
+[tool.setuptools]
+packages = ["depvoyage", "depvoyage.providers"]
+include-package-data = false
+
+[tool.setuptools.dynamic]
+version = {attr = "depvoyage.__version__"}
+
+[tool.setuptools.dynamic.optional-dependencies]
+languages = {file = ["requirements/languages.txt"]}
+identity = {file = ["requirements/identity.txt"]}
+providers = {file = ["requirements/providers.txt"]}
+semantic = {file = ["requirements/semantic.txt"]}
+
+[tool.setuptools.package-data]
+depvoyage = ["dashboard.html", "compiler/*.java", "compiler/*.go", "compiler/*.cjs", "compiler/package*.json"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py39"
