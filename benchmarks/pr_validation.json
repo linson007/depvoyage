@@ -1,0 +1,167 @@
+{
+  "pre_edit": {
+    "actual": 2,
+    "predictions": 13,
+    "hits": 0
+  },
+  "review": {
+    "actual": 2,
+    "predictions": 16,
+    "hits": 1
+  },
+  "cases": [
+    {
+      "project": "Kludex/starlette",
+      "pr": 3665,
+      "errors": [],
+      "seed_changed": true,
+      "predicted": [
+        "starlette/_utils.py"
+      ],
+      "actual": [],
+      "hits": [],
+      "seed_review": {
+        "symbols": [
+          "Router",
+          "Router.app"
+        ],
+        "predicted": [
+          "starlette/_utils.py",
+          "starlette/applications.py",
+          "starlette/datastructures.py",
+          "starlette/responses.py"
+        ],
+        "hits": []
+      }
+    },
+    {
+      "project": "Kludex/starlette",
+      "pr": 2351,
+      "errors": [],
+      "seed_changed": true,
+      "predicted": [
+        "starlette/_utils.py"
+      ],
+      "actual": [],
+      "hits": [],
+      "seed_review": {
+        "symbols": [
+          "Router",
+          "Router.__call__",
+          "Router.__init__"
+        ],
+        "predicted": [
+          "starlette/applications.py",
+          "starlette/datastructures.py",
+          "starlette/responses.py"
+        ],
+        "hits": []
+      }
+    },
+    {
+      "project": "Kludex/starlette",
+      "pr": 1897,
+      "errors": [],
+      "seed_changed": true,
+      "predicted": [
+        "starlette/_utils.py"
+      ],
+      "actual": [
+        "starlette/applications.py"
+      ],
+      "hits": [],
+      "seed_review": {
+        "symbols": [
+          "Router",
+          "Router.host",
+          "Router.mount",
+          "Router.on_event",
+          "Router.route",
+          "Router.websocket_route"
+        ],
+        "predicted": [
+          "starlette/applications.py"
+        ],
+        "hits": [
+          "starlette/applications.py"
+        ]
+      }
+    },
+    {
+      "project": "fastapi/fastapi",
+      "pr": 16518,
+      "errors": [],
+      "seed_changed": true,
+      "predicted": [
+        "fastapi/openapi/utils.py",
+        "fastapi/routing.py",
+        "fastapi/telemetry/_asgi.py"
+      ],
+      "actual": [],
+      "hits": [],
+      "seed_review": {
+        "symbols": [
+          "FastAPI",
+          "FastAPI.__init__"
+        ],
+        "predicted": [
+          "fastapi/routing.py",
+          "fastapi/telemetry/_asgi.py"
+        ],
+        "hits": []
+      }
+    },
+    {
+      "project": "fastapi/fastapi",
+      "pr": 16067,
+      "errors": [],
+      "seed_changed": true,
+      "predicted": [
+        "fastapi/applications.py",
+        "fastapi/dependencies/models.py",
+        "fastapi/dependencies/utils.py",
+        "fastapi/encoders.py",
+        "fastapi/routing.py",
+        "fastapi/utils.py"
+      ],
+      "actual": [],
+      "hits": [],
+      "seed_review": {
+        "symbols": [
+          "_get_openapi_operation_parameters",
+          "get_openapi_path"
+        ],
+        "predicted": [
+          "fastapi/datastructures.py",
+          "fastapi/dependencies/utils.py",
+          "fastapi/encoders.py",
+          "fastapi/routing.py",
+          "fastapi/utils.py"
+        ],
+        "hits": []
+      }
+    },
+    {
+      "project": "fastapi/fastapi",
+      "pr": 14986,
+      "errors": [],
+      "seed_changed": true,
+      "predicted": [
+        "fastapi/encoders.py"
+      ],
+      "actual": [
+        "fastapi/applications.py"
+      ],
+      "hits": [],
+      "seed_review": {
+        "symbols": [
+          "get_swagger_ui_html"
+        ],
+        "predicted": [
+          "fastapi/encoders.py"
+        ],
+        "hits": []
+      }
+    }
+  ]
+}

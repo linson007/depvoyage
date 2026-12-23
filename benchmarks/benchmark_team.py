@@ -126,6 +126,7 @@ def benchmark(
     mixed=False,
     extra=0,
     rotate_grants=False,
+    synchronize=False,
 ):
     if min(users, clients, teams, interval) < 1 or duration < 0 or extra < 0:
         raise ValueError("Invalid load parameters")
@@ -187,7 +188,7 @@ def benchmark(
                                 assignments = rotate(issuer, names, users, rounds)
                                 denied += assignments.count(None)
                             start = time.monotonic()
-                            gate = threading.Barrier(min(users, clients)) if rounds == 0 else None
+                            gate = threading.Barrier(min(users, clients)) if synchronize or rounds == 0 else None
                             futures = [
                                 pool.submit(read, address, token, assignments[i], i, gate, mixed)
                                 for i, token in enumerate(tokens)
@@ -205,6 +206,7 @@ def benchmark(
                                         teams=teams,
                                         workers=workers,
                                         mixed=mixed,
+                                        synchronized=gate is not None,
                                         extra=extra,
                                         denied=assignments.count(None),
                                         seconds=round(time.monotonic() - start, 3),
@@ -233,6 +235,9 @@ def benchmark(
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mixed", action="store_true")
+    parser.add_argument(
+        "--synchronize", action="store_true", help="Release the first client wave together in every round"
+    )
     parser.add_argument(
         "--rotate-grants",
         action="store_true",

@@ -111,6 +111,45 @@ def code_context(db, links, failed):
                 }
 
 
+def failure_branches(findings):
+    """Identify forks in the visible failure ancestry without inferring temporal overlap."""
+    children = {}
+    for finding in findings:
+        chain = finding["ancestry"]
+        for child, parent in zip(chain, chain[1:]):
+            children.setdefault(parent, set()).add(child)
+    return [{"parent": p, "children": sorted(nodes)} for p, nodes in sorted(children.items())
+            if len(nodes) > 1]
+
+
+def http_resends(facts, spans, truncated):
+    """Require explicit resend evidence. Canonical endpoints alone cannot identify retries."""
+    groups = {}
+    for i in spans.values():
+        site = facts[i]
+        if "method" in site:
+            key = (site.get("parent"), site["service"], site["url"], site["method"])
+            groups.setdefault(key, []).append(i)
+
+    results = []
+    for (parent, _, _, _), sites in groups.items():
+        rows = [facts[i] for i in sites]
+        counts = [row.get("resend", 0) for row in rows]
+        if not any(counts):
+            continue
+        outcome = "ambiguous"
+        if (not truncated and parent in spans and counts == list(range(len(rows)))
+                and all(a.get("end", 0) and a["end"] <= b["at"] and a["at"] < b["at"]
+                        for a, b in zip(rows, rows[1:]))
+                and all(row["error"] for row in rows[:-1])):
+            if rows[-1]["error"]:
+                outcome = "repeated_failure"
+            elif rows[-1].get("ok") and not any(k in rows[-1] for k in ("failure", "http_status")):
+                outcome = "subsequent_success"
+        results.append({"attempts": sites, "outcome": outcome})
+    return results
+
+
 def explain(db, facts, candidates, links, missing, truncated):
     """Indexes refer to the original evidence array, never a reordered copy."""
     spans = {f["span"]: i for i, f in enumerate(facts) if f["kind"] == "span"}
@@ -125,6 +164,7 @@ def explain(db, facts, candidates, links, missing, truncated):
         gaps.append("disconnected_roots")
     if any(not f["error"] and ("failure" in f or "http_status" in f) for f in facts if f["kind"] == "span"):
         gaps.append("unmarked_error_details")
+    resends = http_resends(facts, spans, truncated)
     findings = []
     for i in candidates:
         site = facts[i]
@@ -192,6 +232,21 @@ def explain(db, facts, candidates, links, missing, truncated):
             )
         )
 
+    for group in resends:
+        attempts = set(group["attempts"])
+        affected = [f for f in findings if attempts.intersection(f["ancestry"])]
+        if not affected or group["outcome"] == "repeated_failure":
+            continue
+        recovered = group["outcome"] == "subsequent_success"
+        reason = "later_success" if recovered else "ambiguous_resends"
+        if reason not in gaps:
+            gaps.append(reason)
+        for finding in affected:
+            finding["next_check"] = (
+                "A later attempt reported success. Check whether the earlier failure affected the request. "
+                if recovered else "Verify attempt ordering and the final response before attributing this failure. "
+            ) + finding["next_check"]
+
     if not candidates:
         status = "inconclusive" if gaps else "no_observed_failure"
     elif gaps:
@@ -209,4 +264,6 @@ def explain(db, facts, candidates, links, missing, truncated):
         primary_site=candidates[0] if status == "likely" else None,
         gaps=gaps,
         findings=findings,
+        failure_branches=failure_branches(findings),
+        http_resends=resends,
     )

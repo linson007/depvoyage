@@ -132,7 +132,7 @@ After installing the language parsers, [run the native policy demo](architecture
 
 ### Automated root-cause analysis
 
-Ask an agent to run `diagnose_incident` with the trace ID and environment. In the [warehouse replay](architecture/INVESTIGATION.md#try-the-warehouse-example), a failed warehouse span records HTTP 504 and a linked log reports a timeout. DepVoyage traces the failure back to the orders service, cites the possible release call and suggests checking deadlines, retries and downstream latency. It leaves the primary cause unset when evidence is ambiguous or incomplete. This runs locally against imported snapshots.
+Ask an agent to run `diagnose_incident` with the trace ID and environment. Inspect [failure branches and HTTP resends](architecture/INVESTIGATION.md#http-resends-and-failure-branches) before treating an earlier timeout as the cause of a request failure. In the [warehouse replay](architecture/INVESTIGATION.md#try-the-warehouse-example), a failed warehouse span records HTTP 504 and a linked log reports a timeout. DepVoyage traces the failure back to the orders service, cites the possible release call and suggests checking deadlines, retries and downstream latency. It leaves the primary cause unset when evidence is ambiguous or incomplete. This runs locally against imported snapshots.
 
 The [operations guide](architecture/OPERATIONS.md) covers deployment revision checks, stack frames, prior failures, continuous OTLP batch imports, the incident dashboard, an optional local model and an explicit CI policy gate. [Replica publishing](architecture/OPERATIONS.md#separate-indexing-workers-and-replicas) combines independently indexed Git groups. [Remote access](architecture/OPERATIONS.md#remote-mcp-access) uses operator-configured SSH aliases.
 
@@ -232,7 +232,7 @@ Repeat `--allow` to restrict returned evidence to exact top-level directories. O
 
 ## What the graph represents
 
-**Index upgrade** Run your usual index command once after upgrading to format 28. It rebuilds earlier indexes. Rebuild and republish replicas from matching shards. Install [language dependencies](CONTRIBUTING.md#run-locally) for Go, Java, JavaScript registration parsing and YAML.
+**Index upgrade** Run your usual index command once after upgrading to format 29. It rebuilds earlier indexes. Rebuild and republish replicas from matching shards. Install [language dependencies](CONTRIBUTING.md#run-locally) for Go, Java, JavaScript registration parsing and YAML.
 
 - **Python** follows recognized routes, HTTP calls, topic publishers and subscribers, [imported functions](architecture/COMPILER.md#python-imports-and-argument-flow) and [local values and branch guards](architecture/SLICES.md#python-local-values).
 - **Java** recognizes common Spring mapping annotations, KafkaListener, kafkaTemplate.send and selected restTemplate methods. **TypeScript** recognizes consumer.subscribe and producer.send with literal topic objects, fetch and axios verbs. **Go** recognizes http.Get, Post and PostForm. These syntax patterns do not resolve receiver types or overloads.
@@ -270,7 +270,7 @@ The [latest public benchmark](benchmarks/priority_results.json) recovered **9/9 
 
 The [additional compiler evaluation](architecture/PUBLIC_BENCHMARK.md#compiler-holdout) recovered 18 selected calls in Gson, Gorilla Mux and Ky. Python receiver inference improved the original Flask, HTTPX and Requests sample from 12 to 14 of 15 calls. Flask's dynamic proxy remains unresolved. No labeled distractors were selected.
 
-For a proposed Python change, run `depvoyage --db index.sqlite python_impact shop/client.py Client.post` or call the same MCP tool with `path` and `symbol`. Reindex after upgrading. The [historical review](architecture/PUBLIC_BENCHMARK.md#reviewing-a-proposed-python-edit) found 3 of 10 other edited files across four PRs and suggested 10 unchanged files. Treat these as review leads.
+For a proposed Python change, run `depvoyage --db index.sqlite python_impact shop/client.py Client.post` or call the same MCP tool with `path` and `symbol`. Reindex after upgrading. The tool separates resolved uses, import-only references and outgoing dependencies. In [six fresh PRs](architecture/PUBLIC_BENCHMARK.md#independent-pr-review), pre-edit neighbors missed both additional edits. With one proposed file change, the revised review found one of the two edits and suggested 15 unchanged files. Use these links to guide manual inspection.
 
 The [cross-repository evaluation](architecture/EVALUATION.md) traces Angular HTTP methods through OpenAPI v3 operations to inferred Java controller implementations. Run `.venv/bin/python -m benchmarks.benchmark_petclinic --fetch` with the optional compiler and language dependencies to reproduce it from two pinned public Git revisions.
 
@@ -278,6 +278,8 @@ The [cross-repository evaluation](architecture/EVALUATION.md) traces Angular HTT
 .venv/bin/python -m unittest discover -v
 .venv/bin/python -m benchmarks.benchmark --pairs 5000 --queries 200 --repos 50
 ```
+
+A [synchronized gateway run](architecture/TEAM.md#repeated-synchronized-requests) released 550 local clients together in each of 37 rounds. All 20,350 responses matched the expected access checks. The median round p95 was 1.86 seconds.
 
 The [100 to 1,000 repository runs](architecture/PUBLIC_BENCHMARK.md#repository-fan-out) measured refresh costs with a fixed 10,000 files. The synthetic scale benchmark creates temporary Git checkouts with synthetic Python publishers and consumers in separate repositories when `--repos` exceeds one. It reports cold and incremental refresh times, database size, in-process query latency, serialized response size and endpoint precision and recall. Unique identifiers make this a repeatable performance check. Real-world accuracy, ambiguous business language, network and LLM costs require separate evaluation.
 

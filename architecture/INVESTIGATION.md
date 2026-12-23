@@ -83,3 +83,21 @@ Only spans explicitly marked as errors become candidates. Generic HTTP errors al
 Run `python3 -m unittest tests.test_root_cause tests.test_incidents tests.test_sync -v` for the synthetic regression cases. The [team harness](TEAM.md) also checks the returned diagnosis and service identity during mixed workloads. Historical capacity figures predate this additional check. No accuracy on real production incidents has been established.
 
 See [operations](OPERATIONS.md) for Git correlation, prior failures, the optional local review model and HTML export.
+
+### HTTP resends and failure branches
+
+Start with `analysis.failure_branches`. Each entry contains the evidence index of a parent and the indices of its direct children leading to separate failure candidates. The branches describe ancestry. They can represent sequential attempts or parallel calls. Independent failures keep separate findings.
+
+For a failed request followed by another attempt, inspect `analysis.http_resends`. Each group lists evidence indices in start order and one outcome.
+
+| Outcome | Evidence | What to check |
+| --- | --- | --- |
+| `subsequent_success` | One or more failed attempts followed by explicit OTLP success | Did the caller recover, or did a separate error still affect the order? |
+| `repeated_failure` | All observed attempts failed | Compare the per-attempt causes, deadlines and retry policy |
+| `ambiguous` | Missing or conflicting order, missing success status or incomplete evidence | Retrieve the missing spans before attributing an outage |
+
+Grouping needs an explicit positive `http.request.resend_count` and a shared parent, service, canonical URL and HTTP method. The parent must be visible for an ordered outcome. Counts must start from zero and increase consecutively. The first count can be absent. Each earlier attempt must have an end time at or before the next start, and start times must be distinct. A later success or ambiguous sequence affecting a failure candidate prevents a single likely diagnosis. The earlier failure remains visible. URL normalization drops query parameters, and grouping can still combine unrelated requests.
+
+Reconvert OTLP exports to include the optional client fields. A normalized HTTP client span may include a standard uppercase `method` alongside `url`, an integer `resend` from 0 to 999, an `end` timestamp in Unix nanoseconds and `ok: true` for explicit success. The converter drops these optional details if they would exceed the 400-character record limit. An unset status does not establish recovery.
+
+Run `python -m benchmarks.benchmark_distributed` for the [five local cases](../benchmarks/distributed_results.json). Requests use loopback HTTP with scripted responses. The harness creates OTLP records manually, including synthetic partner spans, then passes them through conversion, indexing and MCP. It checks recovery, repeated timeouts, two failing branches, one failing branch and a healthy control. This leaves full collector behavior, real retry policies and production cross-host timing unverified.

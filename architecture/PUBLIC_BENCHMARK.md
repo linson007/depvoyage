@@ -248,3 +248,24 @@ Install the [compiler prerequisites](../CONTRIBUTING.md#run-locally) and use a f
 ```sh
 python -m benchmarks.benchmark_compiler_holdout .depvoyage/compilers --fetch
 ```
+
+### Independent PR review
+
+The [eight PR seeds](../benchmarks/history_holdout.json) cover Starlette and FastAPI. The file names were chosen using PR titles before inspecting changed files. For each PR, the harness indexes the first parent. The pre-edit rule uses direct neighbors of the named file. The review experiment also receives that file's proposed version and queries the original index for symbols it changes or removes. Both score other changed Python files within the production package. A correct suggestion means the file was edited. It does not establish that the edit was necessary.
+
+| Rule on eight PRs | Suggested | Matched | Unchanged suggestions | Missed |
+| --- | ---: | ---: | ---: | ---: |
+| Before editing, direct neighbors | 23 | 2 | 21 | 2 |
+| Original review including imports | 31 | 0 | 31 | 4 |
+| Revised review using resolved references and dependencies | 19 | 4 | 15 | 0 |
+
+The [original review](../benchmarks/pr_baseline.json) returned many import-only files and missed module-qualified uses. The [revised review](../benchmarks/pr_refined.json) includes calls, constructor uses, simple type checks and dependencies of changed functions. It leaves import-only references available for inspection. The revised rule was developed on these cases. All four matches came from [FastAPI #15745](https://github.com/fastapi/fastapi/pull/15745) and [FastAPI #16076](https://github.com/fastapi/fastapi/pull/16076). Treat the rerun as a regression check.
+
+Run with GitHub access and Python 3.13. The second command uses six different PRs pinned with the refined implementation.
+
+```sh
+python -m benchmarks.benchmark_pr_review
+python -m benchmarks.benchmark_pr_review --validation
+```
+
+The [six fresh PRs](../benchmarks/history_validation.json) were pinned in [61733a9](https://github.com/linson007/depvoyage/commit/61733a9) before scoring. Each seed changed. Four PRs changed only their seed within the production package. The [validation results](../benchmarks/pr_validation.json) show two other edits in total. The pre-edit rule found neither and suggested 13 unchanged files. The refined review matched `starlette/applications.py` in [Starlette #1897](https://github.com/Kludex/starlette/pull/1897), missed `fastapi/applications.py` in [FastAPI #14986](https://github.com/fastapi/fastapi/pull/14986) and suggested 15 unchanged files. Only one of its 16 suggestions was edited. This sample is small and comes from the same two projects. Use the evidence to guide manual review and avoid automatically scheduling edits from either rule.

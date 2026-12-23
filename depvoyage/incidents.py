@@ -12,6 +12,9 @@ from depvoyage.extractors import endpoint
 from depvoyage.import_traces import strings
 
 
+HTTP_METHODS = frozenset("GET HEAD POST PUT DELETE PATCH OPTIONS TRACE CONNECT".split())
+
+
 def identifier(value, length):
     if (
         not isinstance(value, str)
@@ -95,6 +98,23 @@ def normalize(row):
         if type(row.get("error")) is not bool:
             raise ValueError("Missing span status")
         base["error"] = row["error"]
+        if "method" in row:
+            if ("url" not in base or not isinstance(row["method"], str)
+                    or row["method"] not in HTTP_METHODS):
+                raise ValueError("Expected an HTTP method and canonical URL")
+            base["method"] = row["method"]
+            if "resend" in row:
+                if type(row["resend"]) is not int or not 0 <= row["resend"] <= 999:
+                    raise ValueError("Expected bounded HTTP resend count")
+                base["resend"] = row["resend"]
+            if "end" in row:
+                if type(row["end"]) is not int or not nano <= row["end"] < 2**63:
+                    raise ValueError("Invalid client span end")
+                base["end"] = row["end"]
+            if "ok" in row:
+                if row["ok"] is not True or base["error"]:
+                    raise ValueError("Invalid explicit success status")
+                base["ok"] = True
         if "failure" in row:
             failure = label(row["failure"])
             if failure not in root_cause.TYPES:
@@ -125,6 +145,26 @@ def records(source):
                 raise ValueError("Incident exceeds excerpt limit")
             r = normalize(json.loads(line))
             yield (i, r["environment"], r.get("trace"), r["service"], r["at"], json.dumps(r))
+
+
+def client_attempt(row, item, attributes):
+    """Keep only bounded HTTP retry evidence from an OTLP client span."""
+    method = attributes.get("http.request.method", attributes.get("http.method"))
+    if method in HTTP_METHODS:
+        extra = {"method": method}
+        if item.get("status", {}).get("code") in (1, "STATUS_CODE_OK"):
+            extra["ok"] = True
+        end = str(item.get("endTimeUnixNano", ""))
+        if re.fullmatch("[0-9]{1,19}", end) and row["at"] <= int(end) < 2**63:
+            extra["end"] = int(end)
+        for attr in item.get("attributes", []):
+            if attr.get("key") == "http.request.resend_count":
+                value = str(attr.get("value", {}).get("intValue", ""))
+                if re.fullmatch("[0-9]{1,3}", value):
+                    extra["resend"] = int(value)
+        # Preserve the original evidence when optional details exceed the cap.
+        if len(json.dumps({**row, **extra}, separators=(",", ":"))) <= 400:
+            row.update(extra)
 
 
 def convert(payload, environment, service=None, metric=None, above=None):
@@ -175,6 +215,7 @@ def convert(payload, environment, service=None, metric=None, above=None):
                             url = endpoint(attributes.get("url.full", attributes.get("http.url", "")))
                             if url:
                                 row["url"] = url[4:]
+                                client_attempt(row, item, attributes)
                     else:
                         severity = int(item.get("severityNumber", 0))
                         if severity < 17:

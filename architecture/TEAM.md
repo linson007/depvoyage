@@ -44,3 +44,21 @@ Times include connecting, server processing, response transfer and client checks
 With `--rotate-grants`, the harness replaces the issuer policy atomically before each round, moves users between team grants and removes every tenth subject on a rotating basis. The same signed tokens are reused. Revoked subjects must receive an access denial. Permitted users must see evidence from their new team. The harness reconciles both outcomes against the audit log.
 
 These measurements support a staged pilot. They cover one local OS account and synthetic identities. They do not certify remote latency, organization-wide authorization, production availability or concurrent model inference. Re-run with representative repositories, restrictions and traffic before setting service objectives.
+
+## Repeated synchronized requests
+
+The [latest gateway results](../benchmarks/distributed_results.json) use 550 synthetic identities, 55 teams, 16 gateway workers and 180 extra Python files per team. Each team also has a handler, a policy file and incident evidence. That gives 10,065 initial files and one version file added during refresh. A writer reindexes on every round. Assignments rotate every five seconds, revoking 55 users per round. Each client checks its visible evidence or expected denial, and the harness reconciles the final audit counts.
+
+| Client limit | Start barrier | Duration | Rounds | Verified requests | Expected denials | Median round p95 | Worst round p95 |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 48 | First wave | 600 s | 121 | 66,550 | 6,655 | 167 ms | 355 ms |
+| 550 | First wave | 30 s | 7 | 3,850 | 385 | 1,579 ms | 1,676 ms |
+| 550 | Every round | 180 s | 37 | 20,350 | 2,035 | 1,859 ms | 2,681 ms |
+
+The three local runs verified 90,750 requests, including 9,075 expected denials. Some runs overlapped with one another and with other development work. The first began on the previous index version. These measurements describe one host with small synthetic files and a local socket. Client latency starts after the barrier and excludes time waiting for a client thread. A barrier releases waiting clients together while the gateway processes up to 16 requests at a time. Allow for queueing and additional network latency when planning a pilot.
+
+```sh
+python -m benchmarks.benchmark_team --users 550 --clients 48 --teams 55 --mixed --extra 180 --rotate-grants --duration 600 --interval 5
+python -m benchmarks.benchmark_team --users 550 --clients 550 --teams 55 --mixed --extra 180 --rotate-grants --duration 30 --interval 5
+python -m benchmarks.benchmark_team --users 550 --clients 550 --teams 55 --mixed --extra 180 --rotate-grants --synchronize --duration 180 --interval 5
+```

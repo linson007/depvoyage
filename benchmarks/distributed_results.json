@@ -1,0 +1,110 @@
+{
+  "workloads": [
+    {
+      "verified_requests": 66550,
+      "denied": 6655,
+      "duration_seconds": 600,
+      "interval_seconds": 5,
+      "rounds": 121,
+      "users": 550,
+      "teams": 55,
+      "extra": 180,
+      "workers": 16,
+      "clients": 48,
+      "synchronize_every_round": false,
+      "median_round_p95_ms": 166.91,
+      "worst_round_p95_ms": 355.32,
+      "worst_round_p99_ms": 388.52,
+      "slowest_ms": 398.36
+    },
+    {
+      "verified_requests": 3850,
+      "denied": 385,
+      "duration_seconds": 30,
+      "interval_seconds": 5,
+      "rounds": 7,
+      "users": 550,
+      "teams": 55,
+      "extra": 180,
+      "workers": 16,
+      "clients": 550,
+      "synchronize_every_round": false,
+      "median_round_p95_ms": 1578.79,
+      "worst_round_p95_ms": 1675.91,
+      "worst_round_p99_ms": 1736.0,
+      "slowest_ms": 1746.32
+    },
+    {
+      "verified_requests": 20350,
+      "denied": 2035,
+      "duration_seconds": 180,
+      "interval_seconds": 5,
+      "rounds": 37,
+      "users": 550,
+      "teams": 55,
+      "extra": 180,
+      "workers": 16,
+      "clients": 550,
+      "synchronize_every_round": true,
+      "median_round_p95_ms": 1858.82,
+      "worst_round_p95_ms": 2681.43,
+      "worst_round_p99_ms": 2797.76,
+      "slowest_ms": 2825.58
+    }
+  ],
+  "incidents": {
+    "total": 35,
+    "positive": 23,
+    "located": 23,
+    "classified": 23,
+    "negative": 12,
+    "correct_abstentions": 12,
+    "failures": []
+  },
+  "local_http": {
+    "recovered": {
+      "status": "inconclusive",
+      "resends": [
+        "subsequent_success"
+      ],
+      "forks": 0,
+      "causes": [
+        "timeout"
+      ]
+    },
+    "exhausted": {
+      "status": "multiple_candidates",
+      "resends": [
+        "repeated_failure"
+      ],
+      "forks": 1,
+      "causes": [
+        "timeout",
+        "timeout"
+      ]
+    },
+    "fanout": {
+      "status": "multiple_candidates",
+      "resends": [],
+      "forks": 1,
+      "causes": [
+        "authorization",
+        "timeout"
+      ]
+    },
+    "single": {
+      "status": "likely",
+      "resends": [],
+      "forks": 0,
+      "causes": [
+        "timeout"
+      ]
+    },
+    "healthy": {
+      "status": "no_observed_failure",
+      "resends": [],
+      "forks": 0,
+      "causes": []
+    }
+  }
+}
