@@ -553,6 +553,163 @@ func Dynamic(w Pricing) int { return w.Price(5, 6) }
     def test_imported_map_range_across_factory_branch_overwrite(self):
         self.check_pointer_edits(imported=True, factory_locals=self.branch_edits)
 
+    consumed_arms = """    if len(input) > 0 {
+        copied = input[0]
+        left := copied
+        _ = left
+        copied = Wrapper{}
+    } else {
+        copied = input[1]
+        right := copied
+        _ = right
+        copied = Wrapper{}
+    }
+"""
+    consumed_edits = (input_local, ("input[0]", consumed_arms, False), input_local)
+
+    def test_map_range_consumed_factory_writes(self):
+        self.check_pointer_edits(imported=False, factory_locals=self.consumed_edits)
+
+    def test_imported_map_range_consumed_factory_writes(self):
+        self.check_pointer_edits(imported=True, factory_locals=self.consumed_edits)
+
+    def test_function_literal_overwrite(self):
+        source = """package rates
+func choose(input func(), flag bool) func() {
+    x := input
+    %s
+    return x
+}
+"""
+        prefix = "value:go:api.go.choose:"
+        for statement, retain in (
+            ("x = func() {}", False),
+            ("if flag { x = func() {} } else { x = nil }", True),
+        ):
+            with self.subTest(statement=statement):
+                edges = go_analysis.compile_files({"api.go": (source % statement).encode()})["api.go"]
+                expected = [(prefix + "x", "go_flows", "return:go:api.go.choose", 5)]
+                if retain:
+                    expected.append((prefix + "input", "go_flows", prefix + "x", 3))
+                self.assertCountEqual([e for e in edges if e[1] == "go_flows"], expected)
+
+    def test_prior_closure_capture_preserves_arm_write(self):
+        source = """package rates
+func save(value int) {}
+func choose(input, dead int, flag bool) int {
+    x := 0
+    y := 0
+    read := func() { y := 1; save(y); save(x) }
+    if flag {
+        x = input
+        y = dead
+        read()
+        x = 0
+        y = 0
+    } else {
+        x = 1
+        y = 1
+    }
+    return x + y
+}
+"""
+        prefix = "value:go:api.go.choose:"
+        for capture in (True, False):
+            with self.subTest(capture=capture):
+                code = source if capture else source.replace("save(x)", "x := 2; save(x)")
+                edges = go_analysis.compile_files({"api.go": code.encode()})["api.go"]
+                expected = [
+                    (prefix + name, "go_flows", "return:go:api.go.choose", 17)
+                    for name in ("x", "y")
+                ]
+                if capture:
+                    expected.append((prefix + "input", "go_flows", prefix + "x", 8))
+                self.assertCountEqual([e for e in edges if e[1] == "go_flows"], expected)
+
+    def test_independent_arm_reads(self):
+        source = """package rates
+func choose(input, dead, left, right, a, b, last int, flag bool) int {
+    x := input
+    if flag {
+        x = dead
+        x = left
+        first := x
+        _ = first
+        x = a
+        inside := x
+        _ = inside
+    } else {
+        before := x
+        _ = before
+        x = right
+        second := x
+        _ = second
+        x = b
+    }
+    return x
+}
+"""
+        prefix = "value:go:api.go.choose:"
+
+        def flow(src, dst, line):
+            return (prefix + src, "go_flows", prefix + dst, line)
+
+        first, second, inside, final = (
+            f"x@{source.index(site)}" for site in ("x = left", "x = right", "x = a", "if flag")
+        )
+        for replace in (False, True):
+            with self.subTest(replace=replace):
+                code = source.replace("    return", "    x = last\n    return") if replace else source
+                edges = go_analysis.compile_files({"api.go": code.encode()})["api.go"]
+                flows = [edge for edge in edges if edge[1] == "go_flows"]
+                result = "return:go:api.go.choose"
+                expected = [
+                    flow("input", "x", 3), flow("x", "before", 13),
+                    flow("left", first, 6), flow(first, "first", 7),
+                    flow("right", second, 15), flow(second, "second", 16),
+                    flow("a", inside, 9), flow(inside, "inside", 10),
+                    (prefix + final, "go_flows", result, 21 if replace else 20),
+                ]
+                if replace:
+                    expected.append(flow("last", final, 20))
+                else:
+                    expected.extend([flow("a", final, 9), flow("b", final, 18)])
+                self.assertCountEqual(flows, expected)
+
+    def test_reads_of_two_replaced_locals(self):
+        source = """package rates
+func save(value int) {}
+func choose(input, left, right, a, b int, flag bool) int {
+    x := input
+    y := input
+    if flag {
+        x = left
+        save(x)
+        y = x
+        x = a
+    } else {
+        x = right
+        y = x
+        x = b
+    }
+    return x + y
+}
+"""
+        edges = go_analysis.compile_files({"api.go": source.encode()})["api.go"]
+        prefix = "value:go:api.go.choose:"
+        left, right = (prefix + f"x@{source.index(site)}" for site in ("x = left", "x = right"))
+        self.assertCountEqual([e for e in edges if e[1] == "go_flows"], [
+            (prefix + "left", "go_flows", left, 7),
+            (left, "go_flows", "value:go:api.go.save:value", 8),
+            (left, "go_flows", prefix + "y", 9),
+            (prefix + "a", "go_flows", prefix + "x", 10),
+            (prefix + "right", "go_flows", right, 12),
+            (right, "go_flows", prefix + "y", 13),
+            (prefix + "b", "go_flows", prefix + "x", 14),
+            (prefix + "x", "go_flows", "return:go:api.go.choose", 16),
+            (prefix + "y", "go_flows", "return:go:api.go.choose", 16),
+        ])
+
     def test_exhaustive_local_writes(self):
         edges = go_analysis.compile_files({"api.go": b"""package rates
 func choose(input, left, right int, flag bool) int {
@@ -617,6 +774,10 @@ func choose(input, left, right, final int) int {
 
     def test_conservative_local_branches(self):
         cases = {
+            "init": "if ok := flag; ok { x = 1; x = 2 } else { x = 3; x = 4 }",
+            "loop": "if flag { x = 1; for flag { break } } else { x = 2; x = 3 }",
+            "dependent": "if flag { x = 1; x = x + 1 } else { x = 2; x = 3 }",
+            "local": "if flag { x := input; x = 2; _ = x } else { x = 3; x = 4 }",
             "partial": "if flag { x = 1 }",
             "first": "if flag { x = x + 1 } else { x = 2 }",
             "second": "if flag { x = 1 } else { x = x + 2 }",
@@ -959,6 +1120,30 @@ func TemporaryPtr(units, extra int) int {
                                       digest=digests["shop"])
                     self.check_rebuild(db, root)
 
+    def check_consumed_arms(self, view, ref, factory, local, expected):
+        lines = self.consumed_arms.splitlines()
+        param = f"value:{factory}:input"
+        intermediates = set()
+        cited = set()
+        for line, saved in ((25, "left"), (30, "right")):
+            (intermediate,), = view.execute(
+                "SELECT dst FROM edges WHERE path=? AND src=? AND line=? AND rel='go_flows'",
+                (ref["path"], param, line),
+            )
+            self.assertTrue(intermediate.startswith(f"value:{factory}:copied@"))
+            intermediates.add(intermediate)
+            saved_node = f"value:{factory}:{saved}"
+            for start, end, site in ((param, intermediate, line), (intermediate, saved_node, line + 1)):
+                cited.add(site)
+                site_ref = dict(ref, line=site)
+                evidence = graph.run(view, "get_evidence", **site_ref)
+                self.assertEqual(evidence["untrusted_excerpt"], lines[site - 24])
+                expected.append((start, "go_flows", end, site))
+                self.check_paths(view, site_ref, start, end, ["go_flows"])
+            self.check_paths(view, ref, intermediate, local, [])
+        self.assertEqual(len(intermediates), 2)
+        return cited
+
     def check_pointer_sites(self, view, repo, digest, value_method, method_file,
                             *, competing=False, winner="Retail", bound="w", addressable=True,
                             pointer_lookup=False, map_local=False, map_range=False,
@@ -1007,7 +1192,10 @@ func TemporaryPtr(units, extra int) int {
                         param_target = f"value:{factory}:copied"
                         body_excerpt = f"    copied := {local_rhs}"
                         return_ref = dict(ref, line=24 + overwrite.count("\n"))
-                        for unused in range(24, return_ref["line"]):
+                        cited = set()
+                        if overwrite == self.consumed_arms:
+                            cited = self.check_consumed_arms(view, ref, factory, dst, expected)
+                        for unused in set(range(24, return_ref["line"])) - cited:
                             with self.assertRaises(ValueError):
                                 graph.run(view, "get_evidence", **dict(ref, line=unused))
                         self.assertEqual(

@@ -22,6 +22,7 @@ type gaps struct {
 
 type workspace struct {
 	locals     map[*ast.Ident]string
+	armUses    map[*ast.Ident]string
 	bodies     map[token.Pos]bool
 	sources    map[string]string
 	bareCR     map[string][]int
@@ -156,36 +157,88 @@ func (w *workspace) caseLocal(clause ast.Stmt) (*types.Var, string) {
 	return sym, fmt.Sprintf("%s@%d", sym.Name(), w.fset.PositionFor(clause.Pos(), false).Offset)
 }
 
-// A pair of exhaustive arms produces one reaching value with two sources.
-func (w *workspace) writeTargets(stmt ast.Stmt) []*ast.Ident {
-	single := func(stmt ast.Stmt, allowDefine bool) *ast.Ident {
-		a, ok := stmt.(*ast.AssignStmt)
-		if !ok || len(a.Lhs) != 1 || len(a.Rhs) != 1 ||
-			(a.Tok != token.ASSIGN && !(allowDefine && a.Tok == token.DEFINE)) {
-			return nil
-		}
-		id, _ := a.Lhs[0].(*ast.Ident)
-		return id
-	}
-	if id := single(stmt, true); id != nil {
-		return []*ast.Ident{id}
-	}
-	branch, ok := stmt.(*ast.IfStmt)
-	if !ok || branch.Init != nil || len(branch.Body.List) != 1 {
-		return nil
-	}
-	other, ok := branch.Else.(*ast.BlockStmt)
-	if !ok || len(other.List) != 1 {
-		return nil
-	}
-	left, right := single(branch.Body.List[0], false), single(other.List[0], false)
-	if left == nil || right == nil || w.info.Uses[left] != w.info.Uses[right] {
-		return nil
-	}
-	return []*ast.Ident{left, right}
+type definition struct {
+	id    *ast.Ident
+	reads []*ast.Ident
 }
 
-// Only direct statements in the function body can replace a reaching write.
+// Group reads with the most recent write in each straight-line arm. Reads
+// without a preceding arm write (including the guard) stay on the incoming value.
+func (w *workspace) writeTargets(stmt ast.Stmt) map[*types.Var][][]definition {
+	blocks := [][]ast.Stmt{{stmt}}
+	if branch, ok := stmt.(*ast.IfStmt); ok {
+		other, ok := branch.Else.(*ast.BlockStmt)
+		if !ok || branch.Init != nil {
+			return nil
+		}
+		blocks = [][]ast.Stmt{branch.Body.List, other.List}
+	}
+	targets := make(map[*types.Var][][]definition)
+	for arm, block := range blocks {
+		for _, st := range block {
+			var id *ast.Ident
+			var rhs ast.Expr
+			switch a := st.(type) {
+			case *ast.AssignStmt:
+				if len(a.Lhs) != 1 || len(a.Rhs) != 1 || (a.Tok != token.ASSIGN && a.Tok != token.DEFINE) {
+					return nil
+				}
+				id, _ = a.Lhs[0].(*ast.Ident)
+				if id == nil {
+					return nil
+				}
+				rhs = a.Rhs[0]
+			case *ast.ExprStmt:
+				if len(blocks) == 1 {
+					return nil
+				}
+				rhs = a.X
+			default:
+				return nil
+			}
+			var target *types.Var
+			if id != nil && id.Name != "_" {
+				target, _ = w.info.ObjectOf(id).(*types.Var)
+			}
+			safe := true
+			ast.Inspect(rhs, func(n ast.Node) bool {
+				if _, closure := n.(*ast.FuncLit); closure && len(blocks) > 1 {
+					safe = false
+				}
+				if read, ok := n.(*ast.Ident); ok {
+					sym, _ := w.info.Uses[read].(*types.Var)
+					if sym != nil && sym == target {
+						safe = false
+					}
+					if arms := targets[sym]; arms != nil && len(arms[arm]) > 0 {
+						last := &arms[arm][len(arms[arm])-1]
+						last.reads = append(last.reads, read)
+					}
+				}
+				return safe
+			})
+			if !safe {
+				return nil
+			}
+			if target != nil {
+				if targets[target] == nil {
+					targets[target] = make([][]definition, len(blocks))
+				}
+				arms := targets[target]
+				arms[arm] = append(arms[arm], definition{id: id})
+			}
+		}
+	}
+	for sym, arms := range targets {
+		for _, writes := range arms {
+			if len(writes) == 0 {
+				delete(targets, sym)
+			}
+		}
+	}
+	return targets
+}
+
 // Reuse the name if the prior write was unread. If the old value was
 // consumed, separate the new value so earlier edges cannot reach later uses.
 func (w *workspace) localWrites(body *ast.BlockStmt) map[*ast.Ident]string {
@@ -195,12 +248,29 @@ func (w *workspace) localWrites(body *ast.BlockStmt) map[*ast.Ident]string {
 	}
 	// A jump prevents overwrite pruning, but declarations still need distinct names.
 	unsafeJump := false
+	captured := make(map[*types.Var]bool)
+	var outerLiteral *ast.FuncLit
 	ast.Inspect(body, func(n ast.Node) bool {
 		if branch, ok := n.(*ast.BranchStmt); ok && branch.Tok == token.GOTO {
 			unsafeJump = true
 		}
+		// A closure can observe later writes even when the call site
+		// contains no explicit read. Include uses in nested literals.
+		switch v := n.(type) {
+		case *ast.FuncLit:
+			if outerLiteral == nil || v.Pos() >= outerLiteral.End() {
+				outerLiteral = v
+			}
+		case *ast.Ident:
+			if outerLiteral != nil && v.Pos() < outerLiteral.End() {
+				if sym, ok := w.info.Uses[v].(*types.Var); ok && sym.Pos() < outerLiteral.Pos() {
+					captured[sym] = true
+				}
+			}
+		}
 		return !unsafeJump
 	})
+	w.armUses = make(map[*ast.Ident]string)
 	names := make(map[*ast.Ident]string)
 	claimed := make(map[string]bool)
 	values := make(map[*types.Var]*local)
@@ -208,9 +278,35 @@ func (w *workspace) localWrites(body *ast.BlockStmt) map[*ast.Ident]string {
 		return fmt.Sprintf("%s@%d", id.Name, w.fset.PositionFor(id.Pos(), false).Offset)
 	}
 	for _, stmt := range body.List {
-		writes := w.writeTargets(stmt)
-		var target *local
-		self := false
+		var targets map[*types.Var][][]definition
+		if !unsafeJump {
+			targets = w.writeTargets(stmt)
+		}
+		// Reserve arm-local identifiers before visiting incoming reads.
+		for sym, arms := range targets {
+			if captured[sym] || (values[sym] == nil && w.info.Defs[arms[0][0].id] == nil) {
+				delete(targets, sym) // Captured local, parameter or package variable.
+				continue
+			}
+			for _, writes := range arms {
+				for i, def := range writes {
+					names[def.id] = "" // Drop unread superseded writes.
+					if len(def.reads) == 0 {
+						continue
+					}
+					name := distinct(def.id)
+					if i == len(writes)-1 {
+						// A later overwrite may discard the join alone.
+						w.armUses[def.id] = name
+					} else {
+						names[def.id] = name
+					}
+					for _, read := range def.reads {
+						names[read] = name
+					}
+				}
+			}
+		}
 		ast.Inspect(stmt, func(n ast.Node) bool {
 			switch id := n.(type) {
 			case *ast.TypeSwitchStmt:
@@ -240,34 +336,32 @@ func (w *workspace) localWrites(body *ast.BlockStmt) map[*ast.Ident]string {
 					values[sym] = &local{name: name}
 				}
 				if value := values[sym]; value != nil {
-					names[id] = value.name
-					// The condition precedes the first target, so its reads
-					// consume the old value. Either RHS may depend on it.
-					if len(writes) > 0 && (id == writes[0] || id == writes[len(writes)-1]) {
-						target = value
-					} else {
-						// Includes nested writes, which may not execute.
+					if _, handled := names[id]; !handled || targets[sym] == nil {
+						names[id] = value.name
 						value.pending = nil
-						if value == target {
-							self = true
-						}
 					}
 				}
 			}
 			return true
 		})
-		if !unsafeJump && target != nil && !self {
+		for sym, arms := range targets {
+			target := values[sym]
+			first := arms[0][0].id
 			if target.pending != nil {
 				for _, prior := range target.pending {
 					names[prior] = ""
 				}
-			} else if w.info.Defs[writes[0]] == nil {
-				target.name = distinct(writes[0])
+			} else if w.info.Defs[first] == nil {
+				// Use the if position for a join, leaving assignment offsets
+				// available for values consumed only within an arm.
+				target.name = fmt.Sprintf("%s@%d", first.Name, w.fset.PositionFor(stmt.Pos(), false).Offset)
 			}
-			for _, id := range writes {
-				names[id] = target.name
+			target.pending = nil
+			for _, writes := range arms {
+				last := writes[len(writes)-1].id
+				names[last] = target.name
+				target.pending = append(target.pending, last)
 			}
-			target.pending = writes
 		}
 	}
 	return names
@@ -389,8 +483,12 @@ func (w *workspace) visit(root ast.Node, scope string) {
 			}
 		case *ast.AssignStmt:
 			if scope != "" && len(v.Lhs) == 1 && len(v.Rhs) == 1 {
-				if id, ok := v.Lhs[0].(*ast.Ident); ok && id.Name != "_" && w.localName(id) != "" {
-					w.flow(v.Rhs[0], scope, "value:"+scope+":"+w.localName(id))
+				if id, ok := v.Lhs[0].(*ast.Ident); ok && id.Name != "_" {
+					for _, name := range []string{w.localName(id), w.armUses[id]} {
+						if name != "" {
+							w.flow(v.Rhs[0], scope, "value:"+scope+":"+name)
+						}
+					}
 				}
 			}
 		case *ast.ReturnStmt:
