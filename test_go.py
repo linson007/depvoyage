@@ -1421,8 +1421,95 @@ func use(x int, m map[int]int, ch chan int, indirect func(int) (int, int)) {
                     with self.subTest(clause=clause, imported=imported, forwarded=forwarded):
                         self.check_pair_return_swap(imported=imported, forwarded=forwarded, clause=clause)
 
+    def test_local_var_pair_bindings(self):
+        for opening in ("{", "switch x { case 1:", "switch any(x).(type) { default:",
+                        "select { case <-ch:", "select { default:"):
+            with self.subTest(opening=opening):
+                source = b"""package rates
+func Pair(n int) (int, int) { return n, 0 }
+func use(x, y int, ch chan int) int {
+    var left, right = x, y
+    OPEN
+        var (
+            x, y int = y,
+                x
+            unused, _ = Pair(left)
+            left, right = (
+                Pair(x))
+        )
+        inner := left + right + y + unused
+        _ = inner
+    }
+    left = y
+    return left + right
+}
+""".replace(b"OPEN", opening.encode())
+                edges = go_analysis.compile_files({"api.go": source})["api.go"]
+                fn, pair = "go:api.go.use", "go:api.go.Pair"
+                c, arg = f"value:{fn}:", f"value:{pair}:n"
+                x = c + f"x@{source.index(b'x, y int =')}"
+                y = c + f"y@{source.index(b'y int =')}"
+                left = c + f"left@{source.index(b'left, right = (')}"
+                right = c + f"right@{source.index(b'right = (')}"
+                replacement = c + f"left@{source.index(b'left = y')}"
+                self.assertCountEqual(edges, [
+                    (arg, "go_flows", f"return:{pair}:0", 2),
+                    (c + "x", "go_flows", c + "left", 4),
+                    (c + "y", "go_flows", c + "right", 4),
+                    (c + "y", "go_flows", x, 7),
+                    (c + "x", "go_flows", y, 8),
+                    (fn, "go_calls", pair, 9),
+                    (c + "left", "go_flows", arg, 9),
+                    (fn, "go_calls", pair, 11),
+                    (x, "go_flows", arg, 11),
+                    (f"return:{pair}:0", "go_returns", left, 11),
+                    (f"return:{pair}:1", "go_returns", right, 11),
+                    *((src, "go_flows", c + "inner", 13) for src in (left, right, y, c + "unused")),
+                    (c + "y", "go_flows", replacement, 16),
+                    (replacement, "go_flows", "return:" + fn, 17),
+                    (c + "right", "go_flows", "return:" + fn, 17),
+                ])
+
+    def test_local_var_pair_exclusions(self):
+        source = b"""package rates
+func Pair(n int) (int, int) { return n, 0 }
+func Bare(n int) (a, b int) { return }
+func Triple(n int) (int, int, int) { return n, n, n }
+var global, other = Pair(1)
+func use(x int, m map[int]int, ch chan int, v any, f func(int) (int, int)) {
+    var (
+        a, b int
+        _, c = x, x
+        d, _ = Pair(x)
+        e, ok = m[x]
+        g, received = <-ch
+        h, valid = v.(int)
+        i, j = f(x)
+        k, l = Bare(x)
+        p, q = Triple(x)
+        r, s, t = x, x, x
+        u, w = Missing(x)
+    )
+    _ = func() { var inner, spare = Pair(x) }
+}
+"""
+        edges = go_analysis.compile_files({"api.go": source})["api.go"]
+        fn = "go:api.go.use"
+        expected = [("value:go:api.go.Pair:n", "go_flows", "return:go:api.go.Pair:0", 2)]
+        for name, line in (("Pair", 10), ("Bare", 15), ("Triple", 16)):
+            target = "go:api.go." + name
+            expected.extend([(fn, "go_calls", target, line),
+                             (f"value:{fn}:x", "go_flows", f"value:{target}:n", line)])
+        self.assertCountEqual(edges, expected)
+
+    def test_local_var_pair_return_swap(self):
+        for imported in (False, True):
+            for forwarded in (False, True):
+                with self.subTest(imported=imported, forwarded=forwarded):
+                    self.check_pair_return_swap(imported=imported, forwarded=forwarded, local_var=True)
+
     def check_pair_return_swap(self, *, imported, forwarded=False, ordinary=False, nested=False,
-                               clause=None):
+                               clause=None, local_var=False):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "repos"
             shop = root / "shop"
@@ -1439,7 +1526,13 @@ func use(x int, m map[int]int, ch chan int, indirect func(int) (int, int)) {
                 header += '\nimport "example.local/shop/pricing"'
                 prefix = "pricing."
             callee = "Wrap" if forwarded else prefix + "Pair"
-            if nested or clause:
+            if local_var:
+                call_line, range_line = 4, 7
+                selection = f"""    var chosen, spare map[int]int = (
+        {callee}(items))
+    selected := chosen
+    _ = spare"""
+            elif nested or clause:
                 call_line, range_line = 6, 10
                 opening = clause or "{"
                 selection = f"""    var selected map[int]int

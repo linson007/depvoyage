@@ -212,36 +212,59 @@ func pairResult(scope string, index int) string {
 	return fmt.Sprintf("return:%s:%d", scope, index)
 }
 
-// The optional callee distinguishes a single pair call from parallel expressions.
-func (w *workspace) shortInitializer(stmt ast.Stmt) (*ast.AssignStmt, string) {
+type initializer struct {
+	names  []*ast.Ident
+	values []ast.Expr
+	pair   string // Set only for a single eligible two-result call.
+}
+
+func (w *workspace) shortInitializer(stmt ast.Stmt) *initializer {
 	init, ok := stmt.(*ast.AssignStmt)
 	if !ok || init.Tok != token.DEFINE || len(init.Lhs) == 0 {
-		return nil, ""
+		return nil
 	}
-	for _, lhs := range init.Lhs {
-		id, ok := lhs.(*ast.Ident)
-		if !ok || id.Name == "_" {
-			return nil, ""
+	names := make([]*ast.Ident, len(init.Lhs))
+	for i, lhs := range init.Lhs {
+		names[i], _ = lhs.(*ast.Ident)
+	}
+	return w.freshInitializer(names, init.Rhs)
+}
+
+func (w *workspace) freshInitializer(names []*ast.Ident, values []ast.Expr) *initializer {
+	for _, id := range names {
+		if id == nil || id.Name == "_" {
+			return nil
 		}
 		if _, ok := w.info.Defs[id].(*types.Var); !ok {
-			return nil, ""
+			return nil
 		}
 	}
-	if len(init.Lhs) == 2 && len(init.Rhs) == 1 {
-		if target := w.pairCall(init.Rhs[0]); target != "" {
-			return init, target
+	if len(names) == 2 && len(values) == 1 {
+		if target := w.pairCall(values[0]); target != "" {
+			return &initializer{names, values, target}
 		}
-		return nil, ""
+		return nil
 	}
-	if len(init.Lhs) != len(init.Rhs) {
-		return nil, ""
+	if len(names) != len(values) {
+		return nil
 	}
-	for _, rhs := range init.Rhs {
+	for _, rhs := range values {
 		if _, tuple := w.info.TypeOf(rhs).(*types.Tuple); tuple {
-			return nil, ""
+			return nil
 		}
 	}
-	return init, ""
+	return &initializer{names, values, ""}
+}
+
+func (w *workspace) bindInitializer(init *initializer, scope string) {
+	for i, id := range init.names {
+		dest := "value:" + scope + ":" + w.localName(id)
+		if init.pair != "" {
+			w.emit(unparen(init.values[0]), pairResult(init.pair, i), "go_returns", dest)
+		} else {
+			w.flow(init.values[i], scope, dest)
+		}
+	}
 }
 
 // Group reads with the most recent write in each straight-line arm. Reads
@@ -255,7 +278,7 @@ func (w *workspace) writeTargets(stmt ast.Stmt) map[*types.Var][][]definition {
 		}
 		// A fresh binding cannot overwrite an incoming local. Leave the
 		// initializer and condition to localWrites' pre-join traversal.
-		if init, _ := w.shortInitializer(branch.Init); branch.Init != nil && init == nil {
+		if branch.Init != nil && w.shortInitializer(branch.Init) == nil {
 			return nil
 		}
 		blocks = [][]ast.Stmt{branch.Body.List, other.List}
@@ -521,24 +544,16 @@ func (w *workspace) initializerFlows(stmts []ast.Stmt, scope string, functionBod
 		} else if decl, ok := stmt.(*ast.AssignStmt); !ok || len(decl.Lhs) != 2 {
 			continue
 		}
-		init, pair := w.shortInitializer(stmt)
-		if init == nil || len(init.Lhs) == 1 {
+		init := w.shortInitializer(stmt)
+		if init == nil || len(init.names) == 1 {
 			continue
 		}
-		if isIf && pair != "" {
+		if isIf && init.pair != "" {
 			if _, block := branch.Else.(*ast.BlockStmt); !block {
 				continue
 			}
 		}
-		for i, lhs := range init.Lhs {
-			name := w.localName(lhs.(*ast.Ident))
-			dest := "value:" + scope + ":" + name
-			if pair != "" {
-				w.emit(unparen(init.Rhs[0]), pairResult(pair, i), "go_returns", dest)
-			} else {
-				w.flow(init.Rhs[i], scope, dest)
-			}
-		}
+		w.bindInitializer(init, scope)
 	}
 }
 
@@ -554,6 +569,13 @@ func (w *workspace) visit(root ast.Node, scope string) {
 				w.locals = nil
 			}
 			return false
+		case *ast.ValueSpec:
+			// Each grouped spec is visited once. The types.Var check excludes constants.
+			if scope != "" && len(v.Names) == 2 {
+				if init := w.freshInitializer(v.Names, v.Values); init != nil {
+					w.bindInitializer(init, scope)
+				}
+			}
 		case *ast.BlockStmt:
 			if scope != "" {
 				w.initializerFlows(v.List, scope, v == root)
