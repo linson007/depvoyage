@@ -23,6 +23,8 @@ from depvoyage import (
     go_http,
     graph,
     grpc_links,
+    http_links,
+    py_links,
     incidents,
     java_analysis,
     semantic,
@@ -33,7 +35,7 @@ from depvoyage import (
 )
 from depvoyage.extractors import PROFILE_FILE, extract, supported
 
-INDEX_FORMAT = "30"
+INDEX_FORMAT = "31"
 RUNTIME = "@runtime/observations.depvoyage.jsonl"
 INCIDENTS = "@incidents/runtime.incident.jsonl"
 SKIP = {
@@ -56,15 +58,20 @@ SKIP = {
 }
 
 
-def sources(root):
+def sources(root, skipped=None):
     def fail(error):
         raise error
 
     for directory, dirs, names in os.walk(root, onerror=fail):
+        if skipped is not None:
+            for name in SKIP.intersection(dirs):
+                skipped["folders"][name] = skipped["folders"].get(name, 0) + 1
         dirs[:] = sorted(set(dirs) - SKIP)
         for name in sorted(names):
             if supported(str((Path(directory) / name).relative_to(root))):
                 yield Path(directory) / name
+            elif skipped is not None:
+                skipped["unsupported_files"] += 1
 
 
 def index(
@@ -127,6 +134,10 @@ def index(
         CREATE INDEX IF NOT EXISTS grpc_derived ON edges(rel) WHERE rel IN ('grpc_calls','grpc_go_handler');
         CREATE INDEX IF NOT EXISTS spring_derived ON edges(rel) WHERE rel='spring_handler';
         CREATE INDEX IF NOT EXISTS spring_apps ON edges(rel) WHERE rel='application_name';
+        CREATE INDEX IF NOT EXISTS route_facts ON bindings(role) WHERE role='http_route';
+        CREATE INDEX IF NOT EXISTS reexports ON bindings(role) WHERE role IN ('reexport','alias_definition');
+        CREATE INDEX IF NOT EXISTS http_links ON edges(rel) WHERE rel GLOB 'calls_*';
+        CREATE INDEX IF NOT EXISTS http_joins ON edges(rel) WHERE rel IN ('http_client','http_handler','context_path');
         CREATE INDEX IF NOT EXISTS http_handlers ON edges(rel) WHERE rel='handles';
         CREATE INDEX IF NOT EXISTS outgoing ON edges(src);
         CREATE INDEX IF NOT EXISTS incoming ON edges(dst);
@@ -147,7 +158,14 @@ def index(
         db.execute("BEGIN IMMEDIATE")
         if db.execute("SELECT 1 FROM metadata WHERE key='replica'").fetchone():
             raise ValueError("Published replicas are read-only. Refresh the original shards.")
-        parsers = ("yaml", "tree_sitter", "tree_sitter_java", "tree_sitter_go", "tree_sitter_typescript")
+        parsers = (
+            "yaml",
+            "tree_sitter",
+            "tree_sitter_java",
+            "tree_sitter_go",
+            "tree_sitter_typescript",
+            "tree_sitter_kotlin",
+        )
         version = INDEX_FORMAT + ":" + "".join(str(int(find_spec(mod) is not None)) for mod in parsers)
         if generated and not git_mode:
             raise ValueError("Springdoc requires Git mode")
@@ -204,6 +222,7 @@ def index(
             db.execute("INSERT OR REPLACE INTO metadata VALUES('extractors',?)", (version,))
         context.configure(db, code)
         if git_mode:
+            db.execute("DELETE FROM metadata WHERE key='skipped'")
             changed, removed = refresh_git(db, root, compilers, java_modules, pins)
             added, expired = springdoc.refresh(db, generated)
             changed += added
@@ -223,6 +242,8 @@ def index(
             if profile:
                 spring_links.apply_profile(db)
             grpc_links.resolve(db)
+            http_links.resolve(db)
+            py_links.resolve_exports(db)
             spring_links.resolve(db)
             go_http.resolve(db)
             deployment.resolve(db)
@@ -269,7 +290,8 @@ def refresh_files(db, root, compilers, java_modules=False):
     changed = 0
     units = {}
     dirty = set()
-    for file in sources(root):
+    skipped = {"folders": {}, "unsupported_files": 0}
+    for file in sources(root, skipped):
         path = str(file.relative_to(root))
         if not file.is_file() or file.is_symlink() or root not in file.resolve().parents:
             continue
@@ -284,6 +306,7 @@ def refresh_files(db, root, compilers, java_modules=False):
         elif modified:
             store_file(db, path, data, digest)
             changed += 1
+    db.execute("INSERT OR REPLACE INTO metadata VALUES('skipped',?)", (json.dumps(skipped, sort_keys=True),))
     for path in old:
         if source_suffix(path) in compilers:
             dirty.add(compilation_unit(path, java_modules))
@@ -413,6 +436,11 @@ def store_file(db, path, data, digest, extra=(), *, gaps=None):
             db.executemany("INSERT INTO spring_settings VALUES(?,?,?,?,?)", ((path, *edge) for edge in edges))
             edges = []
         edges.extend(extra)
+        ports.extend(
+            (dst, "http_route", src, n)
+            for src, rel, dst, n in edges
+            if rel == "handles" and dst.startswith("route:")
+        )
         if regions:
             db.executemany("INSERT INTO regions VALUES(?,?,?,?,?)", ((path, *r) for r in regions))
     except (ValueError, SyntaxError, RecursionError, ImportError) as exc:
@@ -512,6 +540,13 @@ def dispatch(db, request):
                     raise TypeError("Expected an argument object")
                 output = graph.run(db, params["name"], **arguments)
                 reply["result"] = {"content": [{"type": "text", "text": json.dumps(output)}]}
+            except sqlite3.Error:
+                reply["result"] = {
+                    "isError": True,
+                    "content": [
+                        {"type": "text", "text": "Index query failed. Check the index version and refresh."}
+                    ],
+                }
             except (ValueError, TypeError) as exc:
                 reply["result"] = {
                     "isError": True,

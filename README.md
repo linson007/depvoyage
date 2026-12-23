@@ -6,6 +6,28 @@ DepVoyage gives coding agents a way to trace dependencies across repositories an
 
 [Project site](https://linson007.github.io/depvoyage/) · [Documentation](https://linson007.github.io/depvoyage/docs.html#quick-start) · [Project updates](CHANGELOG.md)
 
+## Open the local dashboard
+
+From this checkout, run the following command with Python 3.9+ and SQLite FTS5 on macOS or Linux. The sample workspace needs no package installation.
+
+```sh
+python3 -m depvoyage.web
+```
+
+The browser opens a private loopback link. Keep the terminal running. If the browser stays closed, use the printed link. Use `--port 0` to choose a free port or `--no-browser` to skip automatic launch. Press Ctrl+C to stop. After installing the package, `depvoyage-web` starts the same dashboard.
+
+1. In **Commerce demo**, select **Try impact analysis** and submit the example. Inspect the blocked warehouse release and the carrier call that still needs confirmation.
+2. Open **Incidents** and select the staging trace. Find the 504 and the source line that calls the warehouse. In **Dependency graph**, select a node for evidence or copy its ID to trace a path.
+3. Choose **Add repository** and enter a full local path. Use a parent directory containing several checkouts for cross-repository queries. Each added root has a separate index. Check **Index health** and **Skipped inputs** before trusting empty results.
+4. For Java, Kotlin, Go, JavaScript, TypeScript and YAML, use the [language environment](#quick-start) with Python 3.13 and run `.venv/bin/python -m depvoyage.web`. Reindex after source or parser changes.
+5. **Integrations** provides the MCP configuration and imports Graphify or Repowise exports. Verify the export was built from the exact same files before attesting it. Repeat after changes.
+
+[![DepVoyage dashboard showing the order cancellation route, message topic, two consumers and their external calls](architecture/dashboard.png)](architecture/dashboard.png)
+
+Select the screenshot to view it at full size. The **Overview** shows a sample of connections. Use **Dependency graph** to filter by node, file path or relationship. **API & events** lists routes, schemas, RPCs and topics. Press **Ctrl+K** or **⌘K** to search indexed code.
+
+**Privacy** The dashboard runs locally for one trusted user. Anyone with the private link can index and search files readable by your account. Never forward the port or share the link. The dashboard enables source retention for code search. It stores its private SQLite indexes and folder list in `~/.depvoyage/dashboard` unless you set `--home`. Removing a folder from the list keeps both the original files and the saved index. The MCP configuration grants access to the whole selected index. Use the [gateway](GATEWAY.md) for shared access.
+
 **Already using [Graphify](https://github.com/Graphify-Labs/graphify) or [Repowise](https://github.com/repowise-dev/repowise)?**
 
 **You’ve mapped your code. Now map the consequences.** Bring exports from either tool or both. DepVoyage connects code and contracts to runtime evidence, team ownership and reviewed partner rules.
@@ -275,11 +297,15 @@ Repeat `--allow` to restrict returned evidence to exact top-level directories. O
 
 ## What the graph represents
 
-**Index upgrade** Run your usual index command once after upgrading to format 30. It rebuilds earlier indexes. Rebuild and republish replicas from matching shards. Install [language dependencies](CONTRIBUTING.md#run-locally) for Go, Java, JavaScript registration parsing and YAML.
+**Index upgrade** Run your usual index command once after upgrading to format 31. It rebuilds earlier indexes. Rebuild and republish replicas from matching shards. Install [language dependencies](CONTRIBUTING.md#run-locally) for Go, Java, JavaScript registration parsing and YAML.
 
 - **Python** follows recognized routes, HTTP calls, topic publishers and subscribers, [imported functions](architecture/COMPILER.md#python-imports-and-argument-flow) and [local values and branch guards](architecture/SLICES.md#python-local-values).
 - **Java** recognizes common Spring mapping annotations, KafkaListener, kafkaTemplate.send and selected restTemplate methods. **TypeScript** recognizes consumer.subscribe and producer.send with literal topic objects, fetch and axios verbs. **Go** recognizes http.Get, Post and PostForm. These syntax patterns do not resolve receiver types or overloads.
-- **gRPC** links Go clients to registered Go methods and selected JavaScript `addService` handlers through the fully qualified service and method. It uses checked-in `*_grpc.pb.go` constants and `go.mod` within one top-level folder. Protobuf service declarations add contract evidence. Dynamic dispatch and generated files missing from the checkout can leave gaps.
+- **Additional syntax patterns** include Python requests sessions and request methods, self.client, literal APIRouter prefixes, Flask blueprint routes, KafkaProducer and AIOKafkaConsumer. Python joins cover checkout/src layouts, explicit checkout.module.function imports and one level of function re-exports through __init__.py. Dynamic receivers, wildcard exports, mount prefixes and shadowed variables can produce missing or spurious matches.
+- **Messaging and clients** include RabbitListener, StreamBridge, named KafkaTemplate variables, restTemplate.exchange, axios objects in JS, MJS, TS and TSX, Go HandleFunc, NewRequest and selected kafka-go literals. Kotlin supports selected literal Spring annotations, client calls and publishers. These are syntax candidates. No Kotlin build or compiler runs.
+- **HTTP joins** require a matching literal method, path and service host matching a top-level folder or root file stem. A Go handler without a method accepts any supported verb. Duplicate route declarations receive file-qualified identities. Check for aliases, ports, proxy rewrites and dynamic path parameters. Spring mappings include a single literal server.servlet.context-path in the module configuration.
+- **Coverage** includes parse failures, unsupported file counts and excluded folder names in unrestricted filesystem indexes. Git and restricted results omit aggregate skip counts. The index excludes build, dist and venv at every depth. Python impact reports unknown paths and symbols separately from parsing failures.
+- **gRPC** links Go clients to registered Go methods and selected JavaScript `addService` handlers through the fully qualified service and method. It uses checked-in `*_grpc.pb.go` constants and a root or nested `go.mod`. Protobuf service declarations add contract evidence. Dynamic dispatch and generated files missing from the checkout can leave gaps.
 - **Spring Feign** recognizes literal service names and optional paths on `@FeignClient` interfaces with supported verb mappings. A configured URL or dynamic host stays unresolved. A matching Spring service name and controller in the conventional Java layout can supply the handler. Bare verb annotations inherit the class route. Use `--springdoc` for [revision-bound generated contracts](architecture/CONTEXT.md#run-compatibility-checks-in-ci).
 - **Spring YAML** reads scalar topic and URL settings in `application.yml` and `application.yaml`. Use `--spring-profile qa` for a simple in-file selector and matching `application-qa.yml`, `.yaml` or `.properties` overrides. Environment overrides and compound selectors need verification.
 - **Maven and Avro** connect literal compile/runtime coordinates in `pom.xml` and identify named top-level records in `.avsc`. Parent builds, dependency management and runtime compatibility require external evidence. A package match can cross versions.
@@ -289,7 +315,7 @@ Repeat `--allow` to restrict returned evidence to exact top-level directories. O
 - **Kubernetes** follows literal workload addresses through TCP Service ports and selectors in conventional manifest folders. It uses static files only. See [deployment discovery](architecture/PUBLIC_BENCHMARK.md#deployment-discovery) for scope and exclusions.
 - **Configuration** connects literal `${key}` and Python os.getenv references to application.properties keys ending in .topic, _TOPIC, .url or _URL. Keep files in the same directory or use the conventional src/main/java and src/main/resources layout. No process secrets are read. Config links can be followed in either direction.
 - **Discovery** ranks up to five nodes by keyword overlap. Exact topic strings and URLs join sources. Separate clusters can share names. Markdown links provide documentary mentions. A mention alone cannot establish partner support.
-- **Native traversal** follows candidate effects from route to handler, publisher to topic to consumer, caller to callee, and input to derived value. Backward reverses those steps. Limits are 12 hops, 100 adjacent rows per node and 50 distinct facts per native traversal. [Combined queries](architecture/PROVIDERS.md#agent-interface) have separate limits. Inspect `truncated` and `parse_errors`. Missing links never prove safety.
+- **Native traversal** follows candidate effects from route to handler, publisher to topic to consumer, caller to callee, and input to derived value. Backward reverses those steps. Limits are 12 hops, 5,000 adjacent rows per node and 50 displayed facts. Path finding and type simulation search up to 5,000 distinct facts independently of the display limit. [Combined queries](architecture/PROVIDERS.md#agent-interface) have separate limits. Inspect `truncated` and `parse_errors`. Missing links never prove safety.
 - **Simulation** checks exact type names on reachable `requires` facts. It cannot verify conversions or execute a proposed change.
 
 ### Add partner and runtime evidence

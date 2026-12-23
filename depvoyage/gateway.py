@@ -74,12 +74,13 @@ def failure(request, message):
     return {"jsonrpc": "2.0", "id": request.get("id"), "error": {"code": -32001, "message": message}}
 
 
-def audit(path, uid, request, outcome, elapsed):
+def audit(path, uid, request, outcome, elapsed, principal=None):
     params = request.get("params")
     tool = params.get("name") if isinstance(params, dict) else None
     event = {
         "at": datetime.now(timezone.utc).isoformat(),
         "uid": uid,
+        **(principal or {}),
         "duration_ms": round(elapsed * 1000, 3),
         "method": request["method"]
         if request.get("method")
@@ -100,18 +101,27 @@ def authorized(
     db_path, policy, log, uid, request, federation=None, token=None, *, resource=None, issuer=None
 ):
     started = time.monotonic()
+    principal = {}
     try:
         allowed = grants(policy, uid)
         if federation is not None:
             from depvoyage import identity
 
             subject = validated(
-                identity.verify(federation, token, check_file, unique, resource=resource, issuer=issuer)
+                identity.verify(
+                    federation,
+                    token,
+                    check_file,
+                    unique,
+                    resource=resource,
+                    issuer=issuer,
+                    principal=principal,
+                )
             )
             allowed = validated(sorted(set(allowed).intersection(subject)))
         elif token is not None or resource is not None:
             raise PermissionError("Federation is disabled")
-    except (OSError, ValueError, RecursionError, ImportError):
+    except Exception:
         outcome = "denied"
         response = failure(request, "Access denied")
     else:
@@ -127,12 +137,12 @@ def authorized(
                 if response and ("error" in response or response.get("result", {}).get("isError"))
                 else "ok"
             )
-        except (OSError, sqlite3.Error, ValueError, RecursionError):
+        except Exception:
             response = failure(request, "Index unavailable")
             outcome = "error"
     if request.get("method") == "tools/call" or outcome != "ok":
         try:
-            audit(log, uid, request, outcome, time.monotonic() - started)
+            audit(log, uid, request, outcome, time.monotonic() - started, principal)
         except OSError:
             return failure(request, "Audit unavailable")
     return response
@@ -141,26 +151,46 @@ def authorized(
 class Handler(socketserver.StreamRequestHandler):
     timeout = 5
 
+    def read_line(self, started):
+        # A socket timeout alone can be extended indefinitely by partial writes.
+        data = self.pending
+        while len(data) <= MAX_REQUEST and b"\n" not in data:
+            remaining = self.timeout - (time.monotonic() - started)
+            if remaining <= 0:
+                raise TimeoutError
+            self.request.settimeout(remaining)
+            part = self.rfile.read1(min(8192, MAX_REQUEST + 1 - len(data)))
+            data.extend(part)
+            if not part:
+                break
+        line, sep, self.pending = data.partition(b"\n")
+        return bytes(line + sep)
+
     def handle(self):
-        raw = self.rfile.readline(MAX_REQUEST + 1)
+        started = time.monotonic()
+        self.pending = bytearray()
+        uid = None
         token = None
         try:
+            uid = peer_uid(self.request)
+            raw = self.read_line(started)
             if raw.startswith(b"Bearer "):
                 if len(raw) > 16392 or not raw.endswith(b"\n"):
                     raise ValueError
                 token = raw[7:-1].decode("ascii")
-                raw = self.rfile.readline(MAX_REQUEST + 1)
+                raw = self.read_line(started)
             if len(raw) > MAX_REQUEST or not raw.endswith(b"\n"):
                 raise ValueError
             request = json.loads(raw)
             if not isinstance(request, dict):
                 raise TypeError
-        except (ValueError, TypeError, RecursionError):
+        except (ValueError, TypeError, RecursionError, OSError):
+            audit(self.server.paths[2], uid, {}, "rejected", time.monotonic() - started)
             response = failure({}, "Invalid request")
         else:
             try:
-                uid = peer_uid(self.request)
-                response = authorized(*self.server.paths, uid, request, self.server.federation, token)
+                with self.server.workers:
+                    response = authorized(*self.server.paths, uid, request, self.server.federation, token)
             except OSError:
                 response = failure(request, "Peer identity unavailable")
             if "id" not in request:
@@ -180,7 +210,9 @@ class Gateway(socketserver.ThreadingUnixStreamServer):
         self.paths = (db.resolve(), policy, log)
         if not 1 <= workers <= 128:
             raise ValueError("Expected 1 to 128 workers")
-        self.slots = threading.BoundedSemaphore(workers)
+        # Bound pending reads separately so idle peers do not occupy query slots.
+        self.workers = threading.BoundedSemaphore(workers)
+        self.slots = threading.BoundedSemaphore(workers + 64)
         if len({p.resolve() for p in self.paths}) != 3:
             raise ValueError("Use distinct gateway files")
         check_file(db.stat(), private=True)

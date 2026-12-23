@@ -42,6 +42,8 @@ def application(path, source, profile=None):
     except yaml.YAMLError as exc:
         raise ValueError("Invalid application YAML") from exc
     for key, (value, line) in values.items():
+        if key == "server.servlet.context-path" and re.fullmatch(r"/[\w./-]*", value):
+            yield config(path, key), "context_path", value, line
         if key == "spring.application.name" and HOST.fullmatch(value):
             yield "spring:" + path, "application_name", "service:" + value, line
         elif profile and key == "spring.application.name":
@@ -134,13 +136,15 @@ def resolve(db):
         return
     edges = []
     for path, src, dst, line in db.execute(
-        "SELECT path,src,dst,line FROM edges WHERE rel='handles' AND dst LIKE 'route:%'"
+        "SELECT path,src,dst,line FROM edges WHERE rel='handles' AND (dst LIKE 'route:%' OR dst LIKE 'scoped-route:%')"
     ):
         module, sep, _ = path.rpartition("src/main/java/")
         hosts = apps.get(module, set())
         if not sep or len(hosts) != 1:
             continue
-        verb, _, route = dst.removeprefix("route:").partition(" ")
+        verb, _, route = dst.partition(":")[2].partition(" ")
+        if dst.startswith("scoped-route:"):
+            route = route.partition(" ")[2]
         key = endpoint(verb, next(iter(hosts)), route)
         if key:
             edges.append((path, key, "spring_handler", src, line))

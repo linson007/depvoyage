@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 from depvoyage import semantic
 
 SIZE = 16
-SUFFIXES = (".py", ".java", ".go", ".ts", ".js", ".proto")
+SUFFIXES = (".py", ".java", ".go", ".ts", ".js", ".mjs", ".tsx", ".kt", ".proto")
 
 
 def trigrams(db):
@@ -134,17 +134,21 @@ def search_code(db, query, strategy="bm25", limit=5):
         match = " OR ".join('"' + t + '"' for t in terms)
         # Global BM25 statistics can reveal denied documents. Rank restricted hits locally.
         scoped = db.execute("SELECT 1 FROM sqlite_temp_master WHERE name='permitted'").fetchone()
-        order = "path,start" if scoped else "rank,path,start"
+        order = "path,start" if scoped else "rank,path,start LIMIT 501"
         rows = db.execute(
             f"""SELECT path,start,digest,body FROM code_search
             JOIN chunks ON code_search.rowid=id JOIN files USING(path)
-            WHERE code_search MATCH ? ORDER BY {order} LIMIT 501""",
+            WHERE code_search MATCH ? ORDER BY {order}""",
             (match,),
-        ).fetchall()
+        )
+        if scoped:
+            rows = heapq.nsmallest(
+                501, rows, key=lambda r: -sum(t in (r[0] + " " + r[3]).lower() for t in terms)
+            )
+        else:
+            rows = list(rows)
         truncated = len(rows) > 500
         rows = rows[:500]
-        if scoped:
-            rows.sort(key=lambda r: -sum(t in (r[0] + " " + r[3]).lower() for t in terms))
         for rank, (path, start, digest, body) in enumerate(rows):
             line = next(
                 (i for i, s in enumerate(body.split("\n"), start) if any(t in s.lower() for t in terms)),
@@ -436,8 +440,10 @@ def endpoint_key(node, relation):
     """An exact search key only. Service identities stay distinct in the graph."""
     kind, _, label = node.partition(":")
     try:
-        if kind in ("route", "http", "service-http"):
+        if kind in ("route", "http", "service-http", "scoped-route"):
             verb, _, path = label.partition(" ")
+            if kind == "scoped-route":
+                path = path.rpartition(" ")[2]
             if kind == "service-http":
                 path = "/" + path.partition("/")[2]
             elif kind == "http":
@@ -453,7 +459,7 @@ def endpoint_key(node, relation):
         return None
     if not path.startswith("/") or verb not in ("GET", "POST", "PUT", "PATCH", "DELETE"):
         return None
-    return "@route:" + verb + " " + re.sub(r"\{[^/{}]*\}", "{}", path)
+    return "@route:" + verb + " " + re.sub(r"\{[^/{}]*\}", "{}", path.rstrip("/") or "/")
 
 
 def review_neighbors(db, item):
@@ -502,7 +508,7 @@ def locate_code(db, query, mode="native", limit=8, kind="all"):
     topic = re.search(r"\btopic:([\w.-]+)", query)
     native = mode == "combined" or mode.startswith("native")
     if endpoint:
-        hint = endpoint[1].upper() + " " + endpoint[2].rstrip(".")
+        hint = endpoint[1].upper() + " " + (endpoint[2].rstrip(".:!\"'/") or "/")
         key = endpoint_key("route:" + hint, "handles")
         seeds = []
         if native:

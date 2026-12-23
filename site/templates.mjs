@@ -37,6 +37,20 @@ export function home({ repo, esc }, count, latest, comparison) {
     ${network}
   </div>
   <div class="news"><div class="wrap"><strong>Latest update</strong><a href="changelog.html#${latest.id}">${esc(latest.label)} ${arrow}</a></div></div>
+  <section class="wrap quick dashboard" id="dashboard" aria-labelledby="dashboard-title">
+    <div>
+      <div class="eyebrow">Local dashboard</div>
+      <h2 id="dashboard-title">Follow an order through the code.</h2>
+      <p>Start with the sample workspace. Select a node to see the source line, then try a partial cancellation to find the warehouse rule that blocks it.</p>
+      <p>Run this command from the DepVoyage checkout with Python 3.9 or later. The demo opens in your browser.</p>
+      <pre><code>python3 -m depvoyage.web</code></pre>
+      <a href="docs.html#open-the-local-dashboard">Connect your repositories ${arrow}</a>
+    </div>
+    <a class="preview" href="dashboard.png">
+      <img src="dashboard.png" width="1350" height="890" alt="Commerce demo overview showing the order cancellation route branching into shipping and warehouse services" />
+      <span>View full screenshot ${outward}</span>
+    </a>
+  </section>
   <section class="wrap integrations" id="integrations" aria-labelledby="compare-title">
     <div class="eyebrow">Already using Graphify or Repowise?</div>
     <h2 id="compare-title">You’ve mapped your code. Now map the consequences.</h2>
@@ -156,7 +170,7 @@ export function layout({ catalog, repo, rev, esc, groups }, page, landing) {
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header><div class="wrap top">${brand}<nav id="primary" aria-label="Main">
-${link("docs.html", "Docs")}${link("providers.html", "Integrations")}${link("system.html", "Architecture")}${link("public-benchmark.html", "Benchmarks")}${link("changelog.html", "Updates")}
+${link("docs.html", "Docs")}${link("index.html#dashboard", "Dashboard")}${link("providers.html", "Integrations")}${link("system.html", "Architecture")}${link("public-benchmark.html", "Benchmarks")}${link("changelog.html", "Updates")}
 </nav><button class="search" aria-label="Search documentation">${lens}<span>Search</span><kbd>/</kbd></button>
 <a class="github" href="${repo}">GitHub ${outward}</a>
 <button class="toggle" aria-label="Main menu" aria-expanded="false" aria-controls="primary">${icon('<path d="M3 5h18M3 12h18M3 19h18"/>', 22)}</button></div></header>

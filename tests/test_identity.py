@@ -262,3 +262,7 @@ class Federation(unittest.TestCase):
         self.issuer.write_text(json.dumps(policy))
         self.assertEqual(send_request(token)[0], 401)
         self.assertNotIn(token, self.audit.read_text())
+        entries = [json.loads(line) for line in self.audit.read_text().splitlines()]
+        self.assertTrue(any(row["outcome"] == "rejected" for row in entries))
+        self.assertTrue(any(row.get("caller_id") and row["outcome"] == "ok" for row in entries))
+        self.assertNotIn("alice", self.audit.read_text())

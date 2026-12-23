@@ -1,6 +1,7 @@
 """CI integrations run only when requested by an operator, outside MCP."""
 
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -98,7 +99,7 @@ def registry_check(endpoint, subject, path, data):
     return {"compatible": result["is_compatible"], "subject": subject}
 
 
-def run(base, head, old, new, changed, root, *, oasdiff=None, registry=None, subjects=None):
+def run(base, head, old, new, changed, root, *, oasdiff=None, registry=None, subjects=None, failures=None):
     for path in changed:
         tool = tool_for(path)
         if tool == "oasdiff" and oasdiff and path in old and path in new:
@@ -106,7 +107,13 @@ def run(base, head, old, new, changed, root, *, oasdiff=None, registry=None, sub
                 oasdiff, blob(base, root, path, old[path]), blob(head, root, path, new[path])
             )
         elif tool == "schema_registry" and registry and path in subjects and path in new:
-            verdict = registry_check(registry, subjects[path], path, blob(head, root, path, new[path]))
+            try:
+                verdict = registry_check(registry, subjects[path], path, blob(head, root, path, new[path]))
+            except (ValueError, OSError, http.client.HTTPException, subprocess.SubprocessError) as exc:
+                if failures is None:
+                    raise
+                failures.append({"path": path, "error": type(exc).__name__})
+                continue
         else:
             continue
         yield {

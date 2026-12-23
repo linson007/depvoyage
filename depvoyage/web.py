@@ -1,0 +1,253 @@
+"""Private, single-user dashboard. Owns its indexes separately from the CLI."""
+
+import argparse
+import json
+import os
+import secrets
+import sqlite3
+import sys
+import threading
+import webbrowser
+from contextlib import closing
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from depvoyage import engine, graph
+
+HERE = Path(__file__).parent
+
+
+def sample(root):
+    files = {
+        "orders/api.py": """@app.post("/v1/orders/cancel")
+async def cancel_order(order_id):
+    await broker.publish({"order_id": order_id}, topic="order.cancelled")
+""",
+        "warehouse/release.py": """@broker.subscriber("order.cancelled")
+def release(event):
+    requests.post("https://wms.example/release", json=event)
+""",
+        "shipping/listener.py": """@broker.subscriber("order.cancelled")
+def cancel_shipment(event):
+    requests.post("https://carrier.example/cancel", json=event)
+""",
+        "partners/rules.depvoyage.jsonl": (HERE / "sample.jsonl").read_text(),
+        "partners/timeout.incident.jsonl": (HERE / "sample.incident.jsonl").read_text(),
+    }
+    for path, body in files.items():
+        dest = root / path
+        dest.parent.mkdir(exist_ok=True)
+        dest.write_text(body)
+
+
+def rows(db, sql, params=()):
+    cursor = db.execute(sql, params)
+    names = [c[0] for c in cursor.description]
+    return [dict(zip(names, row)) for row in cursor]
+
+
+# Python import relationships are joined on demand in the graph engine.
+LINKS = """SELECT path,src,rel,dst,line FROM edges
+    UNION ALL
+    SELECT r.path,r.node,r.role,d.node,r.line FROM bindings r
+    JOIN bindings d ON d.symbol=r.symbol
+    WHERE d.role IN ('definition','alias_definition') AND r.role IN ('py_calls','py_receiver')"""
+
+
+def summary(db, path):
+    status = graph.provider_status(db)
+    counts = dict(db.execute(f"SELECT rel,count(*) FROM ({LINKS}) GROUP BY rel"))
+    services = rows(
+        db,
+        """SELECT CASE WHEN instr(path,'/') THEN substr(path,1,instr(path,'/')-1)
+        ELSE '.' END AS folder, count(*) files,count(error) errors FROM files GROUP BY folder
+        ORDER BY files DESC,folder LIMIT 101""",
+    )
+    traces = rows(
+        db,
+        """SELECT trace,environment,max(at) AS latest,count(*) records
+        FROM incidents WHERE trace IS NOT NULL GROUP BY trace,environment ORDER BY latest DESC LIMIT 101""",
+    )
+    launcher = HERE.parent / "engine.py"
+    command = (
+        [str(launcher)]
+        if (HERE.parent / "pyproject.toml").is_file() and launcher.is_file()
+        else ["-m", "depvoyage"]
+    )
+    return dict(
+        status=status,
+        counts=counts,
+        folders=services,
+        traces=traces,
+        coverage=graph.COVERAGE,
+        mcp={"command": sys.executable, "args": [*command, "--db", str(path), "serve"]},
+    )
+
+
+class Workspace:
+    def __init__(self, home):
+        self.home = home.resolve()
+        self.home.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if self.home.stat().st_mode & 0o077 or self.home.stat().st_uid != os.geteuid():
+            raise ValueError("Use a private dashboard directory (mode 700)")
+        self.catalog = self.home / "repos.json"
+        self.repos = json.loads(self.catalog.read_text()) if self.catalog.exists() else {}
+        self.lock = threading.Lock()
+        with TemporaryDirectory() as tmp:
+            sample(Path(tmp))
+            self.index("demo", Path(tmp))
+
+    def index(self, key, root):
+        if not root.is_dir() or root == root.parent:
+            raise ValueError("Choose an existing project directory.")
+        with closing(sqlite3.connect(self.home / (key + ".sqlite"))) as db:
+            return engine.index(db, root, code=True)
+
+    def run(self, action, key="demo", value="", args=None):
+        if action in ("add", "remove", "refresh"):
+            with self.lock:
+                repos = self.repos.copy()
+                if action == "add":
+                    root = Path(value).expanduser()
+                    if not root.is_absolute():
+                        raise ValueError("Enter the full path, for example ~/projects/shop.")
+                    root = root.resolve()
+                    key = next((k for k, v in repos.items() if v == str(root)), secrets.token_hex(12))
+                    repos[key] = str(root)
+                if key not in repos:
+                    raise ValueError("Select a local repository.")
+                if action == "remove":
+                    del repos[key]
+                else:
+                    self.index(key, Path(repos[key]))
+                temp = self.catalog.with_suffix(".tmp")
+                temp.write_text(json.dumps(repos))
+                temp.replace(self.catalog)
+                self.repos = repos
+                return {"key": key}
+        if key != "demo" and key not in self.repos:
+            raise ValueError("Repository unavailable. Switch projects.")
+        path = self.home / (key + ".sqlite")
+        if action == "import" and key != "demo":
+            from depvoyage.providers import ingest
+
+            artifact = Path(value).expanduser()
+            if not artifact.is_absolute() or not artifact.is_file():
+                raise ValueError("Provide a full path to a local JSON export.")
+            with self.lock, closing(sqlite3.connect(path)) as db:
+                return ingest(db, args["provider"], artifact, attest=args.get("attest") is True)
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+            db.execute("BEGIN")
+            if action == "summary":
+                return dict(summary(db, path), repos=self.repos)
+            if action in ("links", "api"):
+                clause = ""
+                if action == "api":
+                    clause = """AND (rel IN ('handles','defines_operation','declares_rpc','grpc_calls',
+                    'grpc_handler','spring_handler','feign_calls','webclient_calls','ts_http','java_http',
+                    'http_client','http_handler','go_http_handler','publishes','consumes','declares_avro','declares_field') OR rel GLOB 'calls_*')"""
+                return rows(
+                    db,
+                    f"""SELECT src AS source,rel AS relation,dst AS target,path,line,body
+                    FROM ({LINKS}) LEFT JOIN excerpts USING(path,line)
+                    WHERE instr(lower(src||' '||rel||' '||dst||' '||path),lower(?))>0 {clause}
+                    ORDER BY rel IN ('flows_to','controls','returns_to'),path,line,src,rel,dst LIMIT 201""",
+                    (value,),
+                )
+            if action not in graph.FUNCTIONS or not isinstance(args, dict):
+                raise ValueError("Unknown query.")
+            result = graph.run(db, action, **args)
+            if action in ("expand_node", "find_path", "plan_business_change"):
+                for row in result["evidence"]:
+                    if row.get("provider", "native") == "native":
+                        row["body"] = graph.get_evidence(db, row["path"], row["line"], row["digest"])[
+                            "untrusted_excerpt"
+                        ]
+            if action == "search_code":
+                for hit in result["matches"]:
+                    hit["body"] = db.execute(
+                        """SELECT body FROM chunks JOIN code_search ON id=code_search.rowid
+                        WHERE path=? AND start=?""",
+                        (hit["path"], hit["start"]),
+                    ).fetchone()[0][:4000]
+            return result
+
+
+class Handler(BaseHTTPRequestHandler):
+    timeout = 10
+
+    def reply(self, status, data, mime="application/json"):
+        if not isinstance(data, bytes):
+            data = json.dumps(data).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", mime + "; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+        )
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_request(self, code="-", size="-"):
+        # Keep local source queries and the private launch URL out of access logs.
+        pass
+
+    def do_GET(self):
+        files = {
+            "/": ("web.html", "text/html"),
+            "/web.js": ("web.js", "text/javascript"),
+            "/web.css": ("web.css", "text/css"),
+        }
+        if self.path not in files:
+            return self.reply(404, {})
+        name, mime = files[self.path]
+        self.reply(200, (HERE / name).read_bytes(), mime)
+
+    def do_POST(self):
+        host = f"127.0.0.1:{self.server.server_port}"
+        if (
+            self.path != "/api"
+            or self.headers.get("Host") != host
+            or self.headers.get("Origin") != "http://" + host
+            or self.headers.get("Authorization") != "Bearer " + self.server.token
+        ):
+            return self.reply(403, {"error": "Open the private link printed in your terminal."})
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 65536:
+                raise ValueError("Invalid request size.")
+            data = self.server.workspace.run(**json.loads(self.rfile.read(length)))
+        except (OSError, ValueError, TypeError, KeyError, sqlite3.Error, RecursionError) as exc:
+            return self.reply(400, {"error": str(exc)})
+        self.reply(200, data)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--home", type=Path, default=Path.home() / ".depvoyage" / "dashboard")
+    parser.add_argument("--no-browser", action="store_true")
+    args = parser.parse_args()
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    except OSError as exc:
+        parser.error(f"{exc}. Try --port 0 for a free port.")
+    with server:
+        server.workspace = Workspace(args.home)
+        server.token = secrets.token_urlsafe(32)
+        url = f"http://127.0.0.1:{server.server_port}/#{server.token}"
+        print(f"Open this private link on this computer\n{url}\nPress Ctrl+C to stop.", flush=True)
+        if not args.no_browser:
+            webbrowser.open(url)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == "__main__":
+    main()

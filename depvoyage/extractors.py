@@ -48,6 +48,11 @@ class Extract(ast.NodeVisitor):
     visit_AsyncFunctionDef = visit_ClassDef = visit_FunctionDef
 
     def integration(self, node):
+        constructor = ast.unparse(node.func).split(".")[-1]
+        if constructor in ("KafkaConsumer", "AIOKafkaConsumer") and node.args:
+            return "consumes", destination(
+                self.path, "topic", literal(node, "topic")
+            ) or f"unresolved:{self.scope}:{node.lineno}"
         if not isinstance(node.func, ast.Attribute):
             return
         method = node.func.attr
@@ -64,12 +69,47 @@ class Extract(ast.NodeVisitor):
                 value = None
             target = destination(self.path, "topic", value)
             relation = "publishes" if method == "publish" else "consumes"
-        elif method in VERBS and owner in {"requests", "httpx", "client"}:
+        elif method in ("send", "send_and_wait") and owner in self.producers:
+            relation = "publishes"
+            target = destination(self.path, "topic", literal(node, "topic"))
+        elif method == "request" and owner in self.clients:
+            verb = (literal(node, "method") or "").lower()
+            arg = next(
+                (k.value for k in node.keywords if k.arg == "url"),
+                node.args[1] if len(node.args) > 1 else None,
+            )
+            target = destination(
+                self.path,
+                "url",
+                arg.value if isinstance(arg, ast.Constant) and isinstance(arg.value, str) else None,
+            )
+            relation = "calls_" + (verb if verb in VERBS else "http")
+        elif method in VERBS and owner in self.clients:
             target = destination(self.path, "url", literal(node, "url"))
             relation = "calls_" + method
-        elif method in VERBS and owner in {"app", "router"}:
+        elif method in VERBS | {"route", "api_route"} and owner in self.routers:
             route = literal(node, "path")
-            target = "route:" + method.upper() + " " + route if route else None
+            prefix = self.routers[owner]
+            verbs = [method]
+            if method in ("route", "api_route"):
+                methods = next((k.value for k in node.keywords if k.arg == "methods"), None)
+                verbs = (
+                    ["get"]
+                    if methods is None
+                    else [
+                        v.value.lower()
+                        for v in getattr(methods, "elts", [])
+                        if isinstance(v, ast.Constant)
+                        and isinstance(v.value, str)
+                        and v.value.lower() in VERBS
+                    ]
+                )
+            if route and route.startswith("/") and prefix is not None and verbs:
+                for verb in verbs[1:]:
+                    self.edges.append(
+                        (self.scope, "handles", "route:" + verb.upper() + " " + prefix + route, node.lineno)
+                    )
+                target = "route:" + verbs[0].upper() + " " + prefix + route
             relation = "handles"
         if relation in ("publishes", "consumes") or (relation and relation.startswith("calls_")):
             arg = next(
@@ -114,6 +154,35 @@ class PythonGraph(Extract):
         self.versions = versions
         super().__init__(path)
         self.path = path
+        self.clients = {"client", "self.client", "requests", "httpx", "requests.Session()"}
+        self.producers = set()
+        self.routers = {"app": "", "router": ""}
+        for stmt in ast.walk(tree):
+            if (
+                isinstance(stmt, ast.withitem)
+                and stmt.optional_vars
+                and isinstance(stmt.context_expr, ast.Call)
+            ):
+                name, call = ast.unparse(stmt.optional_vars), stmt.context_expr
+            elif isinstance(stmt, (ast.Assign, ast.AnnAssign)) and isinstance(stmt.value, ast.Call):
+                name = ast.unparse(stmt.targets[0] if isinstance(stmt, ast.Assign) else stmt.target)
+                call = stmt.value
+            else:
+                continue
+            ctor = ast.unparse(call.func)
+            if ctor in ("requests.Session", "requests.session", "httpx.Client", "httpx.AsyncClient"):
+                self.clients.add(name)
+            if ctor.split(".")[-1] in ("KafkaProducer", "AIOKafkaProducer"):
+                self.producers.add(name)
+            if ctor.split(".")[-1] in ("APIRouter", "Blueprint", "FastAPI", "Flask"):
+                prefix = next((kw.value for kw in call.keywords if kw.arg in ("prefix", "url_prefix")), None)
+                self.routers[name] = (
+                    ""
+                    if prefix is None
+                    else prefix.value.rstrip("/")
+                    if isinstance(prefix, ast.Constant) and isinstance(prefix.value, str)
+                    else None
+                )
         self.module = self.scope
         self.functions = {n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
         self.assigned = set()
@@ -298,6 +367,9 @@ def markdown(path, source):
 
 def properties(path, source, profile=None):
     for n, line in enumerate(source.split("\n"), 1):
+        context = re.fullmatch(r"\s*server\.servlet\.context-path\s*=\s*(/[\w./-]*)\s*", line)
+        if context:
+            yield config(path, "server.servlet.context-path"), "context_path", context[1], n
         app = re.fullmatch(r"\s*spring\.application\.name\s*=\s*([a-z][a-z0-9-]*)\s*", line)
         if app:
             yield "spring:" + path, "application_name", "service:" + app[1], n
@@ -394,10 +466,18 @@ def compiled(path, source, regions=None, flows=None, ports=None):
     return parse(path, source, regions, flows, ports)
 
 
+def kotlin(path, source):
+    from depvoyage.languages import kotlin as parse
+
+    return parse(path, source)
+
+
 def javascript(path, source):
     from depvoyage.grpc_links import javascript as registrations
 
-    return registrations(path, source)
+    yield from registrations(path, source)
+    if any(name in source for name in ("fetch", "axios", "producer.send", "consumer.subscribe")):
+        yield from compiled(path, source)
 
 
 def proto(path, source):
@@ -427,6 +507,24 @@ def avro_schema(path, source):
             full = name if "." in name or not namespace else namespace + "." + name
             if re.fullmatch(r"[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)*", full):
                 yield "file:" + path, "declares_avro", "avro:" + full, 1
+                fields = document.get("fields", [])
+                if not isinstance(fields, list):
+                    raise ValueError("Expected an Avro field list")
+                for item in fields:
+                    if isinstance(item, dict) and isinstance(item.get("name"), str) and "type" in item:
+                        label = item["name"]
+                        typ = item["type"]
+                        # Never put nested defaults or documentation in a graph node.
+                        if isinstance(typ, dict):
+                            typ = typ.get("type")
+                        if isinstance(typ, list) and all(isinstance(v, str) for v in typ):
+                            typ = "|".join(typ)
+                        if not isinstance(typ, str) or not re.fullmatch(r"[.\w|]+", typ):
+                            continue
+                        match = re.search(r'"name"\s*:\s*' + re.escape(json.dumps(label)), source)
+                        line = source.count("\n", 0, match.start()) + 1 if match else 1
+                        yield "avro:" + full, "declares_field", f"field:{path}#{full}.{label}", line
+                        yield f"field:{path}#{full}.{label}", "declares_type", "type:" + typ, line
 
 
 REGISTRY = {
@@ -436,6 +534,9 @@ REGISTRY = {
     "application.yml": spring_application,
     "application.yaml": spring_application,
     ".js": javascript,
+    ".mjs": javascript,
+    ".tsx": compiled,
+    ".kt": kotlin,
     ".proto": proto,
     "openapi.yml": openapi,
     "openapi.yaml": openapi,

@@ -34,6 +34,8 @@ PROVENANCE = {
     "feign_calls": "inferred",
     "webclient_calls": "inferred",
     "application_name": "configuration",
+    "http_handler": "inferred",
+    "http_client": "inferred",
     "spring_handler": "inferred",
     "declares_rpc": "contract",
     "declares_avro": "contract",
@@ -70,6 +72,11 @@ PROVENANCE = {
     "maps_to": "declared",
 }
 LIMIT = 50
+SEARCH_LIMIT = 5000
+COVERAGE = (
+    "Static analysis can miss dynamic calls and unsupported syntax. Only registered file types "
+    "are analyzed. Skipped directories include build, dist, venv, .venv and node_modules."
+)
 
 
 def terms(text):
@@ -163,13 +170,14 @@ def slice_boundary(node, relation, direction):
     return relation.startswith("calls") or relation in ("publishes", "py_calls")
 
 
-def walk(db, seeds, depth, direction="both", end=None, *, code_only=False, relations=None):
+def walk(db, seeds, depth, direction="both", end=None, *, code_only=False, relations=None, scan=False):
     revisions = {}
     queue = deque((node, False, []) for node in seeds[:5])
     seen = {(node, False) for node in seeds[:5]}
     facts = {}
     limited = len(seeds) > 5
     found = None
+    budget = SEARCH_LIMIT if scan or end is not None else LIMIT
     while queue:
         node, boundary, trail = queue.popleft()
         if node == end and (
@@ -177,16 +185,13 @@ def walk(db, seeds, depth, direction="both", end=None, *, code_only=False, relat
         ):
             found = trail
             break
-        if len(trail) == depth:
-            limited = True
-            continue
         rows = db.execute(
             """SELECT src,rel,dst,path,line,digest FROM edges JOIN files USING(path)
-                             WHERE src=? OR dst=? ORDER BY path,line,src,rel,dst LIMIT 101""",
+                             WHERE src=? OR dst=? ORDER BY path,line,src,rel,dst LIMIT 5001""",
             (node, node),
         )
         for i, row in enumerate(chain(py_links.neighbors(db, node), rows)):
-            if i == 100:
+            if i == SEARCH_LIMIT:
                 limited = True
                 break
             src, rel, dst = row[:3]
@@ -203,11 +208,19 @@ def walk(db, seeds, depth, direction="both", end=None, *, code_only=False, relat
                 if direction == "backward" and rel in RETURN_INPUTS:
                     continue
             if row not in facts:
-                if len(facts) == LIMIT:
+                if len(trail) == depth:
                     limited = True
+                    break
+                if len(facts) == budget:
+                    limited = True
+                    queue.clear()
                     break
                 facts[row] = fact(db, row, revisions)
             other = dst if src == node else src
+            if other == end:
+                found = trail + [facts[row]]
+                queue.clear()
+                break
             key = (other, code_only and slice_boundary(other, rel, direction))
             if key not in seen:
                 seen.add(key)
@@ -225,6 +238,7 @@ def walk(db, seeds, depth, direction="both", end=None, *, code_only=False, relat
             if db.execute("SELECT 1 FROM edges WHERE src=? OR dst=? LIMIT 1", (node, node)).fetchone()
         ]
     result = {
+        "coverage": COVERAGE,
         "matches": seeds[:5],
         "evidence": evidence,
         "node_types": {n: n.partition(":")[0] for n in sorted(nodes)},
@@ -258,6 +272,13 @@ def unresolved_calls(db, suffix=".ts"):
     return {"count": total, "samples": samples, "truncated": total > len(samples)}
 
 
+def skipped_inputs(db):
+    if db.execute("SELECT 1 FROM sqlite_temp_master WHERE name='permitted'").fetchone():
+        return None
+    row = db.execute("SELECT value FROM metadata WHERE key='skipped'").fetchone()
+    return json.loads(row[0]) if row else None
+
+
 def index_status(db):
     """Aggregate only scoped tables. Revisions require a visible source path."""
     metadata = dict(db.execute("SELECT key,value FROM metadata"))
@@ -275,6 +296,8 @@ def index_status(db):
         ORDER BY prefix LIMIT 26""").fetchall()
     errors = db.execute("SELECT path,error FROM files WHERE error IS NOT NULL ORDER BY path LIMIT 25")
     return {
+        "skipped": skipped_inputs(db),
+        "coverage": COVERAGE,
         "last_completed_refresh": metadata.get("refreshed_at"),
         "mode": metadata.get("mode", "unknown"),
         "source_search": metadata.get("source_search") == "1",
@@ -330,7 +353,7 @@ def python_impact(db, path, symbol):
                FROM bindings d JOIN bindings r ON r.symbol=d.symbol
                JOIN files f ON f.path=r.path JOIN files g ON g.path=d.path
                WHERE {side}.node=? AND {side}.path=? AND r.path!=d.path
-               AND ((d.role='definition' AND r.role IN ('py_calls','py_receiver','imports_symbol'))
+               AND ((d.role IN ('definition','alias_definition') AND r.role IN ('py_calls','py_receiver','imports_symbol'))
                     OR (d.role='class_definition' AND r.role IN ('py_calls','type_check')))
                ORDER BY r.role='imports_symbol',r.path,r.line,r.node,d.path,d.line LIMIT 101""",
             (target, path),
@@ -341,8 +364,23 @@ def python_impact(db, path, symbol):
     dependencies, outbound_limit = links(True)
     files = {e["path"] for e in evidence}
     used = {e["path"] for e in evidence if e["relation"] != "imports_symbol"}
+    known = db.execute("SELECT error FROM files WHERE path=?", (path,)).fetchone()
+    defined = db.execute(
+        "SELECT 1 FROM bindings WHERE path=? AND node=? AND role IN ('definition','class_definition') LIMIT 1",
+        (path, target),
+    ).fetchone()
+    errors = db.execute("SELECT count(error) FROM files WHERE path GLOB '*.py'").fetchone()[0]
     return {
         "target": target,
+        "status": "unknown_path"
+        if not known
+        else "parse_error"
+        if known[0]
+        else "ok"
+        if defined
+        else "unknown_symbol",
+        "parse_errors": errors,
+        "coverage": COVERAGE,
         "files": sorted(files),
         "referencing_files": sorted(used),
         "import_only_files": sorted(files - used),
@@ -382,7 +420,7 @@ def field_impact(db, node, depth=6):
 
 
 def simulate_change(db, node, new_type, depth=6):
-    result = walk(db, [node], depth, "forward")
+    result = walk(db, [node], depth, "forward", scan=True)
     result["proposed_type"] = new_type
     result["potential_conflicts"] = [
         e
@@ -395,6 +433,18 @@ def simulate_change(db, node, new_type, depth=6):
         e["relation"] in ("requires", "declares_type") and e["target"].startswith("type:")
         for e in result["evidence"]
     )
+    result["conflict_count"] = len(result["potential_conflicts"])
+    if len(result["evidence"]) > LIMIT:
+        result["truncated"] = True
+        result["evidence"] = result["evidence"][:LIMIT]
+        result["potential_conflicts"] = result["potential_conflicts"][:LIMIT]
+        visible = {
+            e[k] for e in result["evidence"] + result["potential_conflicts"] for k in ("source", "target")
+        }
+        result["node_types"] = {k: v for k, v in result["node_types"].items() if k in visible}
+        result["urls_without_docs_in_results"] = [
+            u for u in result["urls_without_docs_in_results"] if u in visible
+        ]
     return result
 
 
@@ -669,8 +719,30 @@ def run(db, name, **args):
             valid = isinstance(value, str) and bool(value.strip()) and len(value) <= 512
         if not valid or ("enum" in spec and value not in spec["enum"]):
             raise ValueError("Invalid " + key)
+
+    def execute():
+        result = FUNCTIONS[name](db, **args)
+        if (
+            isinstance(result, dict)
+            and name != "investigate_change"
+            and (
+                result.get("path_found") is False
+                or any(
+                    result.get(k) == []
+                    for k in ("matches", "relationships", "evidence", "potential_conflicts")
+                )
+            )
+        ):
+            result.setdefault("coverage", COVERAGE)
+            result.setdefault("skipped", skipped_inputs(db))
+            if "parse_errors" not in result:
+                result["parse_errors"] = db.execute(
+                    "SELECT count(*) FROM files WHERE error IS NOT NULL"
+                ).fetchone()[0]
+        return result
+
     if db.in_transaction:
-        return FUNCTIONS[name](db, **args)
+        return execute()
     with db:
         db.execute("BEGIN")
-        return FUNCTIONS[name](db, **args)
+        return execute()

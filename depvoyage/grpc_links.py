@@ -27,6 +27,8 @@ def proto(path, source):
     package = service = ""
     depth = 0
     previous = ""
+    messages = {}
+    number = re.compile(r"\s*=\s*\d+")
     for token in tokens.finditer(source):
         word = token.group()
         if word.startswith(("/", '"', "'")):
@@ -34,18 +36,38 @@ def proto(path, source):
         if word == "{":
             depth += 1
         elif word == "}":
+            messages.pop(depth, None)
             depth -= 1
             if depth == 0:
                 service = ""
+        elif previous == "message":
+            messages[depth + 1] = word
+        elif (
+            depth in messages
+            and re.fullmatch(IDENT, word)
+            and number.match(source, token.end())
+            and re.fullmatch(r"[.\w]+", previous)
+        ):
+            name = ".".join(messages.values())
+            field_id = f"field:{path}#{name}.{word}"
+            line = source.count("\n", 0, token.start()) + 1
+            yield f"proto:{path}.{name}", "declares_field", field_id, line
+            yield field_id, "declares_type", "type:" + previous, line
         elif previous == "package" and depth == 0:
             package = word
         elif previous == "service" and depth == 0:
             service = word
-        elif previous == "rpc" and service and depth == 1 and RPC.fullmatch(f"/{package}.{service}/{word}"):
+        elif (
+            previous == "rpc"
+            and service
+            and depth == 1
+            and re.fullmatch(IDENT, word)
+            and re.fullmatch(IDENT, service)
+        ):
             yield (
                 f"proto:{path}.{service}",
                 "declares_rpc",
-                f"grpc:{package}.{service}/{word}",
+                "grpc:" + (package + "." if package else "") + f"{service}/{word}",
                 source.count("\n", 0, token.start()) + 1,
             )
         previous = word
@@ -222,6 +244,11 @@ def resolve(db):
     modules = {
         PurePosixPath(path).parent: symbol for path, symbol, role, _, _ in rows if role == "rpc_module"
     }
+
+    def scope(file):
+        base = next((p for p in file.parents if p in modules), None)
+        return "" if base == PurePosixPath(".") else file.parts[0]
+
     methods = defaultdict(list)
     wires = defaultdict(lambda: defaultdict(set))
     for path, symbol, role, node, line in rows:
@@ -230,18 +257,18 @@ def resolve(db):
             methods[file.parent, symbol].append((path, node, line))
         elif role == "rpc_wire":
             base = next((p for p in file.parents if p in modules), None)
-            if base is None or not base.parts:
+            if base is None:
                 continue
             package = str(PurePosixPath(modules[base]) / file.parent.relative_to(base))
             service, method = symbol.split("/")
-            wires[file.parts[0], package, service.split(".")[-1]][method].add("grpc:" + symbol)
+            wires[scope(file), package, service.split(".")[-1]][method].add("grpc:" + symbol)
     edges = set()
     for path, symbol, role, node, line in rows:
         if role not in ("rpc_client", "rpc_register"):
             continue
         file = PurePosixPath(path)
         package, service, *requested = json.loads(symbol)
-        for method, targets in wires[file.parts[0], package, service].items():
+        for method, targets in wires[scope(file), package, service].items():
             if len(targets) != 1:
                 continue
             rpc = next(iter(targets))

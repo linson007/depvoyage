@@ -77,11 +77,21 @@ def openapi(path, source):
                 body = mapping(definition.get("requestBody"))
                 media = mapping(mapping(body.get("content")).get("application/json"))
                 yield from reference(operation(path, name), "accepts_body", media.get("schema"))
-            if not name or not isinstance(servers, yaml.SequenceNode):
-                continue
-            for server in servers.value:
-                base = scalar(mapping(server).get("url"))
+            line = spec.start_mark.line + 1
+            target = operation(path, name or verb.upper() + " " + template)
+            entries = servers.value if isinstance(servers, yaml.SequenceNode) else []
+            if not entries:
+                yield f"contract-route:{path}#{verb.upper()} {template}", "defines_operation", target, line
+            for server in entries:
+                base = scalar(mapping(server).get("url")) or ""
                 url = urlsplit(base)
+                if not url.scheme and not url.netloc:
+                    yield (
+                        f"contract-route:{path}#{verb.upper()} {url.path.rstrip('/')}{template}",
+                        "defines_operation",
+                        target,
+                        line,
+                    )
                 if (
                     url.scheme in ("http", "https")
                     and url.hostname
@@ -91,4 +101,4 @@ def openapi(path, source):
                     and "{" not in base
                 ):
                     http = f"http:{verb.upper()} {base.rstrip('/')}{template}"
-                    yield http, "defines_operation", operation(path, name), key.start_mark.line + 1
+                    yield http, "defines_operation", target, key.start_mark.line + 1 if key else line

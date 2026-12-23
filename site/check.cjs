@@ -56,6 +56,15 @@ const { chromium } = require("playwright-core"),
     for (const url of ["context.html", "context.html#review-a-change", "shadow.html"]) {
       assert.equal(await page.locator(`.cards a[href="${url}"]`).count(), 1);
     }
+    await page.click(".toggle");
+    await page.click('#primary a[href="index.html#dashboard"]');
+    await page.waitForURL("**/index.html#dashboard");
+    assert.equal(await page.locator("#dashboard code").textContent(), "python3 -m depvoyage.web");
+    assert.equal(await page.locator("#dashboard .preview").getAttribute("href"), "dashboard.png");
+    await page.click('#dashboard a[href^="docs.html"]');
+    await page.waitForURL("**/docs.html#open-the-local-dashboard");
+    assert.equal(await page.locator('article img[src="dashboard.png"]').count(), 1);
+    await page.goto(base);
     await page.click(".carrier");
     assert.match(await page.textContent(".caption"), /Shipping/);
     for (const [button, mode, count] of [

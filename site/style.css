@@ -115,7 +115,7 @@ footer .wrap,
 }
 .top {
   height: 78px;
-  gap: 30px;
+  gap: 24px;
   font-size: 14px;
   font-weight: 700;
 }
@@ -127,7 +127,7 @@ footer .wrap,
   margin-right: auto;
 }
 .top nav {
-  gap: 30px;
+  gap: 24px;
 }
 [aria-current="page"] {
   color: var(--brand);
@@ -1170,4 +1170,47 @@ label.source:hover,
 
 .pitch h1 em {
   white-space: nowrap;
+}
+
+.dashboard {
+  scroll-margin-top: 78px;
+  border-bottom: 1px solid var(--rule);
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 6%;
+}
+.dashboard pre {
+  margin-block: 18px;
+  padding: 14px 72px 14px 16px;
+}
+.dashboard .preview {
+  display: block;
+  text-align: right;
+}
+.dashboard img {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-bottom: 14px;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  box-shadow: 0 14px 38px #19183115;
+}
+.preview svg {
+  vertical-align: middle;
+}
+@media (min-width: 901px) and (max-width: 1000px) {
+  .search span {
+    display: none;
+  }
+}
+@media (max-width: 900px) {
+  .dashboard {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 30px;
+  }
+}
+@media (max-width: 400px) {
+  .dashboard pre {
+    padding: 42px 12px 12px;
+  }
 }

@@ -24,6 +24,7 @@ jobs:
           node-version: '24'
       - run: python3 -m scripts.check_docs
       - run: npm ci --prefix site --ignore-scripts --no-audit --no-fund
+      - run: node site/check-dashboard.cjs
       - run: npm run build --prefix site
       - name: Check desktop and mobile pages in Chrome
         run: |

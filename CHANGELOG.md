@@ -1,5 +1,9 @@
 # Project updates
 
+## Unreleased · Local dashboard and index format 31
+
+Start with `python3 -m depvoyage.web`. The [dashboard](README.md#open-the-local-dashboard) includes a commerce demo and private source search. Rebuild existing CLI indexes and replicas once. Path search and conflict detection now look beyond the first 50 facts. Review reports retain successful registry checks when another fails. Gateway audit records distinguish verified callers without recording raw subjects.
+
 ## December 2026 · Revision-aware agent context
 
 [Prepare independent review and deployed views](architecture/CONTEXT.md), search source with opt-in retention and compare static, declared and runtime evidence. Use `locate_code` for one-hop route and topic lookup. Optional integrations include Kubernetes deployment discovery, binary SCIP, HTTP MCP, contract checks and shadow review grading. [Compare retrieval on Spring services](architecture/SHADOW.md). Graphify and Repowise remain optional. Rebuild indexes and replicas in format 30 and reimport current provider exports for the new evidence details.

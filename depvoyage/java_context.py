@@ -83,15 +83,20 @@ def ingest(db, document, prefix, commit):
             raise ValueError("SCIP export must match the indexed revision")
         if db.execute("SELECT 1 FROM metadata WHERE key='replica'").fetchone():
             raise ValueError("Use the original index")
-        db.execute("DELETE FROM occurrences WHERE prefix=?", (prefix,))
+        matched = set()
         count = 0
         for doc in document["documents"]:
             path = prefix + doc["relativePath"]
             if not db.execute("SELECT 1 FROM files WHERE path=?", (path,)).fetchone():
                 continue
+            if path not in matched:
+                db.execute("DELETE FROM occurrences WHERE prefix=? AND path=?", (prefix, path))
+                matched.add(path)
             for row in scip.occurrences(doc):
                 db.execute("INSERT INTO occurrences VALUES(?,?,?,?,?,?,?)", (prefix, commit, path, *row))
                 count += 1
+        if not matched:
+            raise ValueError("No SCIP paths matched the indexed checkout")
         return count
 
 

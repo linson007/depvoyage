@@ -73,6 +73,8 @@ def merge(out, shards):
                 out.executemany(f"INSERT INTO {table} VALUES({params})", rows)
     if not expected:
         raise ValueError("Provide at least one shard")
+    engine.http_links.resolve(out)
+    engine.spring_links.resolve(out)
     out.execute("DELETE FROM metadata")
     out.executemany(
         "INSERT INTO metadata VALUES(?,?)", dict(expected, refreshed_at=oldest, replica=MARKER).items()

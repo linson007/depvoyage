@@ -1,0 +1,62 @@
+{
+  "h11": {
+    "version": "0.16.0",
+    "sites": [
+      [
+        "h11/_events.py",
+        96,
+        "h11/_headers.py.normalize_and_validate",
+        "h11/_util.py.validate"
+      ],
+      ["h11/_events.py", 99, "h11/_util.py.bytesify", "h11/_util.py.validate"],
+      ["h11/_events.py", 121, "h11/_util.py.validate", "h11/_util.py.bytesify"],
+      [
+        "h11/_events.py",
+        151,
+        "h11/_headers.py.normalize_and_validate",
+        "h11/_util.py.validate"
+      ],
+      [
+        "h11/_events.py",
+        349,
+        "h11/_headers.py.normalize_and_validate",
+        "h11/_util.py.bytesify"
+      ]
+    ]
+  },
+  "packaging": {
+    "version": "26.4",
+    "sites": [
+      [
+        "packaging/requirements.py",
+        139,
+        "packaging/_parser.py.parse_requirement",
+        "packaging/utils.py.canonicalize_name"
+      ],
+      [
+        "packaging/requirements.py",
+        153,
+        "packaging/specifiers.py.SpecifierSet",
+        "packaging/utils.py.canonicalize_name"
+      ],
+      [
+        "packaging/requirements.py",
+        164,
+        "packaging/markers.py._normalize_extra_values",
+        "packaging/markers.py.Marker"
+      ],
+      [
+        "packaging/requirements.py",
+        297,
+        "packaging/utils.py.canonicalize_name",
+        "packaging/utils.py.canonicalize_version"
+      ],
+      [
+        "packaging/requirements.py",
+        313,
+        "packaging/utils.py.canonicalize_name",
+        "packaging/utils.py.canonicalize_version"
+      ]
+    ]
+  }
+}

@@ -30,7 +30,7 @@ def hierarchy(db, facts):
         for start, end, kind, name in db.execute(
             """SELECT start,end,kind,name FROM regions
                WHERE path=? AND start<=? AND end>=?
-               ORDER BY start, end DESC, rowid""",
+               ORDER BY start, end DESC, kind, name""",
             (path, line, line),
         ):
             key = (start, end, kind, name)

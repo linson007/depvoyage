@@ -51,8 +51,8 @@ Ask for the impact of order cancellation. Only evidence originating under `fulfi
 ```
 
 - Update the service-owned JSON policy by atomic replacement. Empty or invalid grants, unknown UIDs and unreadable policies deny access. Review grants when a directory or UID changes ownership. Allowed source lines can still mention other services. Shared identifiers such as topic names can connect permitted sources.
-- The audit file records UID, timestamp, method, recognized tool, processing duration and outcome for tool calls and denied requests. Arguments and returned data are excluded. If the log cannot be written, the gateway withholds tool results. Rotate it in a protected directory. Local logs can be modified by the service account.
-- The relay accepts newline-delimited MCP messages up to 64 KiB. The default is 16 active handlers. Configure 1–128 with `--workers`. See [capacity testing and rollout](architecture/TEAM.md). Keep the socket local. The optional token check runs on the same host. For SSH session selection and publishing read replicas, see [operations](architecture/OPERATIONS.md).
+- The audit file records UID, timestamp, method, recognized tool, processing duration and outcome for tool calls, denied requests and transport rejections. Verified tokens also supply a stable `caller_id` computed as the SHA-256 digest of Python’s default JSON serialization of the issuer and subject pair. Treat this as pseudonymous data. An unauthenticated HTTP rejection has no caller ID. Arguments and returned data are excluded. If the log cannot be written, the gateway withholds tool results. Rotate it in a protected directory. Local logs can be modified by the service account.
+- The relay accepts newline-delimited MCP messages up to 64 KiB. The default is 16 active queries. Pending reads use a separate bounded pool and a five-second message deadline. Configure 1–128 with `--workers`. See [capacity testing and rollout](architecture/TEAM.md). Keep the socket local. The optional token check runs on the same host. For SSH session selection and publishing read replicas, see [operations](architecture/OPERATIONS.md).
 
 ## Streamable HTTP
 

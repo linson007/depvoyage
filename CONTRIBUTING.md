@@ -16,7 +16,7 @@ Use synthetic repositories and redacted examples. Report sensitive issues throug
 
 ## Run locally
 
-From the repository root, run the core suite with Python 3.9+ and SQLite. CI uses Python 3.13 on Linux and macOS.
+From the repository root, run the core suite with Python 3.9+ and SQLite. CI runs the core suite on Python 3.9 on Linux and the expanded suite on Python 3.13 on Linux and macOS.
 
 ```sh
 python3 -m unittest discover -v
@@ -71,3 +71,11 @@ python3 -m http.server 8000 --directory site/dist --bind 127.0.0.1
 ```
 
 Open [the local preview](http://127.0.0.1:8000/). With Chrome installed and the preview running, use `npm run check --prefix site` in another terminal to check the layout, navigation, search and diagrams. The Pages workflow builds and checks pull requests. A push to `main` publishes the generated files through GitHub Pages. You can rerun the Pages workflow manually on `main`. Build output and local databases stay out of Git.
+
+## Dashboard and release checks
+
+Run `npm ci --prefix site --ignore-scripts` and `node site/check-dashboard.cjs` with Chrome installed. Set `PYTHON` to an absolute interpreter path to test a specific environment. The check creates and removes its own temporary workspace.
+
+To reproduce the additional call-site sample, install `h11==0.16.0` and `packaging==26.4` in a disposable environment and run `python -m benchmarks.benchmark_fresh_sites`. The first run found 9 of 10 manually labeled calls and 0 of 10 named distractors. The existing function-call scorer missed the SpecifierSet constructor at packaging/requirements.py line 153. These are selected sites in installed distributions outside the earlier benchmark set. They do not establish repository-wide precision or recall.
+
+For a release, update the package version and changelog, build from a clean commit and run `python scripts/check_dist.py`. Create an annotated tag matching `v` plus the package version on the tested commit. CI checks the tag against the installed version string. A tag alone does not publish the package.

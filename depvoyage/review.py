@@ -29,7 +29,7 @@ def snapshot(db):
     engine.require_current_index(db)
     db.execute("BEGIN")
     files = dict(db.execute("SELECT path,digest FROM files WHERE error IS NULL"))
-    errors = [p for (p,) in db.execute("SELECT path FROM files WHERE error IS NOT NULL")]
+    errors = dict(db.execute("SELECT path,digest FROM files WHERE error IS NOT NULL"))
     version = db.execute("SELECT value FROM metadata WHERE key='extractors'").fetchone()
     return files, errors, version
 
@@ -66,7 +66,7 @@ def compare(base, head, report=None, checks=(), *, live=None):
     new, new_errors, w = snapshot(head)
     if v != w:
         raise ValueError("Use identical extractor settings for both snapshots")
-    errors = sorted(set(old_errors + new_errors))
+    errors = sorted(old_errors.keys() | new_errors.keys())
     changed = sorted(p for p in old.keys() | new.keys() if old.get(p) != new.get(p) and p not in errors)
     findings = []
     for path in changed:
@@ -110,8 +110,9 @@ def compare(base, head, report=None, checks=(), *, live=None):
                 }
             )
     checks = list(checks)
+    failures = []
     if live:
-        checks.extend(compatibility.run(base, head, old, new, changed, **live))
+        checks.extend(compatibility.run(base, head, old, new, changed, failures=failures, **live))
     checked = set()
     for check in checks:
         if check["tool"] not in ("oasdiff", "schema_registry") or type(check["compatible"]) is not bool:
@@ -137,6 +138,8 @@ def compare(base, head, report=None, checks=(), *, live=None):
         ],
         "changed": changed,
         "parse_errors": errors,
+        "check_errors": failures,
+        "changed_parse_errors": sorted(p for p, digest in new_errors.items() if old_errors.get(p) != digest),
         "candidates": findings,
         "external_checks": external,
         "missing_compatibility_checks": [
@@ -186,7 +189,9 @@ def main():
         "--subjects", type=Path, help="JSON mapping of allowed repository paths to registry subjects"
     )
     parser.add_argument(
-        "--gate", action="store_true", help="Exit 1 for incompatibility, 2 for missing checks or parse errors"
+        "--gate",
+        action="store_true",
+        help="Exit 1 for incompatibility, 2 for missing checks or new/changed parse errors",
     )
     args = parser.parse_args()
     if bool(args.registry) != bool(args.subjects) or bool(args.checkouts) != bool(
@@ -239,7 +244,7 @@ def main():
         if args.gate:
             if result["incompatible"]:
                 raise SystemExit(1)
-            if result["parse_errors"] or result["missing_compatibility_checks"]:
+            if result["changed_parse_errors"] or result["missing_compatibility_checks"]:
                 raise SystemExit(2)
 
 

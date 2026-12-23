@@ -1,0 +1,711 @@
+"use strict";
+const $ = (s) => document.querySelector(s),
+  view = $("#view"),
+  project = $("#project"),
+  dialog = $("dialog");
+if (location.hash) {
+  sessionStorage.token = location.hash.slice(1);
+  history.replaceState(null, "", "/");
+}
+let key = localStorage.project || "demo",
+  page = "home",
+  info,
+  serial = 0;
+const esc = (v) =>
+  String(v ?? "").replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ],
+  );
+const pages = {
+  home: ["Overview", "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"],
+  links: [
+    "Dependency graph",
+    "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4H6v4m6-4h6v4",
+  ],
+  impact: ["Impact analysis", "M13 2 4 14h7l-1 8 10-13h-8z"],
+  api: ["API & events", "m8 6-6 6 6 6m8-12 6 6-6 6M14 3l-4 18"],
+  traces: ["Incidents", "M2 12h5l3-9 4 18 3-9h5"],
+  search: ["Code search", "M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0m-2 6 6 6"],
+  repos: ["Repositories", "M2 5h8l2 3h10v12H2zM2 11h20"],
+  tools: ["Integrations", "M9 4v4m6-4v4M6 8h12v3a6 6 0 0 1-12 0zM12 17v5"],
+};
+const icon = (id) =>
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' +
+  pages[id][1] +
+  '"/></svg>';
+$("nav").innerHTML = Object.entries(pages)
+  .map(
+    ([id, [title]]) =>
+      (id === "home"
+        ? "<small>EXPLORE</small>"
+        : id === "repos"
+          ? "<small>MANAGE</small>"
+          : "") +
+      '<button data-page="' +
+      id +
+      '">' +
+      icon(id) +
+      title +
+      "</button>",
+  )
+  .join("");
+const raw = (data) => "<pre>" + esc(JSON.stringify(data, null, 2)) + "</pre>";
+const badge = (v, t = "") =>
+  '<span class="badge ' + t + '">' + esc(v) + "</span>";
+const panel = (title, body, action = "") =>
+  '<section class="panel"><div class="row"><h2>' +
+  esc(title) +
+  "</h2>" +
+  action +
+  "</div>" +
+  body +
+  "</section>";
+const jump = (id, label) =>
+  '<button class="link" data-page="' + id + '">' + esc(label) + " →</button>";
+const note = (s, w = "") =>
+  '<div class="notice ' + w + '">' + esc(s) + "</div>";
+const more = (r) =>
+  "<details><summary>Full analysis · JSON</summary>" + raw(r) + "</details>";
+const empty = () =>
+  note(
+    "No matches in this index. Try a shorter query or check the file coverage. " +
+      info.coverage,
+    "warn",
+  );
+const limited = (r) =>
+  r.truncated
+    ? note(
+        "Partial results. Narrow the query and check the analysis limits.",
+        "warn",
+      )
+    : "";
+const prompt = (name, placeholder, value = "", required = true) =>
+  '<input aria-label="' +
+  esc(placeholder) +
+  '" name="' +
+  name +
+  '" placeholder="' +
+  esc(placeholder) +
+  '" value="' +
+  esc(value) +
+  '" ' +
+  (required ? "required" : "") +
+  ">";
+const form = (id, fields, title) =>
+  '<form class="row" id="' +
+  id +
+  '">' +
+  fields +
+  '<button class="primary">' +
+  title +
+  "</button></form>";
+const label = (k) =>
+  k === "demo" ? "Commerce demo" : info.repos[k]?.split("/").pop();
+async function api(action, args = {}, value = "", repo = key) {
+  const res = await fetch("/api", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Bearer " + sessionStorage.token,
+    },
+    body: JSON.stringify({ action, key: repo, args, value }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw Error(data.error);
+  return data;
+}
+function edges(items) {
+  return (
+    items
+      .slice(0, 200)
+      .map(
+        (e) =>
+          `<details><summary>${esc(e.source)}　${badge(e.relation)}　${esc(e.target)}</summary><p>${esc(e.path)}:${esc(e.line)}</p>${e.body ? "<pre>" + esc(e.body) + "</pre>" : raw(e)}</details>`,
+      )
+      .join("") || empty()
+  );
+}
+function graph(items, large = false) {
+  const core = items.filter((e) =>
+    /^(handles|consumes|publishes|calls_)/.test(e.relation),
+  );
+  const selected = (!large && core.length ? core : items).slice(
+    0,
+    large ? 20 : 10,
+  );
+  if (!selected.length) return empty();
+  const nodes = new Map(),
+    lines = [];
+  function add(id) {
+    if (!nodes.has(id)) nodes.set(id, { id, rank: 0 });
+    return nodes.get(id);
+  }
+  for (const e of selected) {
+    let a = add(e.source),
+      b = add(e.target);
+    if (["handles", "consumes", "mentions"].includes(e.relation))
+      [a, b] = [b, a];
+    lines.push([a, b, e.relation]);
+  }
+  for (let i = 0; i < 5; i++)
+    for (const [a, b] of lines)
+      if (a !== b) b.rank = Math.min(5, Math.max(b.rank, a.rank + 1));
+  const columns = [
+    ...new Set(Array.from(nodes.values(), (n) => n.rank)),
+  ].sort();
+  const groups = columns.map((col) =>
+    [...nodes.values()].filter((n) => n.rank === col),
+  );
+  const w = columns.length * 186,
+    h = Math.max(290, ...groups.map((g) => g.length * 96));
+  groups.forEach((g, i) =>
+    g.forEach((n, j) => {
+      n.x = 93 + i * 186;
+      n.y = ((j + 0.5) * h) / g.length;
+    }),
+  );
+  const links = lines
+    .map(([a, b, rel]) => {
+      const x = (a.x + b.x) / 2;
+      const sign = Math.sign(b.x - a.x);
+      const dx = sign ? sign * 75 : 0,
+        dy = sign ? 0 : Math.sign(b.y - a.y) * 30;
+      return `<path d="M${a.x + dx} ${a.y + dy} C${x} ${a.y + dy} ${x} ${b.y - dy} ${b.x - dx} ${b.y - dy}" marker-end="url(#arrow)" stroke="#93a5c6" stroke-width="2" fill="none"><title>${esc(rel)}</title></path>`;
+    })
+    .join("");
+  const boxes = [...nodes.values()]
+    .map(({ id, x, y }) => {
+      const type = id.split(":")[0],
+        color =
+          {
+            topic: "#c88420",
+            url: "#099c89",
+            route: "#3886e6",
+            http: "#3886e6",
+          }[type] || "#7156dc";
+      let name = id.slice(type.length + 1).replace(/^https?:\/\//, "");
+      if (/^(python|typescript|java|go|javascript)$/.test(type))
+        name = name.split(".").pop();
+      return `<g transform="translate(${x - 75},${y - 30})" role="button" tabindex="0" data-node="${esc(id)}"><title>${esc(id)}</title><rect width="150" height="60" rx="10" stroke="${color}" fill="white"/><circle cx="15" cy="17" r="4" fill="${color}"/><text x="25" y="21" font-size="12" fill="${color}" font-weight="600">${esc(type.toUpperCase())}</text><text x="10" y="43" font-size="13" fill="#19233b" font-weight="550">${esc(name.length > 18 ? name.slice(0, 17) + "…" : name)}</text></g>`;
+    })
+    .join("");
+  return `<div class="canvas ${large ? "large" : ""}"><svg viewBox="0 0 ${w} ${h}" aria-label="Dependency map"><defs><marker id="arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#8294b6"/></marker></defs>${links + boxes}</svg><div class="controls"><button data-zoom="1.3" aria-label="Zoom out">−</button> <button data-zoom="0">Fit</button> <button data-zoom="0.75" aria-label="Zoom in">+</button></div></div><div class="legend"><span><i class="blue"></i>Routes</span><span><i class="violet"></i>Code & other</span><span><i class="gold"></i>Topics</span><span><i></i>URLs</span> · ${selected.length} links shown</div>`;
+}
+function wireGraph() {
+  const svg = $(".canvas svg");
+  if (!svg) return;
+  const initial = svg.getAttribute("viewBox"),
+    v = svg.viewBox.baseVal;
+  let start;
+  svg.onpointerdown = (e) => {
+    if (e.target.closest("[data-node]")) return;
+    svg.setPointerCapture(e.pointerId);
+    start = [e.clientX, e.clientY, v.x, v.y];
+  };
+  svg.onpointermove = (e) => {
+    if (start) {
+      const scale = svg.getScreenCTM().a;
+      v.x = start[2] + (start[0] - e.clientX) / scale;
+      v.y = start[3] + (start[1] - e.clientY) / scale;
+    }
+  };
+  svg.onlostpointercapture = () => (start = null);
+  document.querySelectorAll("[data-zoom]").forEach(
+    (btn) =>
+      (btn.onclick = () => {
+        const f = Number(btn.dataset.zoom);
+        if (!f) return svg.setAttribute("viewBox", initial);
+        if (v.width * f < 80 || v.width * f > 20000) return;
+        v.x += (v.width * (1 - f)) / 2;
+        v.y += (v.height * (1 - f)) / 2;
+        v.width *= f;
+        v.height *= f;
+      }),
+  );
+}
+function overview(items) {
+  const s = info.status.native,
+    c = info.counts;
+  const metrics = [
+    ["repos", "Indexed files", s.files],
+    ["links", "Relationships", Object.values(c).reduce((a, b) => a + b, 0)],
+    ["api", "HTTP routes", (c.handles || 0) + (c.defines_operation || 0)],
+    [
+      "traces",
+      "Traces",
+      info.traces.length > 100 ? "100+" : info.traces.length,
+    ],
+  ];
+  const cards = metrics
+    .map(
+      ([id, title, n]) =>
+        `<button class="tile" data-page="${id}">${title}<strong>${n.toLocaleString()}</strong><span>${icon(id)}</span></button>`,
+    )
+    .join("");
+  const health = [
+    ["Parse errors", s.parse_errors],
+    ["Unresolved targets", s.unresolved_targets],
+    ["Source search", s.source_search ? "Enabled" : "Disabled"],
+  ]
+    .map(
+      ([l, n]) =>
+        '<div class="list row">' +
+        l +
+        badge(n, n > 0 ? "bad" : "good") +
+        "</div>",
+    )
+    .join("");
+  return (
+    (key === "demo"
+      ? '<div class="notice row">Explore a sample order cancellation across three services.' +
+        jump("impact", "Try impact analysis") +
+        "</div>"
+      : "") +
+    '<div class="metrics">' +
+    cards +
+    '</div><div class="grid">' +
+    panel("Dependency map", graph(items), jump("links", "Explore graph")) +
+    panel(
+      "Index health",
+      health +
+        "<p>Last indexed</p><b>" +
+        esc(new Date(s.last_completed_refresh).toLocaleString()) +
+        "</b><p>" +
+        esc(info.coverage) +
+        "</p>" +
+        (s.skipped
+          ? "<details><summary>Skipped inputs</summary>" +
+            raw(s.skipped) +
+            "</details>"
+          : ""),
+    ) +
+    "</div>" +
+    panel(
+      "Indexed folders",
+      info.folders
+        .slice(0, 100)
+        .map(
+          (f) =>
+            `<button class="list row" data-filter="${esc(f.folder === "." ? "" : f.folder + "/")}"><b>${esc(f.folder)}</b><span>${f.files} files　${badge(f.errors ? f.errors + " errors" : "Parsed", f.errors ? "bad" : "good")}　→</span></button>`,
+        )
+        .join("") || empty(),
+      info.folders.length > 100 ? "First 100" : "",
+    )
+  );
+}
+function repositories() {
+  return (
+    panel(
+      "Add a local repository",
+      "<p>Enter a project folder or the parent of several checkouts for cross-repository analysis. Indexing stores searchable source and excerpts privately on this computer. Only add trusted folders.</p>" +
+        form("add", prompt("path", "~/projects/my-service"), "Add & index"),
+    ) +
+    panel(
+      "Your repositories",
+      Object.entries(info.repos)
+        .map(
+          ([id, path]) =>
+            `<div class="row list"><div><b>${esc(label(id))}</b><p>${esc(path)}</p></div><div><button data-open="${id}">Open</button> <button data-refresh="${id}">Reindex</button> <button data-remove="${id}">Remove</button></div></div>`,
+        )
+        .join("") ||
+        "<p>Start with the commerce demo or add your first local folder above.</p>",
+    ) +
+    panel(
+      "Setup guide",
+      "<p>1. Add a folder, then check Index health for parser errors.</p><p>2. Select a node on the graph to see the source of a connection.</p><p>3. Reindex after edits. The dashboard reads the latest saved index for each query.</p><p>For Java, Kotlin, JavaScript, TypeScript, Go and YAML, run these commands in the DepVoyage checkout. Stop the old server first, then reindex your project.</p><pre>python3.13 -m venv .venv\n.venv/bin/python -m pip install -r requirements/languages.txt\n.venv/bin/python -m depvoyage.web</pre>",
+    )
+  );
+}
+function tools() {
+  return (
+    ["Graphify", "RepoWise"]
+      .map((name) => {
+        const provider = name.toLowerCase(),
+          status = info.status.exports[provider];
+        return panel(
+          name,
+          (status
+            ? "<p>" +
+              badge(status.active + " active", "good") +
+              " " +
+              badge(status.stale + " stale", status.stale ? "bad" : "") +
+              " " +
+              badge(status.attested + " attested") +
+              "</p>"
+            : "<p>No active export in this index.</p>") +
+            (key === "demo"
+              ? "<p>Add a repository to connect exports.</p>"
+              : form(
+                  provider,
+                  '<label><input type="checkbox" name="attest" required> I verified this export matches these indexed files.</label>' +
+                    prompt(
+                      "path",
+                      provider === "graphify"
+                        ? "Path to graph.json"
+                        : "Path to contracts.json",
+                    ),
+                  "Import export",
+                )),
+        );
+      })
+      .join("") +
+    panel(
+      "MCP server",
+      "<p>Copy this configuration into your coding agent. The stdio server starts when the agent connects. This grants read access to the whole selected index.</p>" +
+        raw({ mcpServers: { depvoyage: info.mcp } }) +
+        '<button id="copy">Copy configuration</button>',
+    )
+  );
+}
+async function render(id = "home", filter = "") {
+  const token = ++serial;
+  page = id;
+  $("#error").textContent = "";
+  dialog.close();
+  view.textContent = "Reading index…";
+  const data = await api("summary");
+  if (serial !== token) return;
+  info = data;
+  project.innerHTML = Object.keys({ demo: "", ...info.repos })
+    .map((k) => `<option value="${esc(k)}">${esc(label(k))}</option>`)
+    .join("");
+  project.value = key;
+  document
+    .querySelectorAll("nav button")
+    .forEach((b) => b.classList.toggle("active", b.dataset.page === id));
+  $("#crumb").textContent = label(key) + "  /  " + pages[id][0];
+  const demo = key === "demo";
+  const descriptions = {
+    home: "Explore your services, dependencies and index health.",
+    links:
+      "Drag to pan, zoom with + and −, or select a node to inspect its connections.",
+    api: "Inspect HTTP calls, endpoints, schemas, RPCs and message topics.",
+    search: "Search the indexed source using ranked keywords or exact text.",
+    impact:
+      "Describe a change to find affected teams, files and external systems.",
+    traces: "Select an indexed trace to inspect the failure and its callers.",
+    repos: "Manage the folders indexed on this computer.",
+    tools: "Connect local exports and coding agents.",
+  };
+  let body = "";
+  if (["home", "links", "api"].includes(id)) {
+    const items = await api(id === "api" ? "api" : "links", {}, filter);
+    if (serial !== token) return;
+    body =
+      id === "home"
+        ? overview(items)
+        : panel(
+            id === "api" ? "API catalog" : "Find connections",
+            form(
+              "filter",
+              prompt(
+                "query",
+                "Filter by node, path or relation",
+                filter,
+                false,
+              ),
+              "Filter",
+            ) +
+              (id === "links" ? graph(items, true) : "") +
+              (items.length > 200
+                ? note("Showing 200 results. Filter to narrow the list.")
+                : "") +
+              edges(items),
+          );
+  }
+  if (id === "links")
+    body =
+      panel(
+        "Trace a path",
+        form(
+          "path",
+          prompt("node", "Start node ID") +
+            prompt("end", "End node ID") +
+            '<select name="direction" aria-label="Direction"><option>both</option><option>forward</option><option>backward</option></select>',
+          "Find path",
+        ),
+      ) +
+      '<div id="pathResult"></div>' +
+      body;
+  if (id === "repos") body = repositories();
+  if (id === "tools") body = tools();
+  if (id === "search")
+    body = panel(
+      "Search code",
+      form(
+        "search",
+        prompt("query", "Search code, symbols or file paths") +
+          '<select aria-label="Search strategy" name="strategy"><option value="bm25">Keywords</option><option value="literal">Exact text</option></select>',
+        "Search",
+      ),
+    );
+  if (id === "impact")
+    body = panel(
+      "Proposed change",
+      form(
+        "impact",
+        prompt(
+          "requirement",
+          "What do you want to change?",
+          demo ? "Allow partial order cancellation" : "",
+        ) +
+          prompt(
+            "conditions",
+            "Conditions, comma separated",
+            demo ? "paid, before_dispatch" : "",
+            false,
+          ),
+        "Analyze impact",
+      ),
+    );
+  if (id === "traces")
+    body = panel(
+      "Recent traces",
+      info.traces
+        .slice(0, 100)
+        .map(
+          (t, i) =>
+            `<button class="list row" data-trace="${i}">${badge(t.environment)} <code>${esc(t.trace)}</code> ${t.records} records →</button>`,
+        )
+        .join("") ||
+        "<p>No indexed traces. Add normalized .incident.jsonl files under your repository folder and reindex.</p>",
+    );
+  view.innerHTML =
+    '<div class="row"><h1>' +
+    pages[id][0] +
+    "</h1>" +
+    (!demo && id === "home"
+      ? '<button data-refresh="' + key + '">Reindex</button>'
+      : "") +
+    "</div><p>" +
+    descriptions[id] +
+    "</p>" +
+    (info.status.native.parse_errors
+      ? note("Partial index. Check parser errors below.", "warn") +
+        more(info.status.native.error_samples)
+      : "") +
+    body +
+    '<div id="results"></div>';
+  wireGraph();
+  if (id === "search") $("form input").focus();
+}
+function fail(err) {
+  $("#error").textContent = err.message;
+  $("#error").scrollIntoView();
+}
+async function select(k) {
+  key = k;
+  localStorage.project = k;
+  await render();
+}
+project.onchange = () => select(project.value).catch(fail);
+document.onkeydown = (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key === "k") {
+    e.preventDefault();
+    render("search").catch(fail);
+  }
+  if (e.key === "Enter" && e.target.matches("[data-node]"))
+    e.target.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+};
+document.onclick = async (e) => {
+  const b = e.target.closest("button,[data-node]");
+  if (!b) return;
+  const d = b.dataset,
+    token = serial;
+  try {
+    if (d.page) await render(d.page);
+    if ("filter" in d) await render("links", d.filter);
+    if (d.open) await select(d.open);
+    if (
+      d.remove &&
+      confirm(
+        "Remove " +
+          label(d.remove) +
+          " from the list? The source and private index will remain on disk.",
+      )
+    ) {
+      await api("remove", {}, "", d.remove);
+      if (d.remove === key) await select("demo");
+      else await render("repos");
+    }
+    if (d.refresh) {
+      b.disabled = true;
+      b.textContent = "Indexing…";
+      await api("refresh", {}, "", d.refresh);
+      if (token === serial) await select(d.refresh);
+    }
+    if (d.copy) {
+      await navigator.clipboard.writeText(d.copy);
+      b.textContent = "Copied";
+    }
+    if (b.id === "copy") {
+      await navigator.clipboard.writeText(
+        JSON.stringify({ mcpServers: { depvoyage: info.mcp } }, null, 2),
+      );
+      b.textContent = "Copied";
+    }
+    if (b.id === "close") dialog.close();
+    if (d.node) {
+      const r = await api("expand_node", { node: d.node });
+      if (token !== serial) return;
+      $("#detail").innerHTML =
+        "<h2>" +
+        esc(d.node) +
+        "</h2>" +
+        limited(r) +
+        edges(r.evidence) +
+        '<button data-filter="' +
+        esc(d.node) +
+        '">Focus graph</button> <button data-copy="' +
+        esc(d.node) +
+        '">Copy node ID</button>';
+      dialog.showModal();
+    }
+    if (d.trace) {
+      const { trace, environment } = info.traces[d.trace],
+        r = await api("diagnose_incident", { trace, environment });
+      if (token !== serial) return;
+      $("#results").innerHTML = panel(
+        "Trace timeline",
+        limited(r) +
+          r.evidence
+            .map(
+              (f, i) =>
+                '<div class="list">' +
+                badge(f.service) +
+                " " +
+                esc(f.kind) +
+                " · " +
+                esc(f.signal || f.http_status || "") +
+                (r.candidates.includes(i)
+                  ? badge("Candidate failure", "bad")
+                  : "") +
+                "<p>" +
+                esc(f.url) +
+                "</p></div>",
+            )
+            .join("") +
+          r.reconciliation
+            .flatMap((a) => a.callers)
+            .map((f) => "<p>Caller · " + esc(f.path) + ":" + f.line + "</p>")
+            .join("") +
+          more(r),
+        badge(r.analysis.status),
+      );
+    }
+  } catch (err) {
+    fail(err);
+    if (d.refresh) {
+      b.disabled = false;
+      b.textContent = "Retry";
+    }
+  }
+};
+document.onsubmit = async (e) => {
+  e.preventDefault();
+  const f = e.target,
+    id = f.id,
+    token = serial,
+    a = Object.fromEntries(new FormData(f)),
+    btn = f.querySelector("button"),
+    old = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = id === "add" ? "Indexing…" : "Working…";
+  $("#error").textContent = "";
+  $("#results").innerHTML = "";
+  try {
+    if (id === "add") {
+      const r = await api("add", {}, a.path);
+      if (token === serial) await select(r.key);
+    }
+    if (["graphify", "repowise"].includes(id)) {
+      const result = await api(
+        "import",
+        { provider: id, attest: a.attest === "on" },
+        a.path,
+      );
+      if (token !== serial) return;
+      await render("tools");
+      $("#results").innerHTML = note(
+        result.links +
+          " links imported · " +
+          result.skipped +
+          " skipped · " +
+          result.removed +
+          " removed",
+        result.skipped ? "warn" : "",
+      );
+      $("#results").scrollIntoView();
+    }
+    if (id === "filter") await render(page, a.query);
+    if (id === "path") {
+      const r = await api("find_path", a);
+      if (token !== serial) return;
+      $("#pathResult").innerHTML = panel(
+        r.path_found ? "Path found" : "No path found in this search",
+        limited(r) +
+          (r.path_found && !r.evidence.length
+            ? "Same node"
+            : edges(r.evidence)),
+      );
+    }
+    if (id === "search") {
+      const r = await api("search_code", { ...a, limit: 25 });
+      if (token !== serial) return;
+      $("#results").innerHTML = panel(
+        "Search results",
+        limited(r) +
+          (r.matches
+            .map(
+              (m) =>
+                '<div class="list"><b>' +
+                esc(m.path) +
+                ":" +
+                m.line +
+                "</b><pre>" +
+                esc(m.body) +
+                "</pre></div>",
+            )
+            .join("") || empty()),
+      );
+    }
+    if (id === "impact") {
+      const r = await api("plan_business_change", {
+        ...a,
+        conditions: a.conditions
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean),
+      });
+      if (token !== serial) return;
+      $("#results").innerHTML = panel(
+        "Change review",
+        limited(r) +
+          (r.affected_files.length
+            ? "<p>" + esc(r.affected_files.join(" · ")) + "</p>"
+            : empty()) +
+          r.owners.map((o) => badge(o.owner)).join(" ") +
+          r.actions
+            .map((s) => '<div class="list">' + esc(s) + "</div>")
+            .join("") +
+          edges(r.evidence) +
+          more(r),
+        badge(
+          r.assessment.replaceAll("_", " "),
+          r.blockers.length ? "bad" : "",
+        ),
+      );
+    }
+  } catch (err) {
+    fail(err);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = old;
+  }
+};
+render().catch((err) =>
+  key === "demo" ? fail(err) : select("demo").catch(fail),
+);

@@ -3,6 +3,9 @@ const all = (selector) => document.querySelectorAll(selector);
 
 for (const toggle of all("button[aria-controls]")) {
   const menu = document.getElementById(toggle.getAttribute("aria-controls"));
+  menu.addEventListener("click", (event) => {
+    if (event.target.closest("a") && menu.classList.contains("open")) toggle.click();
+  });
   toggle.onclick = () => {
     const open = menu.classList.toggle("open");
     toggle.setAttribute("aria-expanded", String(open));

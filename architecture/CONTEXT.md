@@ -1,6 +1,6 @@
 # Agent context for coding, review and incident analysis
 
-Start with the native SQLite index. All examples work without Graphify or Repowise unless they explicitly select an export. Use separate private databases for independent source roots and deployment environments. Format 30 requires reindexing and rebuilding old replicas.
+Start with the native SQLite index. All examples work without Graphify or Repowise unless they explicitly select an export. Use separate private databases for independent source roots and deployment environments. Format 31 requires reindexing and rebuilding old replicas.
 
 ## Coverage by workflow
 
@@ -64,7 +64,7 @@ Search returns pointers. A line can indicate a chunk start when only the header 
 
 ## Java and contract evidence
 
-Use the optional [Java compiler](COMPILER.md) for local resolution and the syntax extractors when a build is unavailable. Run [scip-java](https://scip-code.github.io/scip-java/docs/getting-started.html) in isolated trusted CI at the pinned revision, for example `scip-java index --build-tool maven --output index.scip`. This executes build logic. Keep credentials and untrusted PR builds isolated. Install the `scip` extra to import the binary file directly. CI can also supply decoded SCIP JSON with `documents[].relativePath`, `occurrences[].range`, `symbol` and `symbolRoles`. Run the import from a trusted job immediately after indexing.
+Use the optional [Java compiler](COMPILER.md) for local resolution and the syntax extractors when a build is unavailable. Run [scip-java](https://scip-code.github.io/scip-java/docs/getting-started.html) in isolated trusted CI at the pinned revision, for example `scip-java index --build-tool maven --output index.scip`. This executes build logic. Keep credentials and untrusted PR builds isolated. Install the `scip` extra to import the binary file directly. CI can also supply decoded SCIP JSON with `documents[].relativePath`, `occurrences[].range`, `symbol` and `symbolRoles`. Run the import from a trusted job immediately after indexing. Each import replaces occurrences for matched documents only. An export without a matching path fails without changing existing records.
 
 ```sh
 python3 -m depvoyage.java_context --db "$work/deployed.sqlite" --prefix orders/ --commit "$ORDERS_SHA" orders.scip
@@ -112,7 +112,7 @@ python3 -m depvoyage.review "$work/base.sqlite" "$work/pr.sqlite" --gate \
   --checkouts "$REPO" --oasdiff "$OASDIFF" --registry "$REGISTRY" --subjects "$SUBJECTS"
 ```
 
-Either live integration works alone. The subjects file maps exact indexed paths to allowed subjects, for example `{"events/order.avsc":"orders-value"}`. The [Schema Registry compatibility API](https://docs.confluent.io/platform/current/schema-registry/develop/api.html) receives only the proposed Avro or protobuf schema and subject. Set the full authorization value in `DEPVOYAGE_REGISTRY_AUTHORIZATION` when required. Check the actual registry policy and use self-contained schemas. There is no registration. Supply separate CI verdicts for external references or missing sides. Gate exit 1 indicates incompatible changes, 2 indicates incomplete checks, parse or operational errors. Inspect candidates separately. Passing the gate says nothing about unsupported contract formats.
+Either live integration works alone. The subjects file maps exact indexed paths to allowed subjects, for example `{"events/order.avsc":"orders-value"}`. The [Schema Registry compatibility API](https://docs.confluent.io/platform/current/schema-registry/develop/api.html) receives only the proposed Avro or protobuf schema and subject. Set the full authorization value in `DEPVOYAGE_REGISTRY_AUTHORIZATION` when required. Check the actual registry policy and use self-contained schemas. There is no registration. Supply separate CI verdicts for external references or missing sides. Gate exit 1 indicates incompatible changes. Exit 2 indicates missing checks, operational errors or a new or changed file that failed to parse. Existing failures remain visible in `parse_errors`. A failed registry request leaves that path unchecked and appears in `check_errors`. Other checks continue. Native review includes relative and absent OpenAPI servers, package-free RPCs and simple Proto and Avro field types. Inspect candidates separately. Passing the gate says nothing about unsupported contract formats.
 
 ### Filter review suggestions in shadow mode
 

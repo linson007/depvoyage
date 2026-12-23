@@ -62,6 +62,14 @@ class Application:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             raise ValueError("HTTP only")
+
+        async def reject(status, headers=()):
+            try:
+                await asyncio.to_thread(gateway.audit, self.paths[2], None, {}, "rejected", 0)
+            except OSError:
+                return await respond(send, 503)
+            return await respond(send, status, headers=headers)
+
         headers = {}
         for key, value in scope["headers"]:
             name = key.decode("latin1").lower()
@@ -72,14 +80,14 @@ class Application:
                 "mcp-protocol-version",
                 "content-type",
             ):
-                return await respond(send, 400)
+                return await reject(400)
             headers[name] = value.decode("latin1")
         if headers.get("host", "").lower() != self.host or headers.get("origin", self.origin) != self.origin:
-            return await respond(send, 403)
+            return await reject(403)
         path = scope["path"]
         method = scope["method"]
         if scope.get("query_string"):
-            return await respond(send, 400)
+            return await reject(400)
         if path in (DISCOVERY, DISCOVERY + "/mcp") and method == "GET":
             return await respond(
                 send,
@@ -92,22 +100,22 @@ class Application:
                 },
             )
         if path != "/mcp":
-            return await respond(send, 404)
+            return await reject(404)
         if method != "POST":
-            return await respond(send, 405, headers=[(b"allow", b"POST")])
+            return await reject(405, headers=[(b"allow", b"POST")])
         if headers.get("mcp-protocol-version", VERSION) != VERSION:
-            return await respond(send, 400)
+            return await reject(400)
         if headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
-            return await respond(send, 415)
+            return await reject(415)
         accepted = {t.split(";")[0].strip().lower() for t in headers.get("accept", "").split(",")}
         if not {"application/json", "text/event-stream"} <= accepted:
-            return await respond(send, 406)
+            return await reject(406)
         try:
             request = await asyncio.wait_for(request_body(receive), timeout=5)
         except OverflowError:
-            return await respond(send, 413)
+            return await reject(413)
         except (ValueError, RecursionError, asyncio.TimeoutError):
-            return await respond(send, 400)
+            return await reject(400)
         scheme, _, value = headers.get("authorization", "").partition(" ")
         token = value if scheme.lower() == "bearer" else None
         reply = await asyncio.to_thread(

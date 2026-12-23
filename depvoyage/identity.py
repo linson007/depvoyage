@@ -1,5 +1,6 @@
 """Offline resource-server checks for access tokens from one trusted issuer."""
 
+import hashlib
 import json
 import os
 from urllib.parse import urlsplit
@@ -9,7 +10,7 @@ import jwt
 SCOPE = "depvoyage:read"
 
 
-def folders_for_token(policy, token):
+def folders_for_token(policy, token, principal=None):
     """All trust material is operator-supplied. JWT headers never select a network location."""
     if not isinstance(policy, dict) or set(policy) != {"issuer", "audience", "subjects", "jwks"}:
         raise ValueError("Invalid issuer policy")
@@ -62,16 +63,18 @@ def folders_for_token(policy, token):
         raise PermissionError("Missing identity")
     if not all(type(claims[k]) is int for k in ("iat", "exp")) or claims["exp"] <= claims["iat"]:
         raise PermissionError("Invalid lifetime")
+    if principal is not None:
+        principal["caller_id"] = hashlib.sha256(json.dumps([issuer, claims["sub"]]).encode()).hexdigest()
     return policy["subjects"][claims["sub"]]
 
 
-def verify(path, token, check_file, unique, *, resource=None, issuer=None):
+def verify(path, token, check_file, unique, *, resource=None, issuer=None, principal=None):
     try:
         with path.open() as handle:
             check_file(os.fstat(handle.fileno()))
             policy = json.load(handle, object_pairs_hook=unique)
         if resource is not None and (policy["audience"] != resource or policy["issuer"] != issuer):
             raise PermissionError("Unexpected resource policy")
-        return folders_for_token(policy, token)
+        return folders_for_token(policy, token, principal)
     except (jwt.PyJWTError, ValueError, TypeError, AttributeError, KeyError, OverflowError) as exc:
         raise PermissionError("Invalid access grant") from exc

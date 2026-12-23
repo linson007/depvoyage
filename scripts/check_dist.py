@@ -70,12 +70,12 @@ from importlib.resources import files
 from importlib.metadata import version
 import depvoyage
 assert depvoyage.__version__ == version('depvoyage')
-for asset in ('dashboard.html', 'compiler/analyze.cjs', 'compiler/AnalyzeJava.java',
+for asset in ('web.html', 'web.css', 'web.js', 'sample.jsonl', 'sample.incident.jsonl', 'dashboard.html', 'compiler/analyze.cjs', 'compiler/AnalyzeJava.java',
               'compiler/analyze_go.go', 'compiler/package-lock.json', 'compiler/package.json'):
     assert files('depvoyage').joinpath(asset).is_file(), asset
 """,
         )
-        for cmd in ("depvoyage", "depvoyage-sync", "depvoyage-gateway"):
+        for cmd in ("depvoyage", "depvoyage-web", "depvoyage-sync", "depvoyage-gateway"):
             run(cmd, "--help")
         run("python", "-I", "-m", "depvoyage.providers", "--help")
         fixture = root / "example"

@@ -703,9 +703,14 @@ def bindings(path, tree, versions, unreachable=(), loops=None, *, module,
     """A key contains the permission scope, dotted symbol and argument slot."""
     parts = list(PurePosixPath(path).with_suffix("").parts)
     unit = parts.pop(0) if len(parts) > 1 else ""
+    if len(parts) > 1 and parts[0] == "src":
+        parts.pop(0)
     package = parts[:-1]
     if parts[-1] == "__init__":
         parts.pop()
+        for name, target in imports(tree.body, package, unit).items():
+            if target:
+                yield unit + "/" + ".".join(target), "reexport", unit + "/" + ".".join([*parts, name]), 1
     yield from class_bindings(path, tree, unit, parts)
     for fn in tree.body:
         if not isinstance(fn, (*FUNCTION, ast.ClassDef)):
@@ -731,6 +736,17 @@ def bindings(path, tree, versions, unreachable=(), loops=None, *, module,
             for parts_ in imports([stmt], package, unit).values():
                 if parts_:
                     yield unit + "/@export:" + ".".join(parts_), "imports_symbol", "python:" + path, stmt.lineno
+    absolute_roots = {
+        root.split(".")[0]
+        for stmt in tree.body
+        for root in (
+            [stmt.module]
+            if isinstance(stmt, ast.ImportFrom) and not stmt.level and stmt.module
+            else [a.name for a in stmt.names]
+            if isinstance(stmt, ast.Import)
+            else []
+        )
+    }
     aliases = imports(tree.body, package, unit)
     if not aliases:
         return
@@ -839,6 +855,10 @@ def bindings(path, tree, versions, unreachable=(), loops=None, *, module,
                 continue
             symbol = unit + "/" + name
             yield symbol, "py_calls", caller, node.lineno
+            # Absolute, checkout-qualified imports may name a sibling repository.
+            repo, sep, qualified = name.partition(".")
+            if sep and "." in qualified and repo != unit and repo in absolute_roots:
+                yield repo + "/" + qualified, "py_calls", caller, node.lineno
             args = list(enumerate(node.args)) + [(kw.arg, kw.value) for kw in node.keywords if kw.arg]
             for slot, value in args:
                 if isinstance(value, (ast.Name, ast.Attribute)):
@@ -862,6 +882,16 @@ def bindings(path, tree, versions, unreachable=(), loops=None, *, module,
                 yield symbol, "py_result", f"value:{caller}:{result}", node.lineno
 
 
+def resolve_exports(db):
+    """Refresh one-hop package exports without copying caller facts across folder grants."""
+    db.execute("DELETE FROM bindings WHERE role='alias_definition'")
+    db.execute("""INSERT INTO bindings
+        SELECT DISTINCT d.path,e.node,'alias_definition',d.node,d.line FROM bindings e
+        JOIN bindings d ON d.symbol=e.symbol AND d.role='definition'
+        WHERE e.role='reexport' AND e.node!=e.symbol
+        AND NOT EXISTS (SELECT 1 FROM bindings b WHERE b.symbol=e.node AND b.role='definition')""")
+
+
 def neighbors(db, node):
     # Use two indexed scans rather than re-parsing transitive callers at refresh.
     for side in ("r", "d"):
@@ -869,8 +899,8 @@ def neighbors(db, node):
             f"""SELECT r.node,r.role,d.node,r.path,r.line,f.digest,d.path,d.line,g.digest
                             FROM bindings r JOIN bindings d ON d.symbol=r.symbol
                             JOIN files f ON f.path=r.path JOIN files g ON g.path=d.path
-                            WHERE d.role='definition' AND r.role IN ('py_calls','py_receiver','py_argument','py_result') AND {side}.node=?
-                            ORDER BY r.path,r.line,d.path,d.line LIMIT 101""",
+                            WHERE d.role IN ('definition','alias_definition') AND r.role IN ('py_calls','py_receiver','py_argument','py_result') AND {side}.node=?
+                            ORDER BY r.path,r.line,d.path,d.line LIMIT 5001""",
             (node,),
         )
         for src, rel, dst, *location in rows:

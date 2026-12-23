@@ -105,3 +105,27 @@ class AccessTests(unittest.TestCase):
         self.assertIn("error", result)
         self.policy.chmod(0o666)
         self.assertIn("error", self.invoke(intent="inventory"))
+
+    def test_idle_connections_and_rejected_messages(self):
+        idle = [gateway.connect(self.address) for _ in range(16)]
+        try:
+            with gateway.connect(self.address, timeout=2) as conn:
+                conn.sendall(b'{"id":1,"jsonrpc":"2.0","method":"ping"}\n')
+                self.assertIn(b"result", conn.recv(4096))
+            with gateway.connect(self.address, timeout=2) as conn:
+                conn.sendall(b"bad\n")
+                self.assertIn(b"Invalid request", conn.recv(4096))
+            self.assertEqual(json.loads(self.log.read_text().splitlines()[-1])["outcome"], "rejected")
+        finally:
+            for conn in idle:
+                conn.sendall(b'{"method":"notifications/initialized","jsonrpc":"2.0"}\n')
+                conn.recv(1)
+                conn.close()
+
+    def test_unexpected_failure_is_audited(self):
+        from unittest.mock import patch
+
+        with patch.object(engine, "dispatch", side_effect=RuntimeError("sensitive")):
+            result = gateway.authorized(self.db, self.policy, self.log, self.uid, {"id": 1, "method": "ping"})
+        self.assertIn("error", result)
+        self.assertEqual(json.loads(self.log.read_text())["outcome"], "error")
