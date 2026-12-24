@@ -1,12 +1,20 @@
 # Project updates
 
-## Unreleased · Choose which repositories to index
+## v0.4.0 · Repository selection and incident investigation
+
+Upgrade a PyPI tool installation with `uv tool upgrade depvoyage`. Run `depvoyage --version` to confirm `0.4.0`.
+
+### Choose which repositories to index
 
 [Select folders during setup](README.md#choose-what-to-index) and follow each repository as DepVoyage scans and indexes it. The private index remembers your choices across CLI and dashboard refreshes. Run `depvoyage init --reconfigure` to change them. For unattended setup, use `--repos-only`, repeat `--only` for a fixed list or repeat `--exclude` to skip directory names at any depth. Use `--all-folders` to restore the default scope.
 
-## Unreleased · Guided incident investigation
+### Guided incident investigation
 
 Use [`explain_root_cause`](architecture/INVESTIGATION.md#guided-investigation) to follow failures through parent spans, inspect possible source and Kubernetes workload links, and compare competing explanations. Four companion CLI and MCP tools let an agent review candidates individually. Existing indexes need no schema migration for this change. The [PRAXIS replay utility](architecture/EVALUATION.md#praxis-labels-and-captured-traces) audits published labels and scores separately captured traces.
+
+### Trace dependencies across revisions
+
+[Compare changes and deployed revisions](architecture/CONTEXT.md) with incident routing, SCIP call evidence and retrieval tailored to the task. The [interactive comparison](https://linson007.github.io/depvoyage/compare.html) shows how native evidence, Graphify and Repowise affect the same fixture queries.
 
 ## v0.3.0 · Local dashboard and index format 32
 
