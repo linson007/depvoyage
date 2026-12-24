@@ -108,7 +108,7 @@ The browser opens a private loopback link. Keep the terminal running. If the bro
 
 1. In **Commerce demo**, select **Try impact analysis** and submit the example. Inspect the blocked warehouse release and the carrier call that still needs confirmation.
 2. Open **Incidents** and select the staging trace. Find the 504 and the source line that calls the warehouse. In **Dependency graph**, select a node for evidence or copy its ID to trace a path.
-3. Choose **Add repository** and enter a full local path. For a parent directory with unrelated files, run [the CLI picker](#choose-what-to-index) first. Adding a new root directly from the dashboard includes all supported files with standard skips. Each added root has a separate index. Check **Index health** and **Skipped inputs** before trusting empty results.
+3. Choose **Add workspace** and enter a full local path. For a parent directory with unrelated files, run [the CLI picker](#choose-what-to-index) first. Adding a new root directly from the dashboard includes all supported files with standard skips. Each added root has a separate index. Under **Manage → Workspaces**, expand a workspace’s Git repository list to see file counts and errors from the last refresh. Reindex older workspaces once to populate the list. Check **Index health** and **Skipped inputs** before trusting empty results.
 4. For Java, Kotlin, Go, JavaScript, TypeScript and YAML, include the [optional language parsers](#install-it-yourself). Restart the dashboard after installing parsers and refresh the repository to update coverage.
 5. **Integrations** provides the MCP configuration and imports Graphify or Repowise exports. Verify the export was built from the exact same files before attesting it. Repeat after changes.
 

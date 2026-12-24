@@ -31,7 +31,7 @@ const pages = {
   api: ["API & events", "m8 6-6 6 6 6m8-12 6 6-6 6M14 3l-4 18"],
   traces: ["Incidents", "M2 12h5l3-9 4 18 3-9h5"],
   search: ["Code search", "M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0m-2 6 6 6"],
-  repos: ["Repositories", "M2 5h8l2 3h10v12H2zM2 11h20"],
+  repos: ["Workspaces", "M2 5h8l2 3h10v12H2zM2 11h20"],
   tools: ["Integrations", "M9 4v4m6-4v4M6 8h12v3a6 6 0 0 1-12 0zM12 17v5"],
 };
 const icon = (id) =>
@@ -234,7 +234,7 @@ function setupGuide() {
     ? ""
     : '<ol><li>' +
       (key === "demo"
-        ? jump("repos", "Add a local repository") + " or run <code>depvoyage init</code> in your project."
+        ? jump("repos", "Add a local workspace") + " or run <code>depvoyage init</code> in your project."
         : jump("repos", "Refresh after edits") + " or keep <code>depvoyage refresh --watch</code> running in your project.") +
       "</li>" +
       "<li>Check Index health below for skipped files and parser errors.</li>" +
@@ -320,20 +320,36 @@ function overview(items) {
     )
   );
 }
-function repositories() {
+function checkoutList(id) {
+  const { unavailable, repositories, indexed } = info.workspaces[id];
+  if (unavailable) return note("Index unavailable. Try reindexing this workspace.", "warn");
+  if (!repositories) return "<p>Reindex this workspace to see its Git repositories.</p>";
+  const entries = Object.entries(repositories);
+  const stamp = indexed ? "<p>Last indexed " + esc(new Date(indexed).toLocaleString()) + "</p>" : "";
+  if (!entries.length) return stamp + "<p>No Git checkouts in the indexed selection. See Overview for indexed folders.</p>";
+  return stamp + `<details open><summary>${entries.length} Git ${entries.length === 1 ? "repository" : "repositories"}</summary>
+    <div class="checkouts">${entries.map(([path, { files, errors }]) => {
+      const status = errors
+        ? badge(errors + (errors === 1 ? " error" : " errors"), "bad")
+        : files ? badge("Indexed", "good") : badge("No supported files");
+      return `<div class="row list"><b>${esc(path === "." ? label(id) + " (root)" : path)}</b>
+        <span>${esc(files)} ${files === 1 ? "file" : "files"}　${status}</span></div>`;
+    }).join("")}</div></details>`;
+}
+function workspaces() {
   return (
     panel(
-      "Add a local repository",
+      "Add a local workspace",
       "<p>Enter a project folder or the parent of several checkouts for cross-repository analysis. Indexing stores searchable source and excerpts privately on this computer. Only add trusted folders.</p>" +
         "<p>To leave out documents or other folders, run <code>depvoyage init --reconfigure</code> in the project folder first. Reindex keeps your saved selection.</p>" +
         form("add", prompt("path", "~/projects/my-service"), "Add & index"),
     ) +
     panel(
-      "Your repositories",
+      "Your workspaces",
       Object.entries(info.repos)
         .map(
           ([id, path]) =>
-            `<div class="row list"><div><b>${esc(label(id))}</b><p>${esc(path)}</p></div><div><button data-open="${id}">Open</button> <button data-refresh="${id}">Reindex</button> <button data-remove="${id}">Remove</button></div></div>`,
+            `<div class="list"><div class="row"><div><b>${esc(label(id))}</b><p>${esc(path)}</p></div><div><button data-open="${id}">Open</button> <button data-refresh="${id}">Reindex</button> <button data-remove="${id}">Remove</button></div></div>${checkoutList(id)}</div>`,
         )
         .join("") ||
         "<p>Start with the commerce demo or add your first local folder above.</p>",
@@ -362,7 +378,7 @@ function tools() {
               "</p>"
             : "<p>No active export in this index.</p>") +
             (key === "demo"
-              ? "<p>Add a repository to connect exports.</p>"
+              ? "<p>Add a workspace to connect exports.</p>"
               : form(
                   provider,
                   '<label><input type="checkbox" name="attest" required> I verified this export matches these indexed files.</label>' +
@@ -391,7 +407,7 @@ async function render(id = "home", filter = "") {
   $("#error").textContent = "";
   dialog.close();
   view.textContent = "Reading index…";
-  const data = await api("summary");
+  const data = await api("summary", { workspaces: id === "repos" });
   if (serial !== token) return;
   info = data;
   project.innerHTML = Object.keys({ demo: "", ...info.repos })
@@ -412,7 +428,7 @@ async function render(id = "home", filter = "") {
     impact:
       "Describe a change to find affected teams, files and external systems.",
     traces: "Select an indexed trace to inspect the failure and its callers.",
-    repos: "Manage the folders indexed on this computer.",
+    repos: "Each workspace shares one index across its repositories.",
     tools: "Connect local exports and coding agents.",
   };
   let body = "";
@@ -455,7 +471,7 @@ async function render(id = "home", filter = "") {
       ) +
       '<div id="pathResult"></div>' +
       body;
-  if (id === "repos") body = repositories();
+  if (id === "repos") body = workspaces();
   if (id === "tools") body = tools();
   if (id === "search")
     body = panel(
@@ -565,7 +581,10 @@ document.onclick = async (e) => {
       b.disabled = true;
       b.textContent = "Indexing…";
       await api("refresh", {}, "", d.refresh);
-      if (token === serial) await select(d.refresh);
+      if (token === serial) {
+        if (page === "repos") await render("repos");
+        else await select(d.refresh);
+      }
     }
     if (d.copy) {
       await navigator.clipboard.writeText(d.copy);

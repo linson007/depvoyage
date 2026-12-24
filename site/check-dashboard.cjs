@@ -73,11 +73,22 @@ async function check() {
     await click("form button");
     await page.waitForSelector("#results pre");
     await route("repos");
-    await page.fill("form input", path.join(root, "example"));
+    const workspace = path.join(home, "depvoyage_testing");
+    const repos = ["api", "batch", "consumer"];
+    for (const repo of repos) {
+      fs.mkdirSync(path.join(workspace, repo, ".git"), { recursive: true });
+      fs.writeFileSync(path.join(workspace, repo, "main.py"), "pass");
+    }
+    fs.cpSync(path.join(root, "example"), path.join(workspace, "examples"), { recursive: true });
+    await page.fill("form input", workspace);
     await click("form button");
     await click("[data-refresh]");
     await page.waitForSelector(".canvas");
     await route("repos");
+    assert.deepEqual(await page.locator(".checkouts b").allTextContents(), repos);
+    fs.writeFileSync(path.join(workspace, "api", "extra.py"), "pass");
+    await click("[data-refresh]");
+    await page.locator(".checkouts").getByText(/2 files/).waitFor();
     page.on("dialog", (d) => d.accept());
     await click("[data-remove]");
     await page.waitForSelector(".canvas");

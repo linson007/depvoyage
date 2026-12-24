@@ -1,5 +1,9 @@
 # Project updates
 
+## v0.6.0 · Workspace repositories in the dashboard
+
+Open **Manage → Workspaces** to see the Git repositories in each shared index, their file counts and errors, and the last workspace refresh time. Nested checkouts count their own files. After upgrading, restart the dashboard and click **Reindex** once for each existing workspace to populate the list. Your saved folder selection stays in place.
+
 ## v0.5.0 · Assistant setup and indexing progress
 
 [Choose several assistants](README.md#connect-a-coding-agent) with the keyboard, preview project settings and check existing entries with `depvoyage connect --status`. When a matching entry exists, `init` skips the assistant prompt. Repository progress includes file counts, elapsed time and the percentage of checkouts processed. The workspace summary shows coverage and next steps.

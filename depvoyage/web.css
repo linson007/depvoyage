@@ -357,6 +357,19 @@ p {
 .list:last-child {
   border: 0;
 }
+.checkouts {
+  margin: 8px 0 0 6px;
+  padding-left: 16px;
+  border-left: 2px solid var(--line);
+  font-size: 14px;
+}
+.checkouts .list {
+  padding: 8px 0;
+}
+.list details {
+  border: 0;
+  padding-bottom: 0;
+}
 button.list {
   width: 100%;
   border-radius: 0;

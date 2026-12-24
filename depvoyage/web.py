@@ -97,6 +97,22 @@ class Workspace:
             sample(Path(tmp))
             self.index("demo", Path(tmp))
 
+    def workspace_details(self, key):
+        path = self.home / (key + ".sqlite")
+        try:
+            with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+                metadata = dict(
+                    db.execute(
+                        "SELECT key,value FROM metadata WHERE key IN ('refreshed_at','checkout_stats')"
+                    )
+                )
+                return {
+                    "indexed": metadata.get("refreshed_at"),
+                    "repositories": json.loads(metadata.get("checkout_stats", "null")),
+                }
+        except (sqlite3.Error, ValueError):
+            return {"unavailable": True}
+
     def selection(self, key):
         path = self.home / (key + ".sqlite")
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
@@ -143,7 +159,7 @@ class Workspace:
         if action == "summary" and self.catalog.exists():
             self.repos = json.loads(self.catalog.read_text())
         if key != "demo" and key not in self.repos:
-            raise ValueError("Repository unavailable. Switch projects.")
+            raise ValueError("Workspace unavailable. Switch workspaces.")
         path = self.home / (key + ".sqlite")
         if action == "import" and key != "demo":
             from depvoyage.providers import ingest
@@ -156,7 +172,10 @@ class Workspace:
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
             db.execute("BEGIN")
             if action == "summary":
-                return dict(summary(db, path), repos=self.repos)
+                result = dict(summary(db, path), repos=self.repos)
+                if isinstance(args, dict) and args.get("workspaces"):
+                    result["workspaces"] = {k: self.workspace_details(k) for k in result["repos"]}
+                return result
             if action in ("links", "api"):
                 clause = ""
                 if action == "api":

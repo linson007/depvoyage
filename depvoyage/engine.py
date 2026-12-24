@@ -293,7 +293,7 @@ def index(
         if git_mode or not fast:
             db.execute("DELETE FROM file_stats")
         if git_mode:
-            db.execute("DELETE FROM metadata WHERE key='skipped'")
+            db.execute("DELETE FROM metadata WHERE key IN ('skipped','checkout_stats')")
             changed, removed = refresh_git(db, root, compilers, java_modules, pins, skip, checkouts)
             added, expired = springdoc.refresh(db, generated)
             changed += added
@@ -389,10 +389,24 @@ def refresh_files(
     units = {}
     dirty = set()
     skipped = {"folders": {}, "unsupported_files": 0}
-    for file in sources(root, skipped, skip, progress=progress, only=only):
+    checkouts = {}
+
+    def register(directory):
+        checkouts[str(directory)] = {"files": 0, "errors": 0}
+
+    def count(path, field):
+        # Attribute each file to the nearest checkout, including a workspace root.
+        directory = path.rpartition("/")[0]
+        while directory and directory not in checkouts:
+            directory = directory.rpartition("/")[0]
+        if stats_row := checkouts.get(directory or "."):
+            stats_row[field] += 1
+
+    for file in sources(root, skipped, skip, progress=progress, only=only, on_repo=register):
         path = str(file.relative_to(root))
         if not file.is_file() or file.is_symlink() or root not in file.resolve().parents:
             continue
+        count(path, "files")
         if progress:
             progress.file()
         try:
@@ -452,6 +466,9 @@ def refresh_files(
         clear(db, path)
     for unit in sorted(dirty):
         changed += store_compiled(db, units.get(unit, {}), compilers[unit[0]])
+    for (path,) in db.execute("SELECT path FROM files WHERE error IS NOT NULL"):
+        count(path, "errors")
+    db.execute("INSERT OR REPLACE INTO metadata VALUES('checkout_stats',?)", (json.dumps(checkouts),))
     return changed, len(old)
 
 

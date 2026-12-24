@@ -85,6 +85,39 @@ class SetupTests(unittest.TestCase):
             engine.index(fresh, self.root, code=True)
             self.assertEqual(summary["suggestions"], onboarding.suggestions(fresh))
 
+    def test_dashboard_workspace_checkouts(self):
+        for name in ("api", "batch", "consumer", "ignored"):
+            (self.root / name / ".git").mkdir(parents=True)
+            (self.root / name / "main.py").write_text("pass")
+        (self.root / "docs").mkdir()
+        (self.root / "docs/example.py").write_text("pass")
+        self.cli("init", "--yes", "--exclude", "ignored")
+        workspace = web.Workspace(self.home, demo=False)
+        (key,) = workspace.repos
+
+        def details():
+            return workspace.run("summary", key, args={"workspaces": True})["workspaces"][key]
+
+        self.assertTrue(details()["indexed"])
+        self.assertEqual(
+            details()["repositories"],
+            {name: {"files": 1, "errors": 0} for name in ("api", "batch", "consumer")},
+        )
+        with closing(sqlite3.connect(self.home / (key + ".sqlite"))) as db:
+            db.execute("DELETE FROM metadata WHERE key='checkout_stats'")
+            db.commit()
+        self.assertIsNone(details()["repositories"])
+        (self.root / ".git").mkdir()
+        (self.root / "api/lib").mkdir()
+        (self.root / "api/lib/.git").write_text("gitdir: ../worktrees/lib")
+        (self.root / "api/lib/broken.py").write_text("def invalid(")
+        workspace.run("refresh", key)
+        repos = details()["repositories"]
+        self.assertEqual(repos["."], {"files": 2, "errors": 0})
+        self.assertEqual(repos["api"], {"files": 1, "errors": 0})
+        self.assertEqual(repos["api/lib"], {"files": 1, "errors": 1})
+        self.assertNotIn("ignored", repos)
+
     def test_repository_progress(self):
         api = self.root / "api"
         ui = self.root / "apps" / "ui"
