@@ -48,9 +48,10 @@ export function home({ repo, esc }, count, latest, comparison) {
       <div class="eyebrow">Local dashboard</div>
       <h2 id="dashboard-title">Follow an order through the code.</h2>
       <p>Start with the sample workspace. Select a node to see the source line, then try a partial cancellation to find the warehouse rule that blocks it.</p>
-      <p>After installing DepVoyage, run this command to open the dashboard in your browser. Select Commerce demo to try it without indexing your code.</p>
+      <p>Run this command to open the dashboard. Choose Commerce demo to try it without indexing your code.</p>
       <pre><code>depvoyage web</code></pre>
-      <a href="docs.html#open-the-local-dashboard">Connect your repositories ${arrow}</a>
+      <a href="docs.html#open-the-local-dashboard">Open the local dashboard ${arrow}</a>
+      <p>Under <strong>Manage → Workspaces</strong>, refresh one checkout while you browse the last completed index. <a href="docs.html#refresh-individual-repositories">Refresh individual repositories ${arrow}</a></p>
     </div>
     <a class="preview" href="dashboard.png">
       <img src="dashboard.png" width="1350" height="890" alt="Commerce demo overview showing the order cancellation route branching into shipping and warehouse services" />

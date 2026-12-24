@@ -12,15 +12,25 @@ Run these steps in the user's trusted project on macOS or Linux. Stay local. Nev
 
 For one checkout, use the client command below. For a requested multi-repository workspace, run from the parent directory. Check `depvoyage init --help` for the folder options before using them. Without a saved selection or filter, `--yes` includes all supported files, including loose documents.
 
-- To include only immediate Git checkouts, use `depvoyage init --yes --repos-only --client codex`, substituting the current client. New immediate checkouts join on refresh.
+- To include only immediate Git checkouts, use `depvoyage init --yes --repos-only --client codex`, substituting the current client. New immediate checkouts join on the next full refresh.
 - For named folders, append `--only api --only billing` to the client command, using the requested top-level names. Include `--only .` only if root files belong in the index.
 - To skip directory names at every depth, use `--exclude docs --exclude archives` instead. This also skips matching folders inside repositories.
 
 Preserve any saved selection unless the user requests a change. An explicit filter replaces it. If the installed CLI lacks a requested filter, do not silently index a broader folder. For interactive setup, `depvoyage init --reconfigure` opens the picker. The private index keeps the selection across CLI and dashboard refreshes.
 
+## Refresh a workspace
+
+Run commands from the same workspace root used for setup. For example, if `api`, `batch` and `consumer` are Git checkouts under `depvoyage_testing`, run these commands from `depvoyage_testing`.
+
+- Use `depvoyage refresh --repo api` when only the API changed. Repeat `--repo` for other changed checkouts, as in `depvoyage refresh --repo api --repo consumer`. Other checkouts retain their last indexed contents, including nested repositories.
+- Use `depvoyage refresh` for changes to the checkout layout, parser installation or loose workspace files, or when the scope is uncertain.
+- Selective refresh requires v0.7.0 or later. Check `depvoyage refresh --help` for available flags. Use the automatic worker count by default or pass `--parallel 4` to choose four parsing workers.
+
+In **Manage → Workspaces**, choose **Reindex** next to one checkout or **Reindex all** for the workspace. If a refresh is already running, check its progress there. Queries continue to use the last committed index until the update completes.
+
 ## Upgrade an existing installation
 
-When the user requests an upgrade, check `depvoyage --version` and the original installer. For uv tool installations on v0.4.0 or earlier, use `uv tool upgrade depvoyage`. From v0.4.1 onward, use `depvoyage upgrade` or `depvoyage update`. For pipx, use `pipx upgrade depvoyage`. Verify the version afterward and remind the user to restart any running dashboard or MCP processes.
+When the user requests an upgrade, check `depvoyage --version` and the original installer. For uv tool installations on v0.4.0 or earlier, use `uv tool upgrade depvoyage`. From v0.4.1 onward, use `depvoyage upgrade` or `depvoyage update`. For pipx, use `pipx upgrade depvoyage`. Verify the version afterward. Restart any running dashboard, watch and MCP processes with the updated installation. Run a full refresh from the workspace root.
 
 ## Install from PyPI
 
