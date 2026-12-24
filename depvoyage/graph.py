@@ -3,6 +3,7 @@
 import json
 import re
 from collections import deque
+from datetime import datetime, timezone
 from itertools import chain
 
 from depvoyage import investigation, py_links, regions
@@ -21,7 +22,7 @@ from depvoyage.planning import (
 )
 from depvoyage.semantic import discover
 
-REVERSE = {"consumes", "handles", "mentions"}
+REVERSE = {"consumes", "handles", "mentions", "java_overrides"}
 PROVENANCE = {
     "scip_calls": "compiler",
     "scip_references": "compiler",
@@ -60,7 +61,9 @@ PROVENANCE = {
             "declares_type",
         )
     },
-    **{key: "compiler" for key in ("java_calls", "java_flows", "java_returns")},
+    **{key: "compiler" for key in ("java_calls", "java_flows", "java_returns", "java_overrides")},
+    **{key: "compiler" for key in ("uses_symbol", "defined_in")},
+    "internally_calls": "inferred",
     **{key: "compiler" for key in ("go_calls", "go_flows", "go_returns")},
     "implemented_by": "inferred",
     "mentions": "documented",
@@ -296,6 +299,37 @@ def unresolved_calls(db, suffix=".ts"):
         if len(samples) == 25:
             break
     return {"count": total, "samples": samples, "truncated": total > len(samples)}
+
+
+def file_history(db, path, limit=10):
+    """List recent commits that changed a file, or any file below a folder ending in /."""
+    if path.endswith("/"):
+        where, values = "path>=? AND path<?", (path, path[:-1] + "0")
+    else:
+        where, values = "path=?", (path,)
+    rows = db.execute(
+        f"""SELECT commit_id,max(at),max(subject),count(*),min(path) FROM history WHERE {where}
+            GROUP BY commit_id,substr(path,1,instr(path,'/')) ORDER BY 2 DESC,1 LIMIT ?""",
+        (*values, limit + 1),
+    ).fetchall()
+    known = db.execute(f"SELECT 1 FROM files WHERE {where} LIMIT 1", values).fetchone()
+    return {
+        "path": path,
+        "status": "ok" if rows else "no_recorded_history" if known else "unknown_path",
+        "commits": [
+            {
+                "commit": commit,
+                "committed_at": datetime.fromtimestamp(at, timezone.utc).isoformat(),
+                "untrusted_subject": subject,
+                "files": count,
+                "example": example,
+            }
+            for commit, at, subject, count, example in rows[:limit]
+        ],
+        "truncated": len(rows) > limit,
+        "scope": "Up to 200 recent non-merge commits per repository and 20 per file, ending at the indexed "
+        "commit. A shallow clone has less. A recent change is a lead, not a cause.",
+    }
 
 
 def skipped_inputs(db):
@@ -561,6 +595,12 @@ TOOLS = [
         [],
     ),
     tool(
+        file_history,
+        "List recent commits for a file, or for a folder ending in /. Useful before blaming a deployment.",
+        {"path": STRING, "limit": TOP_K},
+        ["path"],
+    ),
+    tool(
         index_status,
         "Check refresh time, visible revisions, parse errors and unresolved TypeScript, Java and Go calls.",
         {},
@@ -775,6 +815,7 @@ FUNCTIONS = {
         impact_summary,
         list_services,
         package_usage,
+        file_history,
         plan_business_change,
         explore_dependencies,
         provider_status,
@@ -822,6 +863,7 @@ def restrict(db, prefixes):
             "file_stats",
             "occurrences",
             "chunks",
+            "history",
             "spring_settings",
             "spring_specs",
         ):

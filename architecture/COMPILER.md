@@ -59,7 +59,7 @@ Use `python3 -m unittest tests.test_py_links -v` to check aliases, parameter sha
 
 ## Python symbol impact
 
-Reindex with format 33 before using the new bindings. Supply an exact path relative to the index root and a function, class or method name. For example, in a checkout containing `shop/client.py` and `shop/api.py`, run the following commands.
+Reindex with format 34 before using the new bindings. Supply an exact path relative to the index root and a function, class or method name. For example, in a checkout containing `shop/client.py` and `shop/api.py`, run the following commands.
 
 ```sh
 depvoyage --db index.sqlite python_impact shop/client.py Client
@@ -152,7 +152,7 @@ The indexer checks that each compiler invocation covers one language and one top
 
 Each language follows the TypeScript evidence contract above. The total counts every visited unresolved source site once, including nested calls and repeated calls on one line. Argument and return analysis do not count sites again. Each file retains its first 25 samples in syntax traversal order. Status filters by repository and language before summing counts and taking up to 25 samples in path order. Each report sets `truncated` when its count exceeds the returned sample size. Any truncated visible report also sets the overall flag. Gaps add no edges, parse errors or `unresolved_targets`.
 
-- Java counts method invocations without a local method body selected by javac. Local overloads use the selected signature. Abstract and native methods have `no_body`. Missing symbols and methods outside the snapshot, including JDK methods, have `no_declaration`. Constructor calls, method references and synthetic invocations such as implicit `super()` are excluded.
+- Java counts method invocations with no declaration in the snapshot. Local overloads use the selected signature. A call to an interface, abstract or native method links to that declaration, and `java_overrides` links each implementation to it. Impact then follows a changed implementation to callers of the interface. This lists every possible implementation, not the one chosen at run time. Missing symbols and methods outside the snapshot, including JDK methods, have `no_declaration`. Constructor calls, method references and synthetic invocations such as implicit `super()` are excluded.
 - Go counts calls in parsed non-test files, including package initializers and function literals. Only named function bodies supply caller scopes for graph edges. Direct functions and concrete methods require a local body. Interface methods and bodyless functions have `no_body`. Missing identifiers or selectors have `no_declaration`. Function variables, indexed function values and other indirect calls have `unsupported_declaration`. A bracketed call resolves only when go/types confirms instantiation. Samples can name the base identifier of an indexed expression. Built-ins and conversions recognized by go/types are excluded.
 
 Locations use normalized line endings and one-based UTF-16 columns. Supply the sample's path, line and original file digest to `get_evidence`. Editing that file invalidates the digest. Editing a different declaration can change the result while the caller digest stays the same. Compiler recovery can miss calls or misclassify incomplete code, especially conversions involving unknown types. Counts describe static resolution within the supplied snapshot and cannot establish runtime dispatch.

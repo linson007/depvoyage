@@ -138,6 +138,44 @@ def link_calls(db, prefix, commit, path):
         stack.extend((child, caller) for child in node.named_children)
 
 
+def symbol_key(symbol):
+    """Drop the version, so a consumer on an older release still matches the provider."""
+    fields = symbol.split(" ", 4)
+    if len(fields) != 5 or "." in fields[1:3] or fields[2] in ("", "jdk") or not fields[4]:
+        return None
+    return f"symbol:{fields[1]} {fields[2]} {fields[4]}"
+
+
+def link_symbols(db, prefix):
+    """Join published symbols across repositories. Uses inside the defining repository stay local."""
+    db.execute("""CREATE TRIGGER IF NOT EXISTS discard_symbol_links AFTER DELETE ON occurrences
+                  BEGIN DELETE FROM edges WHERE path=OLD.path AND rel IN ('uses_symbol','defined_in'); END""")
+    defined, used = {}, {}
+    for path, line, symbol, role in db.execute(
+        "SELECT path,line,symbol,role FROM occurrences WHERE prefix=? ORDER BY path,line", (prefix,)
+    ):
+        key = symbol_key(symbol)
+        if key and role in ("definition", "reference"):
+            (defined if role == "definition" else used).setdefault((key, path), line)
+    db.execute(
+        """DELETE FROM edges WHERE rel IN ('uses_symbol','defined_in')
+           AND path IN (SELECT path FROM occurrences WHERE prefix=?)""",
+        (prefix,),
+    )
+    own = {key for key, _ in defined}
+    db.executemany(
+        "INSERT INTO edges VALUES(?,?,?,?,?)",
+        [
+            *((path, key, "defined_in", "file:" + path, line) for (key, path), line in defined.items()),
+            *(
+                (path, "file:" + path, "uses_symbol", key, line)
+                for (key, path), line in used.items()
+                if key not in own
+            ),
+        ],
+    )
+
+
 def ingest(db, document, prefix, commit, *, replace=False):
     from depvoyage.engine import require_current_index
 
@@ -177,6 +215,7 @@ def ingest(db, document, prefix, commit, *, replace=False):
             raise ValueError("No usable SCIP occurrences matched the indexed checkout")
         for path in matched:
             link_calls(db, prefix, commit, path)
+        link_symbols(db, prefix)
         return count
 
 

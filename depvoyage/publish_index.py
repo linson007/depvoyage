@@ -25,6 +25,7 @@ TABLES = (
     "incidents",
     "concepts",
     "call_gaps",
+    "history",
 )
 MARKER = "depvoyage-replica-v1"
 

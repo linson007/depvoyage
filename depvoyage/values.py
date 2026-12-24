@@ -58,6 +58,8 @@ class Values:
         self.language = language
         self.writes = defaultdict(list)
         self.constants = []
+        self.helpers = defaultdict(list)
+        self.bound = {}
         pending = [root]
         while pending:
             node = pending.pop()
@@ -84,6 +86,11 @@ class Values:
     def collect(self, node):
         text, field = self.text, self.field
         kind = node.type
+        if kind in ("method_declaration", "function_declaration"):
+            self.helpers[text(field(node, "name"))].append(node)
+        elif kind == "variable_declarator" and (value := field(node, "value")):
+            if value.type in ("arrow_function", "function_expression"):
+                self.helpers[text(field(node, "name"))].append(value)
         if kind == "field_declaration" and self.language == "java":
             injected = self.annotated(node)
             for var in node.named_children:
@@ -207,10 +214,79 @@ class Values:
         for key in [*keys, (None, name)]:
             if key in self.writes:
                 values = self.writes[key]
+                if key in self.bound and len(values) == 1:
+                    return self.bound[key]
                 if len(values) == 1 and values[0] is not None:
                     return self.evaluate(values[0], depth + 1)
                 return None
         return self.external(name)
+
+    def helper(self, name, args, depth):
+        """Follow a local function whose whole body returns one expression.
+
+        Overloads, shadowed names and methods a subclass could replace stay unknown.
+        """
+        found = self.helpers.get(name, ())
+        if len(found) != 1:
+            return None
+        text, field = self.text, self.field
+        node = found[0]
+        if self.language == "java":
+            modifiers = next((text(c) for c in node.named_children if c.type == "modifiers"), "")
+            if not {"private", "static", "final"} & set(modifiers.split()):
+                return None
+        else:
+            outer = node.parent
+            while outer:
+                if outer.type in FUNCTIONS or outer.type in ("class_body", "statement_block", "block"):
+                    return None
+                outer = outer.parent
+            if node.type == "method_declaration" or any(
+                key[1] == name and key[0] is not None for key in list(self.writes)
+            ):
+                return None
+            if len(self.writes.get((None, name), ())) > 1 or text(node).startswith("async"):
+                return None
+        body = field(node, "body")
+        if body is None:
+            return None
+        if body.type in ("block", "statement_block"):
+            inner = [c for c in body.named_children if "comment" not in c.type]
+            if len(inner) == 1 and inner[0].type == "statement_list":
+                inner = inner[0].named_children
+            if len(inner) != 1 or inner[0].type != "return_statement":
+                return None
+            returned = [c for c in inner[0].named_children if "comment" not in c.type]
+            if len(returned) == 1 and returned[0].type == "expression_list":
+                returned = returned[0].named_children
+            if len(returned) != 1:
+                return None
+            body = returned[0]
+        names = []
+        single = field(node, "parameter")
+        listed = field(node, "parameters")
+        for item in [single] if single else listed.named_children if listed else []:
+            if "comment" in item.type:
+                continue
+            if item.type == "identifier":
+                names.append(text(item))
+                continue
+            if item.type not in ("formal_parameter", "required_parameter", "parameter_declaration"):
+                return None
+            if field(item, "value"):
+                return None
+            found = [text(c) for c in item.named_children if c.type == "identifier"]
+            if not found:
+                return None
+            names += found
+        if len(names) != len(args):
+            return None
+        values = {(node.id, key): self.evaluate(arg, depth + 1) for key, arg in zip(names, args)}
+        previous, self.bound = self.bound, values
+        try:
+            return self.evaluate(body, depth + 1)
+        finally:
+            self.bound = previous
 
     @staticmethod
     def external(name):
@@ -274,4 +350,9 @@ class Values:
                     return (self.evaluate(item, depth + 1) if item else None) or UNKNOWN
 
                 return re.sub(r"%(?:%|[-+# 0-9.]*[a-zA-Z])", substitute, pattern)
+            local = name
+            if kind == "method_invocation":
+                local = name[1:] if name.startswith(".") else name[5:] if name.startswith("this.") else ""
+            if re.fullmatch(r"\w+", local):
+                return self.helper(local, args, depth)
         return None

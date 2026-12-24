@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -8,6 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 from depvoyage import engine, gateway
@@ -269,6 +271,21 @@ class Federation(unittest.TestCase):
         self.assertEqual(send_request(token, extra=[(b"mcp-protocol-version", b"unknown")])[0], 400)
         self.assertEqual(send_request(token, body=b"x" * 65537)[0], 413)
         self.assertEqual(send_request(token, body=b"[]")[0], 400)
+        # An environment serves its own graph with the same grants. Unknown names are refused.
+        other = self.db.with_name("prod.sqlite")
+        shutil.copy(self.db, other)
+        with closing(sqlite3.connect(other)) as db, db:
+            db.execute("DELETE FROM edges")
+        self.assertEqual(send_request(token, path="/mcp/prod")[0], 404)
+        app.environments = {"prod": other.resolve()}
+        status, _, body = send_request(token, path="/mcp/prod")
+        self.assertEqual(status, 200)
+        self.assertNotIn(b"shipping/", body)
+        self.assertNotEqual(body, output)
+        self.assertEqual(send_request(token)[2], output)
+        self.assertEqual(send_request(token, path="/mcp/stage")[0], 404)
+        self.assertEqual(send_request(path="/mcp/prod")[0], 401)
+        self.assertIn('"environment": "prod"', self.audit.read_text())
         policy["subjects"] = {}
         self.issuer.write_text(json.dumps(policy))
         self.assertEqual(send_request(token)[0], 401)

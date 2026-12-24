@@ -161,10 +161,11 @@ def audit(path, uid, request, outcome, elapsed, principal=None):
 
 
 def authorized(
-    db_path, policy, log, uid, request, federation=None, token=None, *, resource=None, issuer=None
+    db_path, policy, log, uid, request, federation=None, token=None, *, resource=None, issuer=None,
+    environment=None
 ):
     started = time.monotonic()
-    principal = {}
+    principal = {"environment": environment} if environment else {}
     try:
         if policy is None:
             # The operator chose token grants alone. A token is then mandatory.

@@ -65,16 +65,39 @@ The hub policy lists which repositories each key may publish. The optional webho
 
 ```json
 {
-  "keys": {"orders": {"public_key": "PUBLIC_KEY_FROM_KEYGEN", "repositories": ["orders"]}},
+  "keys": {"orders": {"public_key": "PUBLIC_KEY_FROM_KEYGEN", "repositories": ["orders"], "environments": ["prod"]}},
   "github": {"secret_file": "/settings/github-secret", "organizations": ["shop"]}
 }
 ```
 
 Copy the [publishing workflow](../examples/ci/publish-facts.yml) into each repository. Check out the code into a subfolder with the repository's name, because that folder becomes the first part of every path. Use unique repository names. Send webhooks to `/v1/webhooks/github` or `/v1/webhooks/gitlab`.
 
-Bundles leave out source text. Pass `--excerpts` to include the cited lines. An older commit cannot replace a newer one. To accept a rollback, run `depvoyage-hub ingest --replace`.
+Bundles leave out source text. Pass `--excerpts` to include the cited lines, or see [source search](#share-searchable-source). An older commit cannot replace a newer one. To accept a rollback, run `depvoyage-hub ingest --replace`.
 
 No build system access? Run `python3 -m depvoyage.checkouts repos.json /srv/checkouts` to keep a set of approved clones up to date, then index that folder.
+
+### Link shared libraries
+
+A change to library source reaches every service that depends on its package. For exact uses, import a [SCIP index](PROVIDERS.md) before `export`. Published symbols then join across repositories, whatever version each one uses.
+
+### Share searchable source
+
+Source stays in each repository by default. Sharing it lets agents search code and configuration across teams, and puts a copy in the central store. Get your security team's agreement first.
+
+1. Index with `--code` and export with `--source` in each repository that takes part.
+2. Set `query.source` in the chart, or pass `--source` to `depvoyage-hub sync`.
+
+Both sides must opt in. Folder grants apply to source as they do to facts. Recognizable credentials in configuration files are hidden, but this is best effort and program code is copied as is. See the [security policy](../SECURITY.md).
+
+### Record deployments
+
+The main graph follows the latest published commit. Add an environment graph to ask about the commits that are running.
+
+1. List the allowed `environments` beside the key in the hub policy.
+2. After each deployment, run the [deployment workflow](../examples/ci/record-deployment.yml) or `depvoyage-hub deploy`.
+3. Add the name to `query.environments` in the chart. Its graph is served at `/mcp/prod`.
+
+The hub keeps the 20 newest commits of each repository and every deployed one. A deployment of an unpublished commit stays pending until its bundle arrives. A repository with no recorded deployment is missing from that graph.
 
 ## Run the shared service
 
@@ -109,6 +132,10 @@ depvoyage --db graph.sqlite impact_summary --service orders
 
 `impact_summary` accepts a node, a file path or a service name. It returns total counts and one entry for each affected service or team, with its owners and a cited line. Follow `next_offset` for more pages. If `search_incomplete` lists a reason, more services may be affected.
 
+`unresolved_calls` counts calls in the visible folders whose target could not be worked out. While it is above zero, a service missing from the list may still be affected.
+
+`file_history` lists recent commits for a file or folder. Fetch enough commits in CI, because a shallow clone has less history.
+
 Counts cover only the folders the caller can read. A caller with narrow access sees a smaller number, with no hint about what was left out.
 
 ## Report on pull requests
@@ -135,4 +162,5 @@ The report covers what static analysis can see. An empty report does not mean a 
 
 - C#, Ruby, PHP, Scala, Rust, Swift and Terraform are not analyzed. Repositories in those languages appear only through formats such as OpenAPI, GraphQL and SQL.
 - Calls whose address is known only at run time stay unresolved. Add [trace evidence](../README.md#add-partner-and-runtime-evidence) for those.
+- URL prefixes kept in a separate Spring Cloud Config repository are not applied, so calls to those services can be missed. A URL variable that is assigned more than once also stays unresolved.
 - The chart was rendered and linted. The image and the chart have not been run on a cluster. Test both in staging, along with your identity provider.

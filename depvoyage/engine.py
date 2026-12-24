@@ -39,7 +39,7 @@ from depvoyage import (
 )
 from depvoyage.extractors import PROFILE_FILE, extract, handler, supported
 
-INDEX_FORMAT = "33"
+INDEX_FORMAT = "34"
 # A build manifest marks a separately deployed or published module.
 MODULES = MANIFESTS | {"go.mod", "pom.xml"}
 RUNTIME = "@runtime/observations.depvoyage.jsonl"
@@ -199,6 +199,8 @@ def index(
         CREATE TABLE IF NOT EXISTS changes_at_head(path TEXT,prefix TEXT,parent TEXT,start INTEGER,end INTEGER);
         CREATE INDEX IF NOT EXISTS changed_path ON changes_at_head(path,start);
         CREATE INDEX IF NOT EXISTS changed_repo ON changes_at_head(prefix);
+        CREATE TABLE IF NOT EXISTS history(path TEXT,commit_id TEXT,at INTEGER,subject TEXT);
+        CREATE INDEX IF NOT EXISTS history_path ON history(path);
         CREATE TABLE IF NOT EXISTS revisions(prefix TEXT PRIMARY KEY, head TEXT);
         CREATE TABLE IF NOT EXISTS excerpts(path TEXT, line INTEGER, body TEXT, PRIMARY KEY(path,line));
         CREATE TABLE IF NOT EXISTS call_gaps(path TEXT PRIMARY KEY, total INTEGER, samples TEXT);
@@ -280,7 +282,7 @@ def index(
         if java or java_modules:
             if not find_spec("tree_sitter") or not find_spec("tree_sitter_java"):
                 raise ValueError("Install requirements/languages.txt for --java")
-            compiler_versions[".java"] = "java-modules1" if java_modules else "java2"
+            compiler_versions[".java"] = "java-modules2" if java_modules else "java3"
             if groups:
                 compiler_versions[".java"] += (
                     ":" + hashlib.sha256(json.dumps(groups, sort_keys=True).encode()).hexdigest()
@@ -337,6 +339,7 @@ def index(
                 "spring_settings",
                 "spring_specs",
                 "revisions",
+                "history",
                 "changes_at_head",
                 "edges",
                 "files",
@@ -369,6 +372,7 @@ def index(
             db.execute("DELETE FROM revisions")
             db.execute("DELETE FROM occurrences")
             db.execute("DELETE FROM changes_at_head")
+            db.execute("DELETE FROM history")
             if stage is not None:
                 changed, removed = stage.apply(db)
             else:
@@ -506,7 +510,7 @@ def refresh_files(
             continue
         digest = hashlib.sha256(data).hexdigest()
         modified = old.pop(path, None) != digest or source_suffix(path) in refresh_suffixes
-        if populate_code and not modified and path.endswith(context.SUFFIXES):
+        if populate_code and not modified and path.endswith(context.SEARCHABLE):
             try:
                 source = data.decode().replace("\r\n", "\n").replace("\r", "\n")
             except UnicodeDecodeError:
@@ -562,6 +566,12 @@ def refresh_git(db, root, compilers, java_modules=False, pins=(), skip=SKIP, che
     for removed_prefix in revisions.keys() - repos.keys():
         db.execute("DELETE FROM occurrences WHERE prefix=?", (removed_prefix,))
         db.execute("DELETE FROM changes_at_head WHERE prefix=?", (removed_prefix,))
+        if removed_prefix:
+            db.execute(
+                "DELETE FROM history WHERE path>=? AND path<?", (removed_prefix, removed_prefix[:-1] + "0")
+            )
+        else:
+            db.execute("DELETE FROM history")
     heads = git_sources.pinned_heads(repos, pins)
     db.execute("DELETE FROM revisions")
     for prefix, repo in repos.items():
@@ -580,6 +590,7 @@ def refresh_git(db, root, compilers, java_modules=False, pins=(), skip=SKIP, che
             previous = None
             stale.update(path for (path,) in db.execute("SELECT path FROM files") if path.startswith(prefix))
         git_sources.index_changes(db, repo, prefix, head, skip)
+        git_sources.index_history(db, repo, prefix, head, skip, context.active(db))
         entries = git_sources.changes(repo, previous, head, skip)
         if compilers:
             entries = list(entries)

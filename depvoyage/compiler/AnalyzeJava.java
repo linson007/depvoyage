@@ -5,11 +5,15 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import javax.lang.model.element.*;
+import javax.lang.model.type.TypeMirror;
+import javax.lang.model.util.*;
 import javax.tools.*;
 
 /** In-memory javac attribution. Never generate class files or run processors. */
 class AnalyzeJava extends TreePathScanner<Void, Void> {
     private final Trees trees;
+    private final Types types;
+    private final Elements elements;
     private final Map<URI, String> names;
     // Attribution finishes before scanning. Cache positive and missing declarations
     // only for this JavacTask, keyed by compiler identity to preserve overloads.
@@ -17,8 +21,10 @@ class AnalyzeJava extends TreePathScanner<Void, Void> {
     private ExecutableElement current;
     private int gaps;
 
-    AnalyzeJava(Trees trees, Map<URI, String> names) {
-        this.trees = trees;
+    AnalyzeJava(JavacTask task, Map<URI, String> names) {
+        this.trees = Trees.instance(task);
+        this.types = task.getTypes();
+        this.elements = task.getElements();
         this.names = names;
     }
 
@@ -47,8 +53,8 @@ class AnalyzeJava extends TreePathScanner<Void, Void> {
 
     private String resolveMethod(ExecutableElement fn) {
         TreePath path = trees.getPath(fn);
-        if (path == null || !(path.getLeaf() instanceof MethodTree decl) || decl.getBody() == null)
-            return null;
+        // An interface method has no body, but callers and implementations still meet there.
+        if (path == null || !(path.getLeaf() instanceof MethodTree)) return null;
         String file = names.get(path.getCompilationUnit().getSourceFile().toUri());
         if (file == null) return null;
         Element owner = fn.getEnclosingElement();
@@ -106,9 +112,32 @@ class AnalyzeJava extends TreePathScanner<Void, Void> {
     public Void visitMethod(MethodTree node, Void ignored) {
         ExecutableElement previous = current;
         current = trees.getElement(getCurrentPath()) instanceof ExecutableElement e ? e : null;
+        overrides(node);
         super.visitMethod(node, ignored);
         current = previous;
         return null;
+    }
+
+    // Link an implementation to the closest declarations it overrides. This is a
+    // candidate for dynamic dispatch, not proof of which bean runs.
+    void overrides(MethodTree node) {
+        if (current == null || method(current) == null
+                || current.getModifiers().contains(Modifier.STATIC)
+                || !(current.getEnclosingElement() instanceof TypeElement owner)) return;
+        ArrayDeque<TypeMirror> pending = new ArrayDeque<>(types.directSupertypes(owner.asType()));
+        Set<Element> seen = new HashSet<>();
+        while (!pending.isEmpty()) {
+            TypeMirror next = pending.poll();
+            if (!(types.asElement(next) instanceof TypeElement parent) || !seen.add(parent)) continue;
+            boolean found = false;
+            for (Element member : parent.getEnclosedElements()) {
+                if (member instanceof ExecutableElement base && elements.overrides(current, base, owner)) {
+                    emit(node, method(current), "java_overrides", method(base));
+                    found = true;
+                }
+            }
+            if (!found) pending.addAll(types.directSupertypes(next));
+        }
     }
 
     void gap(MethodInvocationTree node, Element target) {
@@ -163,6 +192,7 @@ class AnalyzeJava extends TreePathScanner<Void, Void> {
         Element symbol = trees.getElement(new TreePath(getCurrentPath(), getter));
         if (!(symbol instanceof ExecutableElement accessor) || method(accessor) == null) return;
         MethodTree decl = trees.getTree(accessor);
+        if (decl.getBody() == null) return;
         var statements = decl.getBody().getStatements();
         if (statements.size()!=1 || !(statements.get(0) instanceof ReturnTree result)
                 || !(result.getExpression() instanceof MethodInvocationTree uri)
@@ -226,7 +256,7 @@ class AnalyzeJava extends TreePathScanner<Void, Void> {
                 List.of("-proc:none", "-implicit:none"), null, files);
             var units = task.parse();
             task.analyze();
-            var scanner = new AnalyzeJava(Trees.instance(task), names);
+            var scanner = new AnalyzeJava(task, names);
             for (var unit : units) {
                 scanner.gaps = 0;
                 scanner.scan(unit, null);

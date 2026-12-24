@@ -1,4 +1,5 @@
 {{- $name := include "depvoyage.name" . -}}
+{{- $source := ternary " --source" "" .Values.query.source -}}
 {{- $keys := "" -}}
 {{- if .Values.query.jwksUrl -}}{{- $keys = printf " --url '%s'" .Values.query.jwksUrl -}}{{- end -}}
 # Each replica owns its graph and audit log. Replicas share only the store.
@@ -39,7 +40,10 @@ spec:
           command:
             - sh
             - -c
-            - python -m depvoyage.hub sync --db /state/private/graph.sqlite || test -s /state/private/graph.sqlite
+            - (python -m depvoyage.hub sync --db /state/private/graph.sqlite{{ $source }} || test -s /state/private/graph.sqlite)
+              {{- range .Values.query.environments }}
+              && (python -m depvoyage.hub sync --environment {{ . }} --db /state/private/graph-{{ . }}.sqlite{{ $source }} || test -s /state/private/graph-{{ . }}.sqlite)
+              {{- end }}
           env: {{- include "depvoyage.store" . | nindent 12 }}
           volumeMounts: &state
             - {name: state, mountPath: /state}
@@ -60,6 +64,9 @@ spec:
             - --concurrency={{ .Values.query.concurrency }}
             - --metrics-host=0.0.0.0
             - --metrics-port=9177
+            {{- range .Values.query.environments }}
+            - --environment={{ . }}=/state/private/graph-{{ . }}.sqlite
+            {{- end }}
           ports:
             - {name: http, containerPort: 8177}
             - {name: metrics, containerPort: 9177}
@@ -72,10 +79,18 @@ spec:
           volumeMounts: *state
         - name: sync
           {{- include "depvoyage.container" . | nindent 10 }}
-          args: [depvoyage.hub, sync, --db, /state/private/graph.sqlite, --interval, {{ .Values.query.syncSeconds | quote }}]
+          args: [depvoyage.hub, sync, --db, /state/private/graph.sqlite, --interval, {{ .Values.query.syncSeconds | quote }}{{ if .Values.query.source }}, --source{{ end }}]
           env: {{- include "depvoyage.store" . | nindent 12 }}
           resources: {{- toYaml .Values.query.resources | nindent 12 }}
           volumeMounts: *state
+        {{- range .Values.query.environments }}
+        - name: sync-{{ . }}
+          {{- include "depvoyage.container" $ | nindent 10 }}
+          args: [depvoyage.hub, sync, --environment, {{ . }}, --db, /state/private/graph-{{ . }}.sqlite, --interval, {{ $.Values.query.syncSeconds | quote }}{{ if $.Values.query.source }}, --source{{ end }}]
+          env: {{- include "depvoyage.store" $ | nindent 12 }}
+          resources: {{- toYaml $.Values.query.resources | nindent 12 }}
+          volumeMounts: *state
+        {{- end }}
         # Applies changed grants and revocations, then refreshes signing keys.
         - name: access
           {{- include "depvoyage.container" . | nindent 10 }}

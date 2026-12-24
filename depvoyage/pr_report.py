@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from depvoyage import graph, review
-from depvoyage.impact import path_nodes, traverse
+from depvoyage.impact import TESTS, path_nodes, traverse
 from depvoyage.publish_index import reader
 from depvoyage.services import Catalog
 
@@ -31,6 +31,7 @@ CONTRACTS = (
     "gomod:",
     "operation:",
     "avro:",
+    "symbol:",
 )
 BATCH = 100
 MAX_NODES = 5000
@@ -47,7 +48,9 @@ def contracts(db, changed):
             "WHERE rel IN ('http_handler','spring_handler','go_http_handler','grpc_handler','grpc_go_handler')"
         )
     }
-    return {node for node in seen if node.startswith(CONTRACTS) or node in providers}, reasons
+    # The shared graph knows which published symbols each changed file defines.
+    files = {"file:" + path for path in changed if not TESTS.search(path)}
+    return {node for node in seen if node.startswith(CONTRACTS) or node in providers} | files, reasons
 
 
 def request(url, method, path, body=None, headers=None):
@@ -108,13 +111,14 @@ def dependents(run, nodes, own):
     if len(nodes) > MAX_NODES:
         notes.add("contract_limit")
         nodes = nodes[:MAX_NODES]
-    errors = 0
+    errors = unresolved = 0
     for start in range(0, len(nodes), BATCH):
         offset = 0
         while offset is not None:
             page = run(nodes=nodes[start : start + BATCH], offset=offset, limit=200)
             notes.update(page["search_incomplete"])
             errors = max(errors, page["parse_errors"]["in_scope"])
+            unresolved = max(unresolved, page["unresolved_calls"]["total"])
             for group in page["groups"]:
                 if group["root"] in own:
                     continue
@@ -129,7 +133,7 @@ def dependents(run, nodes, own):
                 notes.add("service_limit")
                 offset = None
     ordered = sorted(services.values(), key=lambda g: (g["hops"], g["service"], g["root"]))
-    return ordered, sorted(notes), errors
+    return ordered, sorted(notes), errors, unresolved
 
 
 def build(base, head, run):
@@ -140,10 +144,12 @@ def build(base, head, run):
     after, second = contracts(head, changed)
     catalog = Catalog(head)
     own = {catalog.root(path) for path in changed}
-    services, notes, errors = dependents(run, before | after, own) if before | after else ([], [], 0)
+    services, notes, errors, unresolved = (
+        dependents(run, before | after, own) if before | after else ([], [], 0, 0)
+    )
     return {
         "changed_files": len(changed),
-        "contracts": sorted(before | after),
+        "contracts": sorted(n for n in before | after if not n.startswith("file:")),
         "candidates": comparison["candidates"],
         "changed_parse_errors": comparison["changed_parse_errors"],
         "services": services,
@@ -151,6 +157,7 @@ def build(base, head, run):
         "unowned": [item["service"] for item in services if not item["owners"]],
         "incomplete": sorted({*first, *second, *notes}),
         "graph_parse_errors": errors,
+        "unresolved_calls": unresolved,
     }
 
 
@@ -206,6 +213,11 @@ def markdown(report, rows=40):
     if report["graph_parse_errors"]:
         warnings.append(
             f"Files in reached services that could not be parsed: {report['graph_parse_errors']}."
+        )
+    if report["unresolved_calls"]:
+        warnings.append(
+            f"Calls in the shared graph whose target is unknown: {report['unresolved_calls']}. "
+            "Any of them could depend on this change."
         )
     if report["unowned"]:
         warnings.append(f"Services with no recorded owner: {len(report['unowned'])}.")

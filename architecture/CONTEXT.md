@@ -1,6 +1,6 @@
 # Agent context for coding, review and incident analysis
 
-Start with the native SQLite index. All examples work without Graphify or Repowise unless they explicitly select an export. Use separate private databases for independent source roots and deployment environments. Format 33 requires reindexing and rebuilding old replicas.
+Start with the native SQLite index. All examples work without Graphify or Repowise unless they explicitly select an export. Use separate private databases for independent source roots and deployment environments. Format 34 requires reindexing and rebuilding old replicas.
 
 ## Coverage by workflow
 

@@ -1,0 +1,189 @@
+{
+  "scope": "Development measurements on four public Java projects without the Java compiler option. Service pairs use quoted service names as an answer key, which nobody reviewed. Files changed in one commit are a weak stand-in for impact.",
+  "service_links": [
+    {
+      "repository": "https://github.com/FudanSELab/train-ticket",
+      "pattern": "ts-[a-z0-9-]+-service",
+      "revision": "313886e99befb94be6cd45f085c98e0019f59829",
+      "files": 878,
+      "parse_errors": 9,
+      "expected": 90,
+      "found": 87,
+      "matched": 85,
+      "missed": [
+        [
+          "ts-rebook-service",
+          "ts-order-other-service"
+        ],
+        [
+          "ts-rebook-service",
+          "ts-order-service"
+        ],
+        [
+          "ts-rebook-service",
+          "ts-travel-service"
+        ],
+        [
+          "ts-rebook-service",
+          "ts-travel2-service"
+        ],
+        [
+          "ts-wait-order-service",
+          "ts-preserve-service"
+        ]
+      ],
+      "extra": [
+        [
+          "ts-preserve-other-service",
+          "ts-notification-service"
+        ],
+        [
+          "ts-preserve-service",
+          "ts-notification-service"
+        ]
+      ],
+      "use": "development",
+      "before": {
+        "found": 35,
+        "matched": 33
+      },
+      "notes": "The first run led to following private URL helper methods, so this project no longer measures new code. The missed calls reassign the URL variable. The extra pairs come from test files."
+    },
+    {
+      "repository": "https://github.com/macrozheng/mall-swarm",
+      "pattern": "mall-[a-z-]+",
+      "revision": "04c442fe318356bae4445a109dde7af297ce1e84",
+      "files": 581,
+      "parse_errors": 0,
+      "expected": 5,
+      "found": 5,
+      "matched": 5,
+      "missed": [],
+      "extra": [],
+      "use": "checked after the rule was written",
+      "notes": "The first run used a script that ignored Feign clients and reported 0 matches. The script was corrected. The analyzer was not changed."
+    },
+    {
+      "repository": "https://github.com/sqshq/piggymetrics",
+      "pattern": "[a-z]+-service",
+      "revision": "6bb2cf9ddbca980b664d3edbb6ff775d75369278",
+      "files": 139,
+      "parse_errors": 1,
+      "expected": 6,
+      "found": 0,
+      "matched": 0,
+      "missed": [
+        [
+          "account-service",
+          "auth-service"
+        ],
+        [
+          "account-service",
+          "statistics-service"
+        ],
+        [
+          "auth-service",
+          "account-service"
+        ],
+        [
+          "auth-service",
+          "notification-service"
+        ],
+        [
+          "auth-service",
+          "statistics-service"
+        ],
+        [
+          "notification-service",
+          "account-service"
+        ]
+      ],
+      "extra": [],
+      "use": "checked after the rule was written",
+      "notes": "Three expected pairs are OAuth client registrations, not calls. The other three calls are missed because their URL prefixes are in a Spring Cloud Config folder."
+    }
+  ],
+  "files_changed_together": [
+    {
+      "repository": "https://github.com/spring-petclinic/spring-petclinic-microservices",
+      "after": "2015-01-01",
+      "commits": [
+        "1a967a4e5216ad3b7c561f389cc6cfbe23346eac",
+        "c96303c8e635c972be03228c121b404949738d26",
+        "e8b747ab522721076cacb5cf688eb8a54ba8c5c9",
+        "1e7ecb8bcbd5c2215cddd5e54988929b7f26cd75",
+        "dc9ca15a71189bc4be6c02518d7180232c0555b7",
+        "17cad88d533554f53c634cfa78211ea2f51b0a46",
+        "39f6670e009a66e4b730d4e777e25a8ff7951a59",
+        "b501fdb20a764e7b4c64ec32befeaada797ebc89",
+        "20d87d98338d6d0b085e7ee2fb2dc1fce6d400d4",
+        "2c739b9a053795179976f005fe66d2593155043f",
+        "1c81b65544becb8989c7f8ff2885e1539f23360c",
+        "aa688d545c0ac576b5e95221162cd36274cebc40"
+      ],
+      "expected_files": 130,
+      "methods": {
+        "calls_1": {
+          "suggested": 11,
+          "matched": 4,
+          "precision": 0.364,
+          "recall": 0.031
+        },
+        "calls_2": {
+          "suggested": 14,
+          "matched": 4,
+          "precision": 0.286,
+          "recall": 0.031
+        },
+        "calls_3": {
+          "suggested": 14,
+          "matched": 4,
+          "precision": 0.286,
+          "recall": 0.031
+        },
+        "text": {
+          "suggested": 51,
+          "matched": 19,
+          "precision": 0.373,
+          "recall": 0.146
+        }
+      }
+    },
+    {
+      "repository": "https://github.com/apolloconfig/apollo",
+      "after": "2023-01-01",
+      "commits": [
+        "ee883239bca68270c7a0187885c154abebc949e2",
+        "8e025b1db6c1335b9cba4e46408800f309c0f7ff",
+        "356e30e8d91c593c527e7eec9b7bded8623a150a"
+      ],
+      "expected_files": 28,
+      "methods": {
+        "calls_1": {
+          "suggested": 30,
+          "matched": 3,
+          "precision": 0.1,
+          "recall": 0.107
+        },
+        "calls_2": {
+          "suggested": 60,
+          "matched": 6,
+          "precision": 0.1,
+          "recall": 0.214
+        },
+        "calls_3": {
+          "suggested": 112,
+          "matched": 10,
+          "precision": 0.089,
+          "recall": 0.357
+        },
+        "text": {
+          "suggested": 39,
+          "matched": 7,
+          "precision": 0.179,
+          "recall": 0.25
+        }
+      }
+    }
+  ]
+}

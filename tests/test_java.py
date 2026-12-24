@@ -60,8 +60,9 @@ class Pricing {
             self.assertEqual(gaps()["count"], 0)
             helper.write_text("package example; class Pricing { static native int convert(int n); }")
             engine.index(db, root, java=True)
-            self.assertEqual(links(), [])
-            self.assertEqual(gaps()["samples"][0]["reason"], "no_body")
+            # A declaration without a body still connects its callers.
+            self.assertEqual([f["target"] for f in links()], ["java:backend/Pricing.java.Pricing.convert"])
+            self.assertEqual(gaps()["count"], 0)
             helper.unlink()
             engine.index(db, root, java=True)
             self.assertEqual(gaps()["samples"][0]["reason"], "no_declaration")

@@ -14,7 +14,17 @@ import unittest
 from contextlib import closing
 from unittest.mock import patch
 
-from depvoyage import audit_export, checkouts, engine, gateway, graph, metrics, pr_report
+from depvoyage import (
+    audit_export,
+    checkouts,
+    context,
+    engine,
+    gateway,
+    graph,
+    java_context,
+    metrics,
+    pr_report,
+)
 from tests.test_enterprise import Workspace
 
 SECURE = importlib.util.find_spec("jwt") and importlib.util.find_spec("cryptography")
@@ -55,6 +65,8 @@ class Hub(Workspace):
         with store.transaction() as run:
             run("DELETE FROM hub_bundles")
             run("DELETE FROM hub_pending")
+            run("DELETE FROM hub_revisions")
+            run("DELETE FROM hub_deployments")
             run("UPDATE hub_state SET sequence=0")
         return store
 
@@ -62,13 +74,16 @@ class Hub(Workspace):
         self.policy.write_text(json.dumps({"keys": {"ci": self.entry}, **extra}))
         self.policy.chmod(0o600)
 
-    def bundle(self, repository, files, stamp=None, **options):
+    def bundle(self, repository, files, stamp=None, code=False, scip=None, **options):
         workspace = self.home / ("ci-" + repository)
         self.write({f"{repository}/{name}": body for name, body in files.items()}, workspace)
         self.stamp += 10
         commit(workspace / repository, stamp or self.stamp)
         with closing(sqlite3.connect(":memory:")) as db:
-            engine.index(db, workspace, True)
+            engine.index(db, workspace, True, code=code)
+            if scip:
+                head = db.execute("SELECT head FROM revisions").fetchone()[0]
+                java_context.ingest(db, scip, repository + "/", head)
             return self.hub.export(db, workspace, repository, **options)
 
     def publish(self, payload, **options):
@@ -105,13 +120,168 @@ class Hub(Workspace):
         rebuilt = self.home / "clean.sqlite"
         self.hub.sync(self.store, rebuilt)
         with closing(sqlite3.connect(self.graph)) as one, closing(sqlite3.connect(rebuilt)) as two:
-            for table in ("files", "edges", "bindings", "words", "revisions"):
+            for table in ("files", "edges", "bindings", "words", "revisions", "history", "occurrences"):
                 rows = [sorted(db.execute(f"SELECT * FROM {table}"), key=repr) for db in (one, two)]
                 self.assertEqual(*rows, table)
         self.assertEqual(self.graph.stat().st_mode & 0o777, 0o600)
         self.assertTrue(self.store.remove("cart"))
         self.assertEqual(self.hub.sync(self.store, self.graph)["removed"], ["cart"])
         self.assertEqual(self.callers(), [])
+
+    def test_library_symbols_reach_older_consumers(self):
+        """One DTO change finds the package users and the exact files that use the class."""
+
+        def scip(path, version, role, line=1):
+            name = "semanticdb maven com.acme:orders-api " + version + " com/acme/OrderDto#"
+            row = {"range": [line, 0, 5], "symbol": name, "symbolRoles": role}
+            return {"documents": [{"relativePath": path, "occurrences": [row]}]}
+
+        pom = (
+            "<project><groupId>com.acme</groupId><artifactId>{}</artifactId><version>1</version>{}</project>"
+        )
+        uses = (
+            "<dependencies><dependency><groupId>com.acme</groupId><artifactId>orders-api</artifactId>"
+            "<version>1.4.1</version></dependency></dependencies>"
+        )
+        dto = "src/main/java/com/acme/OrderDto.java"
+        use = "src/main/java/com/acme/Cart.java"
+        java = "class X {\n int a;\n}\n"
+        self.publish(
+            self.bundle(
+                "orders", {"pom.xml": pom.format("orders-api", ""), dto: java}, scip=scip(dto, "1.4.2", 1)
+            )
+        )
+        self.publish(
+            self.bundle("cart", {"pom.xml": pom.format("cart", uses), use: java}, scip=scip(use, "1.4.1", 0))
+        )
+        self.publish(self.bundle("team-b", {"pom.xml": pom.format("b", uses)}))
+        self.hub.sync(self.store, self.graph)
+        found = self.query("impact_summary", path="orders/" + dto)
+        by_name = {g["service"]: g["relations"] for g in found["groups"]}
+        self.assertEqual(by_name, {"cart": ["depends_on", "uses_symbol"], "team-b": ["depends_on"]})
+        symbol = "symbol:maven com.acme:orders-api com/acme/OrderDto#"
+        found = self.query("references", node=symbol, kind="consumers")["evidence"]
+        self.assertEqual([(e["path"], e["line"]) for e in found], [("cart/" + use, 2)])
+        # Revising the consumer without its symbols removes the old link.
+        self.publish(self.bundle("cart", {"pom.xml": pom.format("cart", uses), use: java + "\n"}))
+        self.hub.sync(self.store, self.graph)
+        self.assertEqual(self.query("references", node=symbol, kind="consumers")["evidence"], [])
+
+    def test_impact_crosses_several_services(self):
+        """web calls cart, and cart calls orders through an inner helper."""
+        cart = (
+            "import requests\napp=FastAPI()\n"
+            '@app.get("/cart")\ndef cart():\n    return load()\n'
+            'def load():\n    return requests.get("http://orders/orders")\n'
+            "def dynamic(url):\n    return requests.get(url)\n"
+        )
+        self.publish(self.bundle("orders", {"api.py": ORDERS}))
+        self.publish(self.bundle("cart", {"api.py": cart}))
+        self.publish(self.bundle("team-web", {"w.py": CART.replace("orders/orders", "cart/cart")}))
+        self.hub.sync(self.store, self.graph)
+        found = self.query("impact_summary", node="python:orders/api.py.read")
+        self.assertEqual([g["service"] for g in found["groups"]], ["cart", "team-web"])
+        self.assertEqual(found["unresolved_calls"], {"total": 1, "services": 1})
+        status = self.query("index_status")
+        self.assertEqual((status["unresolved_targets"], status["skipped"]), (1, None))
+
+    def test_source_needs_both_sides(self):
+        files = {
+            "api.py": ORDERS,
+            "application.yml": "topic: order.created\ndb:\n  password: hunter2\n  user: app\n",
+        }
+        self.publish(self.bundle("orders", files, code=True, source=True))
+        self.publish(self.bundle("cart", {"run.py": CART}))
+        self.hub.sync(self.store, self.graph)
+        with self.assertRaises(ValueError):
+            self.query("search_code", query="helper")
+        other = self.home / "source.sqlite"
+        self.hub.sync(self.store, other, None, True)
+        self.graph = other
+        hit = self.query("search_code", query="order.created", strategy="literal")["matches"][0]
+        self.assertEqual((hit["path"], hit["line"]), ("orders/application.yml", 1))
+        lines = self.query("file_at", path=hit["path"], revision_id=hit["digest"], line=1)["untrusted_lines"]
+        self.assertIn("  password: [redacted]", lines)
+        self.assertIn("  user: app", lines)
+        self.assertEqual(self.query("find_symbol", symbol="helper")["matches"][0]["path"], "orders/api.py")
+        self.assertEqual(self.query("search_code", ["cart"], query="helper")["matches"], [])
+        self.assertEqual(
+            self.query("file_history", path="orders/api.py")["commits"][0]["untrusted_subject"], "x"
+        )
+        self.assertEqual(self.query("file_history", ["cart"], path="orders/api.py")["status"], "unknown_path")
+        # A later bundle without source removes the old text.
+        self.publish(self.bundle("orders", {"api.py": ORDERS + "y = 1\n"}))
+        self.hub.sync(self.store, other, None, True)
+        self.assertEqual(self.query("search_code", query="helper")["matches"], [])
+        self.assertIsNone(self.query("file_history", path="orders/api.py")["commits"][0]["untrusted_subject"])
+        self.assertEqual(len(self.query("file_history", path="orders/")["commits"]), 2)
+
+    def test_deployed_versions(self):
+        prod = self.home / "prod.sqlite"
+        self.publish(self.bundle("orders", {"api.py": ORDERS}))
+        first = self.bundle("cart", {"run.py": CART})
+        self.publish(first)
+        old = self.hub.load(first)[0]["revision"]
+        orders = self.store.bundle("orders")[0]
+        self.assertEqual(self.store.deploy("prod", "orders", orders, 100), "deployed")
+        self.assertEqual(self.store.deploy("prod", "cart", old, 100), "deployed")
+        # The newest cart no longer calls orders, but production still does.
+        self.publish(self.bundle("cart", {"run.py": "x = 1\n"}))
+        self.hub.sync(self.store, self.graph)
+        self.hub.sync(self.store, prod, "prod")
+        self.assertEqual(self.callers(), [])
+        latest, self.graph = self.graph, prod
+        self.assertEqual(self.callers(), ["cart"])
+        with self.assertRaises(PermissionError):
+            self.hub.sync(self.store, prod, "staging")
+        # A deployment can arrive before its facts. Keep the last known version and say so.
+        later = self.bundle("cart", {"run.py": "x = 2\n"})
+        revision = self.hub.load(later)[0]["revision"]
+        self.assertEqual(self.store.deploy("prod", "cart", revision, 200), "awaiting_facts")
+        self.assertEqual(self.store.deploy("prod", "cart", old, 150), "superseded")
+        self.assertEqual(self.hub.sync(self.store, prod, "prod")["pending"], 1)
+        self.assertEqual(self.callers(), ["cart"])
+        self.assertEqual(self.query("index_status")["stale_repositories"], ["cart"])
+        self.publish(later)
+        self.assertEqual(self.hub.sync(self.store, prod, "prod")["applied"], ["cart"])
+        self.assertEqual(self.callers(), [])
+        # A rollback uses the retained facts.
+        self.assertEqual(self.store.deploy("prod", "cart", old, 300), "deployed")
+        self.hub.sync(self.store, prod, "prod")
+        self.assertEqual(self.callers(), ["cart"])
+        self.assertTrue(self.store.remove("cart"))
+        self.assertEqual(self.hub.sync(self.store, prod, "prod")["removed"], ["cart"])
+        self.graph = latest
+
+    def test_deployed_commits_outlive_retention(self):
+        payload = self.bundle("orders", {"api.py": ORDERS})
+        self.publish(payload)
+        old = self.hub.load(payload)[0]["revision"]
+        self.store.deploy("prod", "orders", old, 1)
+        with patch.object(self.hub, "KEEP_REVISIONS", 2):
+            for i in range(4):
+                self.publish(self.bundle("orders", {"api.py": ORDERS + f"x = {i}\n"}))
+        with self.store.transaction() as run:
+            kept = [r for (r,) in run("SELECT revision FROM hub_revisions").fetchall()]
+        self.assertEqual(len(kept), 3)
+        self.assertIn(old, kept)
+
+    def test_signed_deployments(self):
+        private = self.hub.private_key(self.key)
+
+        def send(environment="prod", repository="orders", kind=self.hub.DEPLOYMENT, at=None):
+            body = self.hub.deployment(environment, repository, "a" * 40, at)
+            return self.call("/v1/deployments", self.hub.seal(body, "ci", private, kind))[0]
+
+        self.assertEqual(send(), 403)
+        self.entry["environments"] = ["prod"]
+        self.set_policy()
+        self.assertEqual(send(), 200)
+        self.assertEqual(send("staging"), 403)
+        self.assertEqual(send(repository="other"), 403)
+        self.assertEqual(send(kind=self.hub.FORMAT), 403)
+        self.assertEqual(send(at=int(time.time()) + 9999), 400)
+        self.assertEqual(send("Prod"), 400)
 
     def test_bundle_omits_source(self):
         payload = self.bundle(
@@ -334,6 +504,33 @@ class Hub(Workspace):
         for url in ("http://hub.example/mcp", "https://user:pw@hub.example"):
             with self.assertRaises(ValueError):
                 pr_report.request(url, "POST", "")
+
+
+class Redaction(unittest.TestCase):
+    def test_configuration_secrets(self):
+        hidden = [
+            ("a.yml", "db:\n  password: s3cret\n  user: app"),
+            ("a.yml", "env:\n  - name: DB_PASSWORD\n    value: s3cret"),
+            ("a.yml", "private-key: |\n  s3cret\n  s3cret\nnext: 1"),
+            ("a.yml", "kind: Secret\ndata:\n  x: s3cret"),
+            ("a.yml", "url: postgres://app:s3cret@db/x"),
+            ("a.yml", 'x: {"apiKey": "s3cret", "b": 1}'),
+            ("a.properties", "stripe.api-key=s3cret"),
+            ("a.json", '{"client_secret": "s3cret"}'),
+            ("a.xml", "<a><dbPassword>s3cret</dbPassword></a>"),
+            ("a.sql", "CREATE USER x IDENTIFIED BY 's3cret';"),
+            ("a.toml", 'token = "s3cret"'),
+        ]
+        for path, source in hidden:
+            result = context.redact(path, source)
+            self.assertNotIn("s3cret", result, source)
+            self.assertEqual(result.count("\n"), source.count("\n"))
+        for path, source in (
+            ("a.yml", "topic: order.created\nauthor: ada"),
+            ("a.yml", "password: ${DB_PASSWORD}"),
+            ("a.py", 'password = "in code"'),
+        ):
+            self.assertEqual(context.redact(path, source), source)
 
 
 class Access(Workspace):

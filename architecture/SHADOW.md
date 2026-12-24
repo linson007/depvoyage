@@ -34,6 +34,36 @@ python3 -m benchmarks.benchmark_shadow benchmarks/spring_shadow.json --db "$DB" 
   --arm native+graphify --arm native+repowise --arm combined
 ```
 
+## Build cases from your own history
+
+The public tests cannot tell you how well DepVoyage works on your code. `benchmark_cases` proposes cases from your Git history for your team to review.
+
+```sh
+python3 -m benchmarks.benchmark_cases mine "$REPO" --after 2026-01-01 > cases.json
+python3 -m benchmarks.benchmark_cases pairs cases.json > pairs.json
+```
+
+`mine` pairs each fix with the commit that probably caused it and a clean commit of similar size. The suspected cause comes from `git blame` and is often wrong. Check each case against the incident, list its `expected` findings, then set `reviewed` to true. `pairs` stops if no case is reviewed or a reviewed case has no expected findings.
+
+### Results on public Java projects
+
+These are development checks, not a general accuracy claim. [The recorded results](../benchmarks/java_cases_results.json) list every revision and missed link.
+
+| Project | Service links found | Wrong or test-only | Used for tuning |
+| --- | ---: | ---: | --- |
+| train-ticket | 85 of 90 | 2 | Yes. It was 33 before private URL helpers were followed |
+| mall-swarm | 5 of 5 | 0 | No |
+| piggymetrics | 0 of 6 | 0 | No. Three expected links are not calls. Three are missed because of Spring Cloud Config |
+
+We also tried to predict which files were edited in the same commit, starting from one of them. Searching for the class name did better than following direct calls.
+
+| Project | Files to find | Direct calls: correct of suggested | Text search: correct of suggested |
+| --- | ---: | ---: | ---: |
+| PetClinic, 12 commits | 130 | 4 of 11 | 19 of 51 |
+| Apollo, 3 commits | 28 | 3 of 30 | 7 of 39 |
+
+Files edited together do not always depend on each other. Use both search and the graph when you look for related files.
+
 ## Historical review pairs
 
 Use `python3 -m benchmarks.benchmark_regressions "$REPO" --fix "$FIX_SHA"` to inspect changed paths and blame deleted lines on the fix's first parent. Pure additions have no blame candidates. Moves, formatting and intervening changes can mislead attribution. Manually verify against linked incidents, reversions and PRs. Select a distinct reviewed clean control for every regression. Use full commit IDs and an exhaustive set of expected path and category pairs.

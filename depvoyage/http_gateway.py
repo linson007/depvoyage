@@ -47,7 +47,7 @@ async def request_body(receive):
 class Application:
     """The service UID grant is a ceiling. Each token narrows it per request."""
 
-    def __init__(self, db, policy, audit, federation, origin, issuer):
+    def __init__(self, db, policy, audit, federation, origin, issuer, environments=None):
         if not re.fullmatch(r"https://[a-zA-Z0-9.-]+(?::[0-9]+)?", origin):
             raise ValueError("Use an HTTPS origin with no trailing slash")
         if urlsplit(issuer).scheme != "https" or not urlsplit(issuer).hostname:
@@ -58,6 +58,8 @@ class Application:
         self.issuer = issuer
         self.paths = (db.resolve(), policy, audit)
         self.federation = federation
+        # Each environment has its own graph under /mcp/NAME. Access rules stay the same.
+        self.environments = {name: path.resolve() for name, path in (environments or {}).items()}
         self.challenge = ('Bearer resource_metadata="' + origin + DISCOVERY + '/mcp"').encode()
 
     async def __call__(self, scope, receive, send):
@@ -109,6 +111,7 @@ class Application:
             return await reject(403)
         path = scope["path"]
         method = scope["method"]
+        environment = path[5:] if path.startswith("/mcp/") else None
         if scope.get("query_string"):
             return await reject(400, reason="query_string")
         if path in (DISCOVERY, DISCOVERY + "/mcp") and method == "GET":
@@ -125,7 +128,7 @@ class Application:
         health = path == "/health" and method == "GET"
         if health:
             request = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "index_status"}}
-        elif path != "/mcp":
+        elif path != "/mcp" and environment not in self.environments:
             return await reject(404)
         elif method != "POST":
             return await reject(405, headers=[(b"allow", b"POST")])
@@ -147,13 +150,15 @@ class Application:
         token = value if scheme.lower() == "bearer" else None
         reply = await asyncio.to_thread(
             gateway.authorized,
-            *self.paths,
+            self.environments[environment] if environment else self.paths[0],
+            *self.paths[1:],
             os.geteuid(),
             request,
             self.federation,
             token,
             resource=self.resource,
             issuer=self.issuer,
+            environment=environment,
         )
         if reply is None:
             return await respond(send, 202)
@@ -183,6 +188,13 @@ def main():
     ceiling.add_argument(
         "--token-grants-only", action="store_true", help="Let the issuer policy alone decide access"
     )
+    parser.add_argument(
+        "--environment",
+        action="append",
+        default=[],
+        metavar="NAME=DB",
+        help="Serve another graph at /mcp/NAME, such as the commits deployed to prod",
+    )
     parser.add_argument("--origin", required=True)
     parser.add_argument("--issuer", required=True)
     parser.add_argument("--port", default=8177, type=int)
@@ -197,7 +209,15 @@ def main():
         import_module("depvoyage.identity")
     except ImportError:
         parser.error("Install the http extra before starting the server")
-    app = Application(args.db, args.policy, args.audit, args.federation, args.origin, args.issuer)
+    environments = {}
+    for item in args.environment:
+        name, separator, location = item.partition("=")
+        if not separator or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", name) or name in environments:
+            parser.error("Expected --environment NAME=DB with unique lowercase names")
+        environments[name] = Path(location)
+    app = Application(
+        args.db, args.policy, args.audit, args.federation, args.origin, args.issuer, environments
+    )
     if args.metrics_port:
         metrics.serve(args.db.resolve(), args.metrics_port, args.metrics_host)
     uvicorn.run(

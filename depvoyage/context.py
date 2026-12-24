@@ -11,7 +11,52 @@ from urllib.parse import urlsplit
 from depvoyage import semantic
 
 SIZE = 16
-SUFFIXES = (".py", ".java", ".go", ".ts", ".js", ".mjs", ".tsx", ".kt", ".proto")
+SUFFIXES = (".py", ".java", ".go", ".ts", ".js", ".mjs", ".tsx", ".kt", ".proto", ".jsx", ".cjs")
+CONFIGURATION = (".yml", ".yaml", ".properties", ".toml", ".json", ".xml", ".gradle", ".kts", ".txt", ".mod")
+SEARCHABLE = SUFFIXES + CONFIGURATION + (".sql", ".graphql", ".graphqls", ".gql", ".avsc")
+REDACTED = "[redacted]"
+SECRET = r"pass(?:word|wd|phrase)?|pwd|secret|token|credentials?|api[-_.]?key|access[-_.]?key|private[-_.]?key|authorization"
+SECRET_KEY = re.compile(
+    rf"""^(\s*(?:-\s*)?["']?[\w./-]*(?:{SECRET})[\w./-]*["']?\s*[:=]\s*)(.*)$""", re.IGNORECASE
+)
+SECRET_NAME = re.compile(rf"""^\s*(?:-\s*)?["']?name["']?\s*[:=]\s*["']?[\w.-]*(?:{SECRET})""", re.IGNORECASE)
+VALUE_KEY = re.compile(r"""^(\s*(?:-\s*)?["']?value["']?\s*[:=]\s*)(.*)$""", re.IGNORECASE)
+INLINE_SECRET = re.compile(
+    rf"""(["'](?:[\w.-]*(?:{SECRET})[\w.-]*)["']\s*:\s*)("[^"]*"|'[^']*')""", re.IGNORECASE
+)
+XML_SECRET = re.compile(rf"""(<([\w.-]*(?:{SECRET})[\w.-]*)>)[^<]+(</)""", re.IGNORECASE)
+SQL_SECRET = re.compile(r"""(\b(?:PASSWORD|IDENTIFIED\s+BY)\s+(?:'))[^']*(')""", re.IGNORECASE)
+URL_SECRET = re.compile(r"""(://[^\s/:@"']*:)[^\s/@"']+(@)""")
+REFERENCE = re.compile(r"""["']?(?:\$\{[^}:]*\}|\{\{.*\}\})["']?,?|["']{2},?|""")
+
+
+def redact(path, source):
+    """Hide likely credentials in configuration and schemas. Keep every line in place."""
+    if path.endswith(SUFFIXES):
+        return source
+    if re.search(r"^kind:\s*[\"']?Secret\b", source, re.MULTILINE) or "PRIVATE KEY-----" in source:
+        return "\n".join(REDACTED for _ in source.split("\n"))
+    result = []
+    block = None
+    named = False
+    for line in source.split("\n"):
+        indent = len(line) - len(line.lstrip())
+        if block is not None and (not line.strip() or indent > block):
+            result.append(REDACTED if line.strip() else line)
+            continue
+        block = None
+        match = SECRET_KEY.match(line) or (VALUE_KEY.match(line) if named else None)
+        if match and not REFERENCE.fullmatch(match[2].strip()):
+            line = match[1] + REDACTED
+            block = indent
+        elif match and not match[2].strip():
+            block = indent
+        named = bool(SECRET_NAME.match(line))
+        line = INLINE_SECRET.sub(r"\1" + REDACTED, line)
+        line = XML_SECRET.sub(r"\1" + REDACTED + r"\3", line)
+        line = SQL_SECRET.sub(r"\1" + REDACTED + r"\2", line)
+        result.append(URL_SECRET.sub(r"\1" + REDACTED + r"\2", line))
+    return "\n".join(result)
 
 
 def trigrams(db):
@@ -60,8 +105,9 @@ def clear(db, path=None):
 
 
 def add(db, path, source, regions):
-    if not path.endswith(SUFFIXES) or not active(db):
+    if not path.endswith(SEARCHABLE) or not active(db):
         return
+    source = redact(path, source)
     indexed = trigrams(db)
     lines = source.split("\n")
     aligned = db.execute(
@@ -81,10 +127,14 @@ def add(db, path, source, regions):
     for offset, stop in zip(offsets, offsets[1:] + [len(lines)]):
         header = path + " " + " ".join(headers.get(offset, []))[:256]
         body = "\n".join(lines[offset:stop])
-        key = db.execute("INSERT INTO chunks(path,start) VALUES(?,?)", (path, offset + 1)).lastrowid
-        db.execute("INSERT INTO code_search(rowid,header,body) VALUES(?,?,?)", (key, header, body))
-        if indexed:
-            db.execute("INSERT INTO code_trigrams(rowid,header,body) VALUES(?,?,?)", (key, header, body))
+        store(db, path, offset + 1, header, body, indexed)
+
+
+def store(db, path, start, header, body, indexed):
+    key = db.execute("INSERT INTO chunks(path,start) VALUES(?,?)", (path, start)).lastrowid
+    db.execute("INSERT INTO code_search(rowid,header,body) VALUES(?,?,?)", (key, header, body))
+    if indexed:
+        db.execute("INSERT INTO code_trigrams(rowid,header,body) VALUES(?,?,?)", (key, header, body))
 
 
 def embed(db):
@@ -325,7 +375,17 @@ def references(db, node, kind="all", mode="native"):
             return edge["target"] == node and (
                 rel.startswith("calls")
                 or rel
-                in {"contract_exact", "contract_manual", "grpc_calls", "webclient_calls", "feign_calls"}
+                in {
+                    "contract_exact",
+                    "contract_manual",
+                    "grpc_calls",
+                    "webclient_calls",
+                    "feign_calls",
+                    "java_calls",
+                    "ts_calls",
+                    "go_calls",
+                    "py_calls",
+                }
             )
         if kind == "implementations":
             return (
@@ -341,7 +401,7 @@ def references(db, node, kind="all", mode="native"):
                     "go_http_handler",
                 }
                 or edge["target"] == node
-                and rel == "implements"
+                and rel in ("implements", "java_overrides")
             )
         if kind == "consumers":
             return (
@@ -351,6 +411,7 @@ def references(db, node, kind="all", mode="native"):
                     or rel
                     in {
                         "uses",
+                        "uses_symbol",
                         "scip_references",
                         "contract_exact",
                         "contract_manual",

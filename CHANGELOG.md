@@ -1,6 +1,6 @@
 # Project updates
 
-## Unreleased · Shared service graph and index format 33
+## Unreleased · Shared service graph and index format 34
 
 Many repositories can now feed [one shared graph](architecture/ENTERPRISE.md). Each build publishes signed facts for its own repository, and query hosts apply only what changed.
 
@@ -10,9 +10,15 @@ Many repositories can now feed [one shared graph](architecture/ENTERPRISE.md). E
 - **Access** Grants accept nested folders and identity provider groups. Signing keys can refresh automatically.
 - **Operations** Prometheus metrics, audit export, a container file and a Helm chart are available.
 - **Formats** GraphQL, AsyncAPI, SQL, Helm and Gradle version catalogs are indexed.
+- **Libraries** Changing library source now reaches the services that use its package. SCIP symbols link exact uses across repositories.
+- **Java** Calls through an interface link to its implementations. Private helper methods that build a URL are followed.
+- **Coverage** Impact answers and pull request reports count calls that could not be resolved, so a short list is not mistaken for a complete one.
+- **Source search** Publishers and hosts can both opt in to searchable source and configuration.
+- **Environments** The shared graph can answer from the commits deployed to staging or prod.
+- **History** `file_history` lists recent commits for a file or folder.
 - **Pull requests** `depvoyage-pr` lists affected services, owners and evidence.
 
-Rebuild every index and replica once for format 33. `python -m depvoyage.publish_index` now prints a JSON report and exits 0 after leaving out a bad repository. Add `--strict` if a pipeline relies on rejection. Links that previously joined two services with the same application name now stay unresolved until you declare which one owns the name.
+Rebuild every index and replica once for format 34. `python -m depvoyage.publish_index` now prints a JSON report and exits 0 after leaving out a bad repository. Add `--strict` if a pipeline relies on rejection. Links that previously joined two services with the same application name now stay unresolved until you declare which one owns the name.
 
 ## v0.9.0 · Unsupported files by extension
 

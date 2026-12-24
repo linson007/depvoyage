@@ -27,12 +27,15 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
-from depvoyage import engine, services
+from depvoyage import context, engine, java_context, services
 from depvoyage.gateway import check_file
-from depvoyage.impact import SOURCE_DEPENDS, TARGET_DEPENDS
+from depvoyage.impact import SOURCE_DEPENDS, TARGET_DEPENDS, adjacent
 from depvoyage.json_util import unique
 
 FORMAT = "depvoyage-facts-v1"
+DEPLOYMENT = "depvoyage-deployment-v1"
+KEEP_REVISIONS = 20
+ENVIRONMENT = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 MAX_BUNDLE = 64 * 1024 * 1024
 MAX_PAYLOAD = 512 * 1024 * 1024
 MAX_HOOK = 5 * 1024 * 1024
@@ -48,7 +51,18 @@ DERIVED = {
     "grpc_go_handler",
     "selects_workload",
 }
-CODE = {"calls", "py_calls", "py_receiver", "imports_symbol", "ts_calls", "java_calls", "go_calls"}
+CODE = {
+    "calls",
+    "py_calls",
+    "py_receiver",
+    "imports_symbol",
+    "ts_calls",
+    "java_calls",
+    "go_calls",
+    "java_overrides",
+}
+# Rebuilt from published SCIP occurrences on the query host.
+SYMBOLS = {"uses_symbol", "defined_in"}
 RELATIONS = (
     SOURCE_DEPENDS
     | TARGET_DEPENDS
@@ -70,7 +84,7 @@ RELATIONS = (
         "declares_avro",
     }
     | {"calls_" + verb for verb in ("get", "post", "put", "delete", "patch", "http")}
-) - (DERIVED | CODE)
+) - (DERIVED | CODE | SYMBOLS)
 ROLES = re.compile(r"(?:svc|rpc|kit|deploy)_\w+|http_route")
 
 
@@ -86,16 +100,53 @@ def committed(root, repository, revision):
     return int(output.split()[0])
 
 
-def export(db, root, repository, *, excerpts=False):
+def internal_calls(db, scope):
+    """Summarize which published routes and topics rely on which outgoing calls.
+
+    Without this, a shared graph would stop at the first service, because the calls
+    between functions inside a repository are not published.
+    """
+    providers = {}
+    for path, src, rel, dst, line in db.execute(
+        """SELECT path,src,rel,dst,line FROM edges WHERE path>=? AND path<? AND rel IN
+           ('handles','publishes','http_handler','spring_handler','go_http_handler','grpc_handler','grpc_go_handler')
+           ORDER BY path,line""",
+        scope,
+    ):
+        providers.setdefault(src if rel in ("handles", "publishes") else dst, (path, line))
+    clients = {
+        src
+        for (src,) in db.execute(
+            """SELECT DISTINCT src FROM edges WHERE path>=? AND path<? AND (rel GLOB 'calls_*' OR rel IN
+               ('feign_calls','webclient_calls','grpc_calls','ts_http','java_http','reads_table'))""",
+            scope,
+        )
+    }
+    for client in sorted(clients):
+        seen, frontier = {client}, [client]
+        while frontier and len(seen) < 5000:
+            following = []
+            for node, _, (path, _, _, rel, _) in adjacent(db, frontier):
+                if rel in CODE and scope[0] <= path < scope[1] and node not in seen:
+                    seen.add(node)
+                    following.append(node)
+            frontier = following
+        for node in sorted(seen & providers.keys() - {client}):
+            path, line = providers[node]
+            yield ["edges", path, node, "internally_calls", client, line]
+
+
+def export(db, root, repository, *, excerpts=False, source=False):
     """Serialize one checkout at its indexed commit."""
     engine.require_current_index(db)
+    if source and not context.active(db):
+        raise ValueError("Index with --code before publishing source")
     prefix = repository + "/"
     row = db.execute("SELECT head FROM revisions WHERE prefix=?", (prefix,)).fetchone()
     if not REPOSITORY.fullmatch(repository) or not row:
         raise ValueError("Index the parent folder with --git and name one checkout")
     scope = (prefix, prefix[:-1] + "0")
     rows = []
-    paths = set()
     lines = set()
     resolved = {
         (path, src, *json.loads(symbol), line)
@@ -107,10 +158,9 @@ def export(db, root, repository, *, excerpts=False):
     for path, src, rel, dst, line in db.execute(
         "SELECT DISTINCT path,src,rel,dst,line FROM edges WHERE path>=? AND path<? ORDER BY 1,5,2,3,4", scope
     ):
-        if rel not in RELATIONS or dst.startswith("unresolved:") or (path, src, rel, dst, line) in resolved:
+        if rel not in RELATIONS or (path, src, rel, dst, line) in resolved:
             continue
         rows.append(["edges", path, src, rel, dst, line])
-        paths.add(path)
         if excerpts or path.endswith(".depvoyage.jsonl"):
             lines.add((path, line))
     for path, symbol, role, node, line in db.execute(
@@ -119,16 +169,46 @@ def export(db, root, repository, *, excerpts=False):
     ):
         if ROLES.fullmatch(role) and role != "svc_derived":
             rows.append(["bindings", path, symbol, role, node, line])
-            paths.add(path)
+    rows.extend(internal_calls(db, scope))
     for path, digest, error in db.execute(
         "SELECT path,digest,error FROM files WHERE path>=? AND path<? ORDER BY path", scope
     ):
-        if path in paths or error:
-            rows.append(["files", path, digest, error])
+        rows.append(["files", path, digest, error])
     for path, line in sorted(lines):
         body = db.execute("SELECT body FROM excerpts WHERE path=? AND line=?", (path, line)).fetchone()
         if body:
             rows.append(["excerpts", path, line, body[0]])
+    defined = set()
+    occurrences = db.execute(
+        """SELECT DISTINCT path,line,col,symbol,role FROM occurrences WHERE path>=? AND path<?
+           AND role IN ('definition','reference','implementation') ORDER BY path,line,col,symbol,role""",
+        scope,
+    ).fetchall()
+    for _, _, _, symbol, role in occurrences:
+        if role == "definition":
+            defined.add(java_context.symbol_key(symbol))
+    for path, line, col, symbol, role in occurrences:
+        key = java_context.symbol_key(symbol)
+        # Uses inside one repository add bulk without helping other teams.
+        if key and (source or role != "reference" or key not in defined):
+            rows.append(["occurrences", path, line, col, symbol, role])
+    for path, commit, at, subject in db.execute(
+        "SELECT path,commit_id,at,subject FROM history WHERE path>=? AND path<? ORDER BY path,at DESC,commit_id",
+        scope,
+    ):
+        rows.append(["history", path, commit, at, subject if source else None])
+    if source:
+        for fact in db.execute(
+            "SELECT path,start,end,kind,name FROM regions WHERE path>=? AND path<? ORDER BY path,start,end,name",
+            scope,
+        ):
+            rows.append(["regions", *fact])
+        for fact in db.execute(
+            """SELECT path,start,header,body FROM chunks JOIN code_search ON code_search.rowid=id
+               WHERE path>=? AND path<? ORDER BY path,start""",
+            scope,
+        ):
+            rows.append(["source", *fact])
     header = {
         "format": FORMAT,
         "index_format": engine.INDEX_FORMAT,
@@ -174,13 +254,23 @@ def load(payload):
     if header["index_format"] != engine.INDEX_FORMAT:
         raise ValueError("Bundle uses another index format")
     prefix = header["repository"] + "/"
-    rows = {"files": [], "edges": [], "bindings": [], "excerpts": []}
+    widths = {
+        "files": 3,
+        "edges": 5,
+        "bindings": 5,
+        "excerpts": 3,
+        "occurrences": 5,
+        "history": 4,
+        "regions": 5,
+        "source": 4,
+    }
+    rows = {kind: [] for kind in widths}
     for line in lines[1:]:
         item = json.loads(line)
         if not isinstance(item, list) or not item or item[0] not in rows:
             raise ValueError("Unknown bundle row")
         kind, *values = item
-        valid = len(values) == {"files": 3, "edges": 5, "bindings": 5, "excerpts": 3}[kind]
+        valid = len(values) == widths[kind]
         if valid:
             path = values[0]
             valid = text(path, 4096) and path.startswith(prefix) and ".." not in path.split("/")
@@ -189,7 +279,7 @@ def load(payload):
         elif valid and kind == "edges":
             valid = (
                 text(values[1])
-                and values[2] in RELATIONS
+                and (values[2] in RELATIONS or values[2] == "internally_calls")
                 and text(values[3])
                 and type(values[4]) is int
                 and values[4] > 0
@@ -203,6 +293,29 @@ def load(payload):
                 and text(values[3], 4096, True)
                 and type(values[4]) is int
             )
+        elif valid and kind == "occurrences":
+            valid = (
+                all(type(v) is int and v >= 0 for v in values[1:3])
+                and text(values[3], 4096)
+                and values[4] in ("definition", "reference", "implementation")
+            )
+        elif valid and kind == "history":
+            valid = (
+                text(values[1], 64)
+                and bool(REVISION.fullmatch(values[1]))
+                and type(values[2]) is int
+                and 0 <= values[2] < 2**33
+                and (values[3] is None or text(values[3], 200, True))
+            )
+        elif valid and kind == "regions":
+            valid = (
+                all(type(v) is int and v > 0 for v in values[1:3])
+                and text(values[3], 64)
+                and (values[4] is None or text(values[4], empty=True))
+            )
+        elif valid and kind == "source":
+            valid = type(values[1]) is int and values[1] > 0 and text(values[2], 8192, True)
+            valid = valid and text(values[3], 4 * 1024 * 1024, True)
         elif valid:
             valid = type(values[1]) is int and text(values[2], 400, True)
         if not valid:
@@ -244,12 +357,12 @@ def load(payload):
     return header, rows
 
 
-def message(payload):
-    return FORMAT.encode() + b"\n" + hashlib.sha256(payload).digest()
+def message(payload, kind=FORMAT):
+    return kind.encode() + b"\n" + hashlib.sha256(payload).digest()
 
 
-def seal(payload, key_id, private):
-    signature = base64.b64encode(private.sign(message(payload))).decode()
+def seal(payload, key_id, private, kind=FORMAT):
+    signature = base64.b64encode(private.sign(message(payload, kind))).decode()
     return json.dumps({"key": key_id, "signature": signature}).encode() + b"\n" + payload
 
 
@@ -267,8 +380,8 @@ def policy_file(path):
     return policy
 
 
-def unseal(policy, data):
-    """Verify the signature before decompressing anything."""
+def authenticate(policy, data, kind=FORMAT):
+    """Verify the signature before reading the payload. A signature is valid for one kind only."""
     from cryptography.exceptions import InvalidSignature
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
@@ -281,16 +394,60 @@ def unseal(policy, data):
         envelope = json.loads(line, object_pairs_hook=unique)
         entry = policy["keys"][envelope["key"]]
         public = Ed25519PublicKey.from_public_bytes(base64.b64decode(entry["public_key"], validate=True))
-        public.verify(base64.b64decode(envelope["signature"], validate=True), message(payload))
+        public.verify(base64.b64decode(envelope["signature"], validate=True), message(payload, kind))
         repositories = entry["repositories"]
     except (InvalidSignature, ValueError, KeyError, TypeError) as exc:
         raise PermissionError("Signature rejected") from exc
-    header, rows = load(payload)
-    if not isinstance(repositories, list) or not any(
-        isinstance(rule, str) and fnmatchcase(header["repository"], rule) for rule in repositories
-    ):
+    if not isinstance(repositories, list):
+        raise PermissionError("Signature rejected")
+    return entry, payload
+
+
+def permitted(entry, repository):
+    if not any(isinstance(rule, str) and fnmatchcase(repository, rule) for rule in entry["repositories"]):
         raise PermissionError("This key cannot publish the repository")
+
+
+def unseal(policy, data):
+    """Return a validated bundle from a key that may publish it."""
+    entry, payload = authenticate(policy, data)
+    header, rows = load(payload)
+    permitted(entry, header["repository"])
     return header, rows, payload
+
+
+def deployment(environment, repository, revision, at=None):
+    """Describe which commit an environment runs."""
+    return json.dumps(
+        {
+            "environment": environment,
+            "repository": repository,
+            "revision": revision,
+            "at": at or int(time.time()),
+        },
+        sort_keys=True,
+    ).encode()
+
+
+def read_deployment(policy, data):
+    """A key needs an explicit environment list before it can record a deployment."""
+    entry, payload = authenticate(policy, data, DEPLOYMENT)
+    event = json.loads(payload, object_pairs_hook=unique)
+    if (
+        not isinstance(event, dict)
+        or set(event) != {"environment", "repository", "revision", "at"}
+        or not all(isinstance(event[k], str) for k in ("environment", "repository", "revision"))
+        or not ENVIRONMENT.fullmatch(event["environment"])
+        or not REPOSITORY.fullmatch(event["repository"])
+        or not REVISION.fullmatch(event["revision"])
+        or type(event["at"]) is not int
+        or not 0 < event["at"] < time.time() + 300
+    ):
+        raise ValueError("Invalid deployment")
+    permitted(entry, event["repository"])
+    if event["environment"] not in entry.get("environments", ()):
+        raise PermissionError("This key cannot record the environment")
+    return event
 
 
 class Store:
@@ -325,6 +482,17 @@ class Store:
                 """CREATE TABLE IF NOT EXISTS hub_pending(repository TEXT PRIMARY KEY, revision TEXT NOT NULL,
                    seen_at TEXT NOT NULL)"""
             )
+            # Recent commits stay available so an environment can run behind the newest one.
+            run(
+                f"""CREATE TABLE IF NOT EXISTS hub_revisions(repository TEXT NOT NULL, revision TEXT NOT NULL,
+                    committed_at BIGINT NOT NULL, published_at TEXT NOT NULL, digest TEXT NOT NULL,
+                    body {blob} NOT NULL, PRIMARY KEY(repository,revision))"""
+            )
+            run(
+                """CREATE TABLE IF NOT EXISTS hub_deployments(environment TEXT NOT NULL,
+                   repository TEXT NOT NULL, revision TEXT NOT NULL, deployed_at BIGINT NOT NULL,
+                   sequence BIGINT NOT NULL, PRIMARY KEY(environment,repository))"""
+            )
 
     def close(self):
         self.db.close()
@@ -357,6 +525,29 @@ class Store:
                        sequence=excluded.sequence,body=excluded.body""",
                     (name, header["revision"], header["committed_at"], now(), digest, sequence, payload),
                 )
+            kept = run(
+                "SELECT digest FROM hub_revisions WHERE repository=? AND revision=?",
+                (name, header["revision"]),
+            ).fetchone()
+            if not kept or kept[0] != digest:
+                run(
+                    """INSERT INTO hub_revisions VALUES(?,?,?,?,?,?) ON CONFLICT(repository,revision)
+                       DO UPDATE SET published_at=excluded.published_at,digest=excluded.digest,
+                       body=excluded.body""",
+                    (name, header["revision"], header["committed_at"], now(), digest, payload),
+                )
+                # Environments that already run this commit can now load its facts.
+                run(
+                    "UPDATE hub_deployments SET sequence=? WHERE repository=? AND revision=?",
+                    (sequence, name, header["revision"]),
+                )
+                run(
+                    """DELETE FROM hub_revisions WHERE repository=? AND revision NOT IN
+                       (SELECT revision FROM hub_deployments WHERE repository=?) AND revision NOT IN
+                       (SELECT revision FROM hub_revisions WHERE repository=?
+                        ORDER BY committed_at DESC,revision LIMIT ?)""",
+                    (name, name, name, KEEP_REVISIONS),
+                )
             if status != "superseded":
                 run("DELETE FROM hub_pending WHERE repository=? AND revision=?", (name, header["revision"]))
         return status
@@ -379,6 +570,29 @@ class Store:
             )
         return "pending"
 
+    def deploy(self, environment, repository, revision, at):
+        """Record a rollout. An older or replayed event cannot replace a newer one."""
+        with self.transaction() as run:
+            sequence = run(
+                "UPDATE hub_state SET sequence=sequence+1 WHERE id=1 RETURNING sequence"
+            ).fetchone()[0]
+            current = run(
+                "SELECT revision,deployed_at FROM hub_deployments WHERE environment=? AND repository=?",
+                (environment, repository),
+            ).fetchone()
+            if current and at <= current[1]:
+                return "current" if current == (revision, at) else "superseded"
+            run(
+                """INSERT INTO hub_deployments VALUES(?,?,?,?,?) ON CONFLICT(environment,repository)
+                   DO UPDATE SET revision=excluded.revision,deployed_at=excluded.deployed_at,
+                   sequence=excluded.sequence""",
+                (environment, repository, revision, at, sequence),
+            )
+            known = run(
+                "SELECT 1 FROM hub_revisions WHERE repository=? AND revision=?", (repository, revision)
+            ).fetchone()
+        return "deployed" if known else "awaiting_facts"
+
     def remove(self, repository):
         with self.transaction() as run:
             sequence = run(
@@ -389,16 +603,46 @@ class Store:
                 (sequence, repository),
             ).rowcount
             run("DELETE FROM hub_pending WHERE repository=?", (repository,))
+            run("DELETE FROM hub_revisions WHERE repository=?", (repository,))
+            # An empty revision tells environment graphs to drop the repository too.
+            run(
+                "UPDATE hub_deployments SET revision='',sequence=? WHERE repository=?",
+                (sequence, repository),
+            )
         return bool(count)
 
-    def changes(self, sequence):
+    def changes(self, sequence, environment=None):
         with self.transaction() as run:
+            if environment:
+                return run(
+                    """SELECT sequence,repository FROM hub_deployments
+                       WHERE environment=? AND sequence>? ORDER BY sequence""",
+                    (environment, sequence),
+                ).fetchall()
             return run(
                 "SELECT sequence,repository FROM hub_bundles WHERE sequence>? ORDER BY sequence", (sequence,)
             ).fetchall()
 
-    def bundle(self, repository):
+    def awaiting(self, environment):
+        """List deployed commits whose facts have not arrived."""
         with self.transaction() as run:
+            rows = run(
+                """SELECT d.repository,d.revision FROM hub_deployments d LEFT JOIN hub_revisions r
+                   ON r.repository=d.repository AND r.revision=d.revision
+                   WHERE d.environment=? AND d.revision!='' AND r.revision IS NULL""",
+                (environment,),
+            ).fetchall()
+        return dict(rows)
+
+    def bundle(self, repository, environment=None):
+        with self.transaction() as run:
+            if environment:
+                return run(
+                    """SELECT d.revision,r.published_at,d.sequence,r.body FROM hub_deployments d
+                       LEFT JOIN hub_revisions r ON r.repository=d.repository AND r.revision=d.revision
+                       WHERE d.environment=? AND d.repository=?""",
+                    (environment, repository),
+                ).fetchone()
             return run(
                 "SELECT revision,published_at,sequence,body FROM hub_bundles WHERE repository=?",
                 (repository,),
@@ -416,12 +660,19 @@ class Store:
                 """SELECT repository,revision,published_at,sequence FROM hub_bundles
                    WHERE body IS NOT NULL ORDER BY repository"""
             ).fetchall()
+            deployed = {}
+            for environment, name, revision in run(
+                """SELECT environment,repository,revision FROM hub_deployments WHERE revision!=''
+                   ORDER BY environment,repository"""
+            ).fetchall():
+                deployed.setdefault(environment, {})[name] = revision
         return {
             "repositories": [
                 {"repository": r, "revision": v, "published_at": p, "sequence": s, "pending": waiting.get(r)}
                 for r, v, p, s in rows
             ],
             "pending": waiting,
+            "deployments": deployed,
         }
 
 
@@ -462,16 +713,20 @@ except ImportError:
     pass
 
 
-def prepare(path):
-    """Create an empty graph, or replace one built for another index format."""
+def prepare(path, environment=None, source=False):
+    """Create an empty graph, or replace one built for other settings."""
     if path.exists():
         check_file(path.stat(), private=True)
         with closing(sqlite3.connect(path, timeout=20)) as db:
             try:
                 engine.require_current_index(db)
-                if db.execute("SELECT value FROM metadata WHERE key='mode'").fetchone() == ("hub",):
+                if db.execute("SELECT value FROM metadata WHERE key='mode'").fetchone() != ("hub",):
+                    raise PermissionError("Refusing to replace an index created by another command")
+                used = db.execute("SELECT value FROM metadata WHERE key='hub_environment'").fetchone()
+                if used != (environment or "",):
+                    raise PermissionError("This graph belongs to another environment")
+                if context.active(db) == source:
                     return
-                raise PermissionError("Refusing to replace an index created by another command")
             except ValueError:
                 if db.execute("SELECT name FROM sqlite_master WHERE name='metadata'").fetchone():
                     mode = db.execute("SELECT value FROM metadata WHERE key='mode'").fetchone()
@@ -485,10 +740,15 @@ def prepare(path):
         empty = Path(temp) / "empty"
         empty.mkdir()
         with closing(sqlite3.connect(pending)) as db:
-            engine.index(db, empty)
+            engine.index(db, empty, code=source)
             with db:
                 db.execute("INSERT OR REPLACE INTO metadata VALUES('mode','hub')")
                 db.execute("INSERT OR REPLACE INTO metadata VALUES('hub_sequence','0')")
+                db.execute(
+                    "INSERT OR REPLACE INTO metadata VALUES('hub_environment',?)", (environment or "",)
+                )
+                # Builders do not report skipped files. Say unknown instead of zero.
+                db.execute("DELETE FROM metadata WHERE key='skipped'")
         for suffix in ("-wal", "-shm"):
             Path(str(path) + suffix).unlink(missing_ok=True)
         pending.replace(path)
@@ -498,8 +758,21 @@ def prepare(path):
 
 def clear(db, repository):
     prefix = repository + "/"
-    for table in ("files", "edges", "bindings", "words", "excerpts", "concepts"):
-        db.execute(f"DELETE FROM {table} WHERE path>=? AND path<?", (prefix, prefix[:-1] + "0"))
+    scope = (prefix, prefix[:-1] + "0")
+    for (path,) in db.execute("SELECT DISTINCT path FROM chunks WHERE path>=? AND path<?", scope).fetchall():
+        context.clear(db, path)
+    for table in (
+        "files",
+        "edges",
+        "bindings",
+        "words",
+        "excerpts",
+        "concepts",
+        "regions",
+        "occurrences",
+        "history",
+    ):
+        db.execute(f"DELETE FROM {table} WHERE path>=? AND path<?", scope)
     db.execute("DELETE FROM revisions WHERE prefix=?", (prefix,))
 
 
@@ -510,12 +783,27 @@ def apply(db, header, rows):
     db.executemany("INSERT INTO bindings VALUES(?,?,?,?,?)", rows["bindings"])
     for row in rows["edges"]:
         engine.store_edge(db, *row)
-    db.execute("INSERT INTO revisions VALUES(?,?)", (header["repository"] + "/", header["revision"]))
+    prefix = header["repository"] + "/"
+    db.execute("INSERT INTO revisions VALUES(?,?)", (prefix, header["revision"]))
+    db.executemany("INSERT INTO history VALUES(?,?,?,?)", rows["history"])
+    db.executemany("INSERT INTO regions VALUES(?,?,?,?,?)", rows["regions"])
+    db.executemany(
+        "INSERT INTO occurrences VALUES(?,?,?,?,?,?,?)",
+        ((prefix, header["revision"], *row) for row in rows["occurrences"]),
+    )
+    if rows["occurrences"]:
+        java_context.link_symbols(db, prefix)
+    if context.active(db):
+        indexed = context.trigrams(db)
+        for path, start, title, body in rows["source"]:
+            context.store(db, path, start, title, body, indexed)
 
 
-def sync(store, path):
+def sync(store, path, environment=None, source=False):
     """Apply changed repositories in one transaction. Skip a bad bundle, keep its old facts."""
-    prepare(path)
+    if environment and not ENVIRONMENT.fullmatch(environment):
+        raise ValueError("Expected a lowercase environment name")
+    prepare(path, environment, source)
     report = {"applied": [], "removed": [], "rejected": {}}
     with closing(sqlite3.connect(path, timeout=20)) as db:
         with db:
@@ -524,7 +812,7 @@ def sync(store, path):
             sequence = int(metadata["hub_sequence"])
             times = json.loads(metadata.get("checkout_times", "{}"))
             rejected = json.loads(metadata.get("hub_rejected", "{}"))
-            pending = store.changes(sequence)
+            pending = store.changes(sequence, environment)
 
             def merge(names):
                 """Apply repositories and refresh shared links inside one savepoint."""
@@ -532,7 +820,9 @@ def sync(store, path):
                 db.execute("SAVEPOINT merge")
                 try:
                     for repository in names:
-                        _, published, _, body = store.bundle(repository)
+                        revision, published, _, body = store.bundle(repository, environment)
+                        if body is None and environment and revision:
+                            continue  # The deployed commit has no facts yet. Report it as stale.
                         if body is None:
                             clear(db, repository)
                             removed.append(repository)
@@ -570,7 +860,7 @@ def sync(store, path):
                         except Exception as exc:
                             rejected[repository] = str(exc)[:200] or type(exc).__name__
                 sequence = pending[-1][0]
-            waiting = store.status()["pending"]
+            waiting = store.awaiting(environment) if environment else store.status()["pending"]
             report["rejected"] = rejected
             report["pending"] = len(waiting)
             db.executemany(
@@ -647,6 +937,9 @@ class Application:
                     "repository": header["repository"],
                     "revision": header["revision"],
                 }
+            if path == "/v1/deployments":
+                event = read_deployment(policy, body)
+                return 200, {"status": store.deploy(**event)}
             event = hook(policy, headers, body, path.rpartition("/")[2])
             return 202, {"status": store.pending(*event) if event else "ignored"}
 
@@ -658,7 +951,7 @@ class Application:
         path, method = scope["path"], scope["method"]
         if path == "/healthz" and method == "GET":
             return await respond(send, 200, {"status": "ok"})
-        if path not in ("/v1/bundles", "/v1/webhooks/github", "/v1/webhooks/gitlab"):
+        if path not in ("/v1/bundles", "/v1/deployments", "/v1/webhooks/github", "/v1/webhooks/gitlab"):
             return await respond(send, 404)
         if method != "POST":
             return await respond(send, 405, headers=[(b"allow", b"POST")])
@@ -704,8 +997,8 @@ class Application:
         return await respond(send, status, reply)
 
 
-def push(url, data):
-    """Send one signed bundle. Never follow a redirect."""
+def push(url, data, path="/v1/bundles"):
+    """Send one signed message. Never follow a redirect."""
     parts = urlsplit(url)
     local = parts.hostname in ("127.0.0.1", "localhost", "::1")
     if (
@@ -717,9 +1010,7 @@ def push(url, data):
         raise ValueError("Use an HTTPS hub URL")
     kind = http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
     with closing(kind(parts.hostname, parts.port, timeout=60)) as connection:
-        connection.request(
-            "POST", parts.path or "/v1/bundles", data, {"Content-Type": "application/octet-stream"}
-        )
+        connection.request("POST", parts.path or path, data, {"Content-Type": "application/octet-stream"})
         response = connection.getresponse()
         body = response.read(65536)
     if response.status not in (200, 409):
@@ -762,7 +1053,18 @@ def main():
     item.add_argument("--key", type=Path, required=True)
     item.add_argument("--key-id", required=True)
     item.add_argument("--excerpts", action="store_true", help="Include cited source lines")
+    item.add_argument(
+        "--source", action="store_true", help="Include searchable source, symbols and commit subjects"
+    )
     item.add_argument("--output", type=Path, required=True)
+    item = commands.add_parser("deploy", help="Record which commit an environment runs")
+    item.add_argument("--environment", required=True)
+    item.add_argument("--repository", required=True)
+    item.add_argument("--revision", required=True)
+    item.add_argument("--url", help="Send a signed event to the hub")
+    item.add_argument("--key", type=Path)
+    item.add_argument("--key-id")
+    item.add_argument("--store", default=os.environ.get("DEPVOYAGE_STORE"), help="Write directly as operator")
     item = commands.add_parser("push", help="Send a signed bundle to a hub")
     item.add_argument("bundle", type=Path)
     item.add_argument("--url", required=True)
@@ -787,6 +1089,8 @@ def main():
         if name == "sync":
             item.add_argument("--db", type=Path, required=True)
             item.add_argument("--interval", type=int, default=0, help="Repeat every number of seconds")
+            item.add_argument("--environment", help="Build the graph of commits deployed to this environment")
+            item.add_argument("--source", action="store_true", help="Keep published source searchable")
         if name == "remove":
             item.add_argument("repository")
         if name == "serve":
@@ -799,13 +1103,22 @@ def main():
         return 0
     if args.command == "export":
         with closing(sqlite3.connect(args.db.resolve(strict=True).as_uri() + "?mode=ro", uri=True)) as db:
-            payload = export(db, args.root.resolve(), args.repository, excerpts=args.excerpts)
+            payload = export(
+                db, args.root.resolve(), args.repository, excerpts=args.excerpts, source=args.source
+            )
         args.output.write_bytes(seal(payload, args.key_id, private_key(args.key)))
         print(json.dumps({"bytes": args.output.stat().st_size, "repository": args.repository}))
         return 0
     if args.command == "push":
         reply = push(args.url, args.bundle.read_bytes())
         print(json.dumps(reply))
+        return 0
+    if args.command == "deploy" and args.url:
+        if not args.key or not args.key_id:
+            parser.error("--url requires --key and --key-id")
+        event = deployment(args.environment, args.repository, args.revision)
+        data = seal(event, args.key_id, private_key(args.key), DEPLOYMENT)
+        print(json.dumps(push(args.url, data, "/v1/deployments")))
         return 0
     if not args.store:
         parser.error("Set --store or DEPVOYAGE_STORE")
@@ -830,7 +1143,7 @@ def main():
         while True:
             try:
                 with closing(Store(args.store)) as store:
-                    print(json.dumps(sync(store, args.db)), flush=True)
+                    print(json.dumps(sync(store, args.db, args.environment, args.source)), flush=True)
             except Exception as exc:
                 # Readers keep the last committed graph while the store is unavailable.
                 print(json.dumps({"error": type(exc).__name__, "stale": True}), file=sys.stderr, flush=True)
@@ -843,6 +1156,15 @@ def main():
         if args.command == "ingest":
             header, _, payload = unseal(policy_file(args.policy), args.bundle.read_bytes())
             print(json.dumps({"status": store.put(header, payload, replace=args.replace)}))
+        elif args.command == "deploy":
+            event = json.loads(deployment(args.environment, args.repository, args.revision))
+            if (
+                not ENVIRONMENT.fullmatch(args.environment)
+                or not REPOSITORY.fullmatch(args.repository)
+                or not REVISION.fullmatch(args.revision)
+            ):
+                parser.error("Expected an environment, a repository and a full commit ID")
+            print(json.dumps({"status": store.deploy(**event)}))
         elif args.command == "remove":
             print(json.dumps({"removed": store.remove(args.repository)}))
         else:

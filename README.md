@@ -212,7 +212,7 @@ Select the screenshot to view it at full size. The **Overview** shows a sample o
 
 **Combined result** The agent sees 19 relationships supported by 26 citations. The warehouse rule blocks a partial release. Three carrier endpoints still need confirmation. These are results for the [fictional five-repository lab](architecture/PROVIDERS.md#what-changes-with-each-input).
 
-DepVoyage also runs independently. The native engine indexes local sources in SQLite and exposes 32 read-only MCP tools. No LLM or hosted database is required. For many teams and repositories, see the [shared service graph](architecture/ENTERPRISE.md).
+DepVoyage also runs independently. The native engine indexes local sources in SQLite and exposes 33 read-only MCP tools. No LLM or hosted database is required. For many teams and repositories, see the [shared service graph](architecture/ENTERPRISE.md).
 
 **Status** Local developer preview. DepVoyage finds candidate relationships. Review the cited evidence before treating a dependency as real.
 
@@ -399,6 +399,7 @@ Try this request against the demo.
 |---|---|---|
 | `locate_code` | query, optional task, kind, mode and limit | Find files by HTTP method and path, topic or identifiers |
 | `search_code` | query, optional strategy and limit | Ranked source pointers in an opt-in code index |
+| `file_history` | path, optional limit | Recent commits that changed a file or folder. Subjects appear only with `--code` |
 | `file_at` | path, revision_id, optional line and count | Bounded source lines at an indexed commit or file digest |
 | `find_symbol` | symbol, optional limit | Exact region names and candidate graph IDs |
 | `symbol_occurrences` | symbol, optional limit and versions | SCIP definitions, implementations and references from binary or JSON exports |
@@ -513,7 +514,7 @@ Repeat `--exclude` to skip directory names anywhere in the tree. Use `--include`
 
 Direct dependency edges cover literal requirements, PEP 621 project dependencies, npm runtime, optional and peer declarations, Go requirements and common Gradle coordinates alongside Maven. JSON and TOML citations identify the manifest as a whole. Versions, build logic, transitive dependencies and environment markers need manual review. Python 3.9 and 3.10 need `tomli` for pyproject files. See [accuracy and limitations](architecture/ACCURACY.md).
 
-**Index upgrade** Run your usual index command once after upgrading to format 33. It rebuilds earlier indexes. Rebuild and republish replicas from matching shards. Install [language dependencies](CONTRIBUTING.md#run-locally) for Go, Java, JavaScript registration parsing and YAML.
+**Index upgrade** Run your usual index command once after upgrading to format 34. It rebuilds earlier indexes. Rebuild and republish replicas from matching shards. Install [language dependencies](CONTRIBUTING.md#run-locally) for Go, Java, JavaScript registration parsing and YAML.
 
 - **Python** follows recognized routes, HTTP calls, topic publishers and subscribers, [imported functions](architecture/COMPILER.md#python-imports-and-argument-flow) and [local values and branch guards](architecture/SLICES.md#python-local-values).
 - **Java** recognizes common Spring mapping annotations, KafkaListener, kafkaTemplate.send and selected restTemplate methods. **TypeScript** recognizes consumer.subscribe and producer.send with literal topic objects, fetch and axios verbs. **Go** recognizes http.Get, Post and PostForm. These syntax patterns do not resolve receiver types or overloads.

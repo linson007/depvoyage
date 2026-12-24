@@ -155,6 +155,40 @@ def index_changes(db, repo, prefix, head, skip):
                 )
 
 
+def index_history(db, repo, prefix, head, skip, subjects):
+    """Record which recent commits touched each file. Never store authors or patches."""
+    if prefix:
+        db.execute("DELETE FROM history WHERE path>=? AND path<?", (prefix, prefix[:-1] + "0"))
+    else:
+        db.execute("DELETE FROM history")
+    raw = git(
+        repo,
+        "-c",
+        "core.quotePath=false",
+        "log",
+        "-n200",
+        "--no-merges",
+        "--no-renames",
+        "--no-show-signature",
+        "--format=%x00%H%x09%ct%x09%s",
+        "--name-only",
+        head,
+        "--",
+    )
+    counts = {}
+    for record in raw.decode(errors="replace").split("\0")[1:]:
+        header, _, names = record.partition("\n")
+        commit, at, subject = header.split("\t", 2)
+        for name in filter(None, names.split("\n")):
+            if counts.get(name, 0) >= 20 or not supported(name) or skip.intersection(Path(name).parts[:-1]):
+                continue
+            counts[name] = counts.get(name, 0) + 1
+            db.execute(
+                "INSERT INTO history VALUES(?,?,?,?)",
+                (prefix + name, commit, int(at), subject[:200] if subjects else None),
+            )
+
+
 def pinned_heads(repos, pins):
     """Pins are full commit IDs. Never interpret user input as a revision expression."""
     if not pins:

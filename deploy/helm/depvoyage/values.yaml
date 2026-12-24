@@ -24,6 +24,11 @@ query:
   origin: ""  # https://context.example
   issuer: ""  # https://id.example
   jwksUrl: ""  # Leave empty to use only the keys inside issuer.json.
+  # Serve the commits deployed to each environment at /mcp/NAME, for example [staging, prod].
+  # Each one adds a graph and a sync container to every replica.
+  environments: []
+  # Keep published source searchable. Every caller can then read source in the folders they are granted.
+  source: false
   concurrency: 32
   syncSeconds: 15
   keySeconds: 300

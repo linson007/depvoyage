@@ -14,6 +14,9 @@ SOURCE_DEPENDS = {
     "ts_calls",
     "java_calls",
     "go_calls",
+    "uses_symbol",
+    "defined_in",
+    "internally_calls",
     "http_client",
     "http_handler",
     "spring_handler",
@@ -48,6 +51,7 @@ TARGET_DEPENDS = {
     "writes_table",
     "resolves_to",
     "defines_table",
+    "java_overrides",
 }
 # These rows describe the provider, so they never add an affected service.
 PROVIDER = {
@@ -57,6 +61,7 @@ PROVIDER = {
     "grpc_handler",
     "grpc_go_handler",
     "provided_by",
+    "defined_in",
     "declares_field",
     "includes_schema",
     "accepts_body",
@@ -65,6 +70,8 @@ PROVIDER = {
     "implements",
     "resolves_to",
 }
+LANGUAGES = ("java", "kotlin", "typescript", "javascript", "go", "python")
+TESTS = re.compile(r"(?:^|/)(?:tests?|__tests__|testdata)/|\.(?:test|spec)\.[a-z]+$|_test\.(?:go|py)$")
 EDGE_LIMIT = 100000
 SEEDS = 20000
 
@@ -103,15 +110,40 @@ def adjacent(db, nodes):
             yield src, dst, (path, line, src, rel, dst)
 
 
-def path_nodes(db, paths):
-    """Start from every fact whose declaration belongs to these files."""
+def packages(db, paths, catalog):
+    """A source file ships in the package that its closest build manifest publishes."""
+    published = {}
+    for node, manifest in db.execute("SELECT src,path FROM edges WHERE rel='provided_by'"):
+        published.setdefault(manifest.rpartition("/")[0], set()).add(node)
     found = set()
+    for path in paths:
+        if not path.endswith((".md", ".txt")) and not TESTS.search(path):
+            found.update(published.get(catalog.module(path).rstrip("/"), ()))
+    return found
+
+
+def path_nodes(db, paths, catalog=None):
+    """Start from every fact whose declaration belongs to these files."""
+    paths = list(paths)
+    found = packages(db, paths, catalog or Catalog(db))
+    for path in paths:
+        for language in LANGUAGES:
+            # A leaf function appears only as the target of its callers.
+            start = f"{language}:{path}."
+            found.update(
+                node
+                for (node,) in db.execute(
+                    "SELECT DISTINCT dst FROM edges WHERE dst>=? AND dst<?", (start, start[:-1] + "/")
+                )
+            )
     for batch in batches(paths):
         marks = ",".join("?" * len(batch))
         for path, src, rel, dst in db.execute(
             f"SELECT path,src,rel,dst FROM edges WHERE path IN ({marks})", batch
         ):
             if src.startswith(("value:", "condition:", "raise:", "unresolved:")):
+                continue
+            if rel == "internally_calls":
                 continue
             if rel in PROVIDER and rel not in ("implements", "resolves_to", "provided_by"):
                 found.update((src, dst))
@@ -256,6 +288,11 @@ def summarize(db, seeds, depth=8, group_by="service", offset=0, limit=50, origin
             for entry in ordered[offset : offset + limit]
         ]
         count = len(ordered)
+    unresolved = defaultdict(int)
+    for path, count in db.execute(
+        "SELECT path,count(*) FROM edges WHERE dst GLOB 'unresolved:*' GROUP BY path"
+    ):
+        unresolved[catalog.root(path)] += count
     errors = defaultdict(int)
     for (path,) in db.execute("SELECT path FROM files WHERE error IS NOT NULL"):
         errors[catalog.root(path)] += 1
@@ -269,6 +306,11 @@ def summarize(db, seeds, depth=8, group_by="service", offset=0, limit=50, origin
         "parse_errors": {
             "in_scope": sum(n for root, n in errors.items() if root in home or root in affected),
             "elsewhere": sum(n for root, n in errors.items() if root not in home and root not in affected),
+        },
+        # Any of these calls could reach the changed code.
+        "unresolved_calls": {
+            "total": sum(unresolved.values()),
+            "services": len(unresolved),
         },
         "scope": "Candidate dependents. Totals count every match before paging. Missing links do not establish safety.",
     }
