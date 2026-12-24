@@ -100,7 +100,7 @@ depvoyage init ~/projects --yes --repos-only --client codex
 
 A full refresh updates one workspace, including all repositories and loose files in its saved scope. For example, if `shop` and `billing` are separate workspaces and both contain an `api` checkout, refreshing `shop/api` leaves the billing index unchanged.
 
-**On PyPI v0.9.0**, pass the saved workspace root. These commands work from any directory.
+**On v0.9.0 and later**, pass the saved workspace root. These commands work from any directory.
 
 ```sh
 depvoyage refresh ~/projects/shop
@@ -110,7 +110,7 @@ depvoyage connect --root ~/projects/shop --print
 depvoyage web ~/projects/shop
 ```
 
-**If `depvoyage refresh --help` shows `--workspace`**, you can select a saved workspace by name from any directory. Use `--repo` to limit the refresh within it. A watch keeps the same selection on each pass.
+**On v0.10.0 and later**, you can select a saved workspace by name from any directory. Use `--repo` to limit the refresh within it. A watch keeps the same selection on each pass.
 
 ```sh
 depvoyage workspaces list
@@ -172,6 +172,14 @@ In the dashboard, choose **Reindex** beside a repository or **Reindex all** to u
 **Concurrency and storage** You can refresh separate workspaces at the same time. One job at a time updates each workspace, including CLI and dashboard jobs. Watch mode skips a busy cycle. Parsing uses one worker for small scans and up to four for 128 or more files by default. Choose 1–16 workers with `--parallel` on `init` or `refresh`. Allow temporary disk space for the changed source, extracted facts and SQLite journal.
 
 Keep the private dashboard directory on a local disk. Managed indexes use SQLite WAL for concurrent readers. After upgrading, restart old dashboard and watch processes. If a reader blocks the first journal conversion, close it and run `depvoyage refresh` once. Keep the database and SQLite sidecar files together. Long-running readers can delay journal cleanup.
+
+## Explore services and packages
+
+Open **Services** to look up an owner or select a service. The dependency map shows callers on the left and providers on the right. Select a neighbor to follow another connection. **Impact coverage** lists downstream services, evidence, parse errors, unresolved calls and any limits reached. A complete traversal can still miss dynamic dependencies.
+
+Open **Packages** to filter direct package declarations and compare versions by service. Select a declaration to see its source relationships. **Hub & freshness** shows per-repository timestamps and highlights pending, rejected and carried-forward facts.
+
+To inspect a [synchronized graph or published replica](architecture/ENTERPRISE.md#inspect-a-query-host) in the private dashboard, use `depvoyage web --graph /path/to/graph.sqlite`. This opens the whole local graph read-only. Only use it on a trusted machine where you are authorized to read every repository in the graph.
 
 ## Open the local dashboard
 
@@ -514,7 +522,7 @@ Repeat `--exclude` to skip directory names anywhere in the tree. Use `--include`
 
 Direct dependency edges cover literal requirements, PEP 621 project dependencies, npm runtime, optional and peer declarations, Go requirements and common Gradle coordinates alongside Maven. JSON and TOML citations identify the manifest as a whole. Versions, build logic, transitive dependencies and environment markers need manual review. Python 3.9 and 3.10 need `tomli` for pyproject files. See [accuracy and limitations](architecture/ACCURACY.md).
 
-**Index upgrade** Run your usual index command once after upgrading to format 34. It rebuilds earlier indexes. Rebuild and republish replicas from matching shards. Install [language dependencies](CONTRIBUTING.md#run-locally) for Go, Java, JavaScript registration parsing and YAML.
+**Index upgrade** Run your usual index command once after upgrading to format 35. It rebuilds earlier indexes. Rebuild and republish replicas from matching shards. Install [language dependencies](CONTRIBUTING.md#run-locally) for Go, Java, JavaScript registration parsing and YAML.
 
 - **Python** follows recognized routes, HTTP calls, topic publishers and subscribers, [imported functions](architecture/COMPILER.md#python-imports-and-argument-flow) and [local values and branch guards](architecture/SLICES.md#python-local-values).
 - **Java** recognizes common Spring mapping annotations, KafkaListener, kafkaTemplate.send and selected restTemplate methods. **TypeScript** recognizes consumer.subscribe and producer.send with literal topic objects, fetch and axios verbs. **Go** recognizes http.Get, Post and PostForm. These syntax patterns do not resolve receiver types or overloads.

@@ -1,9 +1,12 @@
 # Project updates
 
-## Unreleased · Shared service graph and index format 34
+## v0.10.0 · Shared service graph and index format 35
 
 Many repositories can now feed [one shared graph](architecture/ENTERPRISE.md). Each build publishes signed facts for its own repository, and query hosts apply only what changed.
 
+- **Workspaces** Use `depvoyage workspaces list` and select a saved workspace with `--workspace`.
+- **Dashboard** Explore service dependencies, owners, package versions and repository freshness. Open a synchronized graph or replica read-only with `depvoyage web --graph PATH`.
+- **Reliability** PR gates hold on missing starts, relevant parse errors and incomplete impact results. Hub sync reconciles restored stores. Signed bundles carry parent revisions for same-second commits. SQL facts retain schema names.
 - **Linking** Calls match on route templates, configured URLs, constants, gateway routes and declared service names. Kafka topics can be separated by cluster.
 - **Impact** `impact_summary`, `list_services` and `package_usage` report totals by service or team, with owners from CODEOWNERS and Backstage.
 - **Failures** One bad file or repository no longer blocks publication. The change gate looks at the services a change reaches. Use `--strict` for the earlier behavior.
@@ -18,7 +21,7 @@ Many repositories can now feed [one shared graph](architecture/ENTERPRISE.md). E
 - **History** `file_history` lists recent commits for a file or folder.
 - **Pull requests** `depvoyage-pr` lists affected services, owners and evidence.
 
-Rebuild every index and replica once for format 34. `python -m depvoyage.publish_index` now prints a JSON report and exits 0 after leaving out a bad repository. Add `--strict` if a pipeline relies on rejection. Links that previously joined two services with the same application name now stay unresolved until you declare which one owns the name.
+Rebuild every index and replica once for format 35. `python -m depvoyage.publish_index` now prints a JSON report and exits 0 after leaving out a bad repository. Add `--strict` if a pipeline relies on rejection. Links that previously joined two services with the same application name now stay unresolved until you declare which one owns the name.
 
 ## v0.9.0 · Unsupported files by extension
 

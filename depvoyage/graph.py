@@ -9,7 +9,7 @@ from itertools import chain
 from depvoyage import investigation, py_links, regions
 from depvoyage.context import file_at, find_symbol, locate_code, reconcile, references, search_code
 from depvoyage.flow import inspect_flow
-from depvoyage.impact import impact_summary, list_services, package_usage
+from depvoyage.impact import impact_summary, list_services, package_usage, stale_repositories
 from depvoyage.incidents import diagnose_incident
 from depvoyage.java_context import neighbors as scip_neighbors, symbol_occurrences
 from depvoyage.planning import (
@@ -357,12 +357,7 @@ def index_status(db):
     errors = db.execute("SELECT path,error FROM files WHERE error IS NOT NULL ORDER BY path LIMIT 25")
     # Report shared-graph gaps only for repositories the caller can already see.
     visible = {prefix.rstrip("/") for prefix, _ in db.execute("SELECT prefix,head FROM revisions")}
-    behind = {
-        name
-        for key in ("hub_pending", "hub_rejected")
-        for name in json.loads(metadata.get(key, "{}"))
-        if name in visible
-    }
+    behind = stale_repositories(metadata) & visible
     return {
         "skipped": skipped_inputs(db),
         "coverage": COVERAGE,

@@ -29,13 +29,16 @@ def snapshot(path):
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=1)) as db:
             metadata = dict(
                 db.execute(
-                    "SELECT key,value FROM metadata WHERE key IN ('refreshed_at','hub_pending','hub_rejected')"
+                    "SELECT key,value FROM metadata WHERE key IN ('refreshed_at','hub_pending','hub_rejected','hub_synced_at')"
                 )
             )
             files, errors = db.execute("SELECT count(*),count(error) FROM files").fetchone()
         age = time.time() - datetime.fromisoformat(metadata["refreshed_at"]).timestamp()
         yield "depvoyage_index_up", 1
         yield "depvoyage_index_age_seconds", round(max(0, age), 1)
+        if synced := metadata.get("hub_synced_at"):
+            sync_age = time.time() - datetime.fromisoformat(synced).timestamp()
+            yield "depvoyage_hub_sync_age_seconds", round(max(0, sync_age), 1)
         yield "depvoyage_index_files", files
         yield "depvoyage_index_parse_errors", errors
         yield "depvoyage_repositories_pending", len(json.loads(metadata.get("hub_pending", "{}")))

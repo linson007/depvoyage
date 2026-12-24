@@ -107,6 +107,8 @@ def dependents(run, nodes, own):
     """Read every page and merge services found through several contracts."""
     services = {}
     notes = set()
+    if any(len(node) > 512 for node in nodes):
+        notes.add("contract_length")
     nodes = sorted(node for node in nodes if len(node) <= 512)
     if len(nodes) > MAX_NODES:
         notes.add("contract_limit")
@@ -117,6 +119,8 @@ def dependents(run, nodes, own):
         while offset is not None:
             page = run(nodes=nodes[start : start + BATCH], offset=offset, limit=200)
             notes.update(page["search_incomplete"])
+            if page.get("status") == "unknown_start":
+                notes.add("unknown_start")
             errors = max(errors, page["parse_errors"]["in_scope"])
             unresolved = max(unresolved, page["unresolved_calls"]["total"])
             for group in page["groups"]:
@@ -207,7 +211,7 @@ def markdown(report, rows=40):
             lines += ["", f"{len(services) - rows} more services are in the JSON report."]
     warnings = []
     if report["incomplete"]:
-        warnings.append("The search stopped early, so more services may be affected.")
+        warnings.append("Incomplete impact analysis " + code(", ".join(report["incomplete"])))
     if report["changed_parse_errors"]:
         warnings.append(f"Changed files that could not be parsed: {len(report['changed_parse_errors'])}.")
     if report["graph_parse_errors"]:
@@ -289,7 +293,13 @@ def main():
         print(post(api, target[1], int(target[2]), body, os.environ["GITHUB_TOKEN"]), file=sys.stderr)
     return (
         2
-        if args.gate and (report["incomplete"] or report["changed_parse_errors"] or report["unowned"])
+        if args.gate
+        and (
+            report["incomplete"]
+            or report["changed_parse_errors"]
+            or report["graph_parse_errors"]
+            or report["unowned"]
+        )
         else 0
     )
 

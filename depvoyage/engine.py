@@ -39,7 +39,7 @@ from depvoyage import (
 )
 from depvoyage.extractors import PROFILE_FILE, extract, handler, supported
 
-INDEX_FORMAT = "34"
+INDEX_FORMAT = "35"
 # A build manifest marks a separately deployed or published module.
 MODULES = MANIFESTS | {"go.mod", "pom.xml"}
 RUNTIME = "@runtime/observations.depvoyage.jsonl"

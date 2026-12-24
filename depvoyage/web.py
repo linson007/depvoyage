@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from depvoyage import engine, folders, graph, jobs, onboarding
+from depvoyage import dashboard_views, engine, folders, graph, jobs, onboarding
 
 HERE = Path(__file__).parent
 
@@ -83,7 +83,8 @@ def summary(db, path):
 
 
 class Workspace:
-    def __init__(self, home, demo=True, *, progress=None):
+    def __init__(self, home, demo=True, *, progress=None, shared=None):
+        self.shared = shared
         self.progress = progress
         self.home = home.resolve()
         self.home.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -230,6 +231,10 @@ class Workspace:
             raise
 
     def _run(self, action, key, value, args):
+        if key == "shared" and (
+            not self.shared or action in ("remove", "refresh", "start", "import", "cancel", "job")
+        ):
+            raise ValueError("Shared graphs are read-only.")
         if action in ("add", "remove", "refresh", "start", "start_add"):
             return self.change(action, key, value, args)
         if action == "job":
@@ -238,9 +243,9 @@ class Workspace:
             return jobs.cancel(self.home, key, value)
         if action in ("summary", "import"):
             self.repos = self.catalog_entries()
-        if key != "demo" and key not in self.repos:
+        if key not in ("demo", "shared") and key not in self.repos:
             raise ValueError("Workspace unavailable. Switch workspaces.")
-        path = self.home / (key + ".sqlite")
+        path = self.shared if key == "shared" else self.home / (key + ".sqlite")
         if action == "import" and key != "demo":
             from depvoyage.providers import ingest
 
@@ -251,9 +256,15 @@ class Workspace:
                 return ingest(db, args["provider"], artifact, attest=args.get("attest") is True)
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
             db.execute("BEGIN")
+            if action == "freshness":
+                return dashboard_views.freshness(db)
+            if action == "inventory":
+                return dashboard_views.inventory(db, **args)
+            if action == "service_map":
+                return dashboard_views.service_map(db, **args)
             if action == "summary":
-                result = dict(summary(db, path), repos=self.repos)
-                if key != "demo":
+                result = dict(summary(db, path), repos=self.repos, shared=bool(self.shared))
+                if key not in ("demo", "shared"):
                     result["job"] = jobs.status(self.home, key)
                 if args.get("workspaces"):
                     result["workspaces"] = {
@@ -281,9 +292,15 @@ class Workspace:
             if action in ("expand_node", "find_path", "plan_business_change"):
                 for row in result["evidence"]:
                     if row.get("provider", "native") == "native":
-                        row["body"] = graph.get_evidence(db, row["path"], row["line"], row["digest"])[
-                            "untrusted_excerpt"
-                        ]
+                        try:
+                            row["body"] = graph.get_evidence(db, row["path"], row["line"], row["digest"])[
+                                "untrusted_excerpt"
+                            ]
+                        except ValueError:
+                            if key != "shared":
+                                raise
+                            # Hub bundles normally omit source excerpts.
+                            row["body"] = None
             if action == "search_code":
                 for hit in result["matches"]:
                     hit["body"] = db.execute(
@@ -350,6 +367,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
     onboarding.workspace_options(parser)
+    parser.add_argument("--graph", type=Path, help="Open a local hub graph or replica read-only")
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args()
     key = None
@@ -362,12 +380,23 @@ def main():
 
 
 def start(args, key=None):
+    shared = getattr(args, "graph", None)
+    if shared:
+        if args.workspace is not None or getattr(args, "root", None):
+            raise SystemExit("Choose either --graph or a workspace.")
+        shared = shared.resolve(strict=True)
+        with closing(sqlite3.connect(shared.as_uri() + "?mode=ro", uri=True)) as db:
+            engine.require_current_index(db)
+            meta = dict(db.execute("SELECT key,value FROM metadata"))
+            if meta.get("mode") != "hub" and "replica" not in meta:
+                raise SystemExit("Expected a synchronized hub graph or published replica.")
+        key = "shared"
     try:
         server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     except OSError as exc:
         raise SystemExit(f"{exc}. Try --port 0 for a free port.")
     with server:
-        server.workspace = Workspace(args.home)
+        server.workspace = Workspace(args.home, shared=shared)
         server.token = secrets.token_urlsafe(32)
         url = f"http://127.0.0.1:{server.server_port}/#{server.token}"
         if key:

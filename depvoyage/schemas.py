@@ -202,9 +202,9 @@ def sql(path, source):
             if text[match.end() :].lstrip().startswith("(") and relation == "reads_table":
                 if "references" not in match[0].lower():
                     continue  # A table function
-            if (relation, leaf) not in seen:
-                seen.add((relation, leaf))
-                yield owner, relation, "table:" + leaf, source.count("\n", 0, match.start(1)) + 1
+            if (relation, name) not in seen:
+                seen.add((relation, name))
+                yield owner, relation, "table:" + name, source.count("\n", 0, match.start(1)) + 1
 
 
 def helm(path, source, ports):

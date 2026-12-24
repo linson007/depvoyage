@@ -551,3 +551,29 @@ button:disabled {
 .worktrees strong {
   color: #19233b;
 }
+.service-map {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(100px, 25%) minmax(0, 1fr);
+  align-items: center;
+  gap: 18px;
+  margin: 18px 0;
+}
+.service-map strong {
+  padding: 16px 8px;
+  background: #edeaff;
+  color: var(--accent);
+  border-radius: 10px;
+  text-align: center;
+}
+.service-map > div {
+  max-height: 23rem;
+  overflow: auto;
+}
+.service-map h3 {
+  font-size: 14px;
+}
+@media (max-width: 850px) {
+  .service-map {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

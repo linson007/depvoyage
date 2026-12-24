@@ -54,10 +54,10 @@ Only `name` and `path` are required. Paths are relative to the file. A repositor
 
 Create one key per repository and give the public half to the hub administrator.
 
-The hub is not in the 0.9.0 package on PyPI. Install it from the repository until the next release.
+Install the hub extra from PyPI with Python 3.13.
 
 ```sh
-python3 -m pip install "depvoyage[hub] @ git+https://github.com/linson007/depvoyage"
+python3 -m pip install "depvoyage[hub]==0.10.0"
 depvoyage-hub keygen orders.pem
 ```
 
@@ -72,7 +72,7 @@ The hub policy lists which repositories each key may publish. The optional webho
 
 Copy the [publishing workflow](../examples/ci/publish-facts.yml) into each repository. Check out the code into a subfolder with the repository's name, because that folder becomes the first part of every path. Use unique repository names. Send webhooks to `/v1/webhooks/github` or `/v1/webhooks/gitlab`.
 
-Bundles leave out source text. Pass `--excerpts` to include the cited lines, or see [source search](#share-searchable-source). An older commit cannot replace a newer one. To accept a rollback, run `depvoyage-hub ingest --replace`.
+Bundles leave out source text. Pass `--excerpts` to include the cited lines, or see [source search](#share-searchable-source). The hub compares commit timestamps. When timestamps tie, only the same revision or a direct child of the stored revision can update the graph automatically. Review other tied revisions before overriding the selection. To accept a rollback, run `depvoyage-hub ingest --replace`.
 
 No build system access? Run `python3 -m depvoyage.checkouts repos.json /srv/checkouts` to keep a set of approved clones up to date, then index that folder.
 
@@ -104,9 +104,9 @@ The hub keeps the 20 newest commits of each repository and every deployed one. A
 The [Helm chart](../deploy/helm/depvoyage) runs the ingest service and the query hosts. Build the image first.
 
 ```sh
-docker build -f deploy/Dockerfile -t registry.example/depvoyage:0.9.0 .
+docker build -f deploy/Dockerfile -t registry.example/depvoyage:0.10.0 .
 helm install depvoyage deploy/helm/depvoyage \
-  --set image.repository=registry.example/depvoyage --set image.tag=0.9.0 \
+  --set image.repository=registry.example/depvoyage --set image.tag=0.10.0 \
   --set query.origin=https://context.example --set query.issuer=https://id.example
 ```
 
@@ -150,10 +150,20 @@ It prints a report and posts nothing unless you pass `--post owner/repository#nu
 
 The report covers what static analysis can see. An empty report does not mean a change is safe.
 
+With `--gate`, the command exits 2 for an unknown starting point, incomplete traversal, stale repositories in the impact set, changed files with parse errors, parse errors in reached services or missing owners. Unresolved calls across the whole graph are advisory. Without the flag, the same gaps appear in the report.
+
+## Inspect a query host
+
+After synchronization, run `depvoyage web --graph /state/private/graph.sqlite` on a trusted machine. This is a private operator view of the complete local file. It does not apply gateway folder grants. Keep the URL private. The dashboard never needs store credentials.
+
+Choose **Hub & freshness** to inspect the environment, local sequence, last successful sync, last graph update and publication times. Pending rows show the revision still awaited. Rejected bundles and stale replica shards are flagged. Reload the status after the next sync. Use **Services** and **Packages** to investigate the effects of a stale dependency.
+
+A sync compares the repository manifest with local state, including revisions and bundle digests. A restored store can reuse old sequence numbers. The next sync reconciles those entries and removes repositories missing from the restored store. Back up the store before a restore and check the resulting list.
+
 ## Operate it
 
 - **Freshness** `index_status` lists `stale_repositories`, where a newer commit is known or the last facts were unusable. `depvoyage-hub status` shows every stored repository.
-- **Metrics** Watch request errors, latency and index age on the metrics port.
+- **Metrics** Watch request errors, latency, graph age and `depvoyage_hub_sync_age_seconds` on the metrics port. An idle sync updates only the sync timestamp.
 - **Audit** `python3 -m depvoyage.audit_export` writes each record to standard output as JSON lines or CEF and remembers its position. After a crash it can repeat a record, so remove duplicates downstream if that matters.
 - **Upgrades** The hub accepts facts only from the same index format. Upgrade the hub and builds together when the format changes, then republish each repository.
 - **Backups** Back up PostgreSQL. Query hosts rebuild their graph from it.

@@ -474,6 +474,7 @@ def register(actions):
             )
             cmd.add_argument("--watch", action="store_true", help="Refresh every 60 seconds until Ctrl+C")
         if name == "web":
+            cmd.add_argument("--graph", type=Path, help="Open a local hub graph or replica read-only")
             cmd.add_argument("--port", type=int, default=8765)
             cmd.add_argument("--no-browser", action="store_true")
         cmd.set_defaults(project_command=True)
@@ -493,6 +494,8 @@ def run(args):
     if args.action == "init" and args.client and "none" in args.client and len(args.client) > 1:
         raise ValueError("Use --client none on its own.")
     workspace = web.Workspace(args.home, demo=False)
+    if args.action == "web" and args.graph:
+        return web.start(args)
     if args.action == "workspaces":
         if not workspace.repos:
             print("No saved workspaces. Run depvoyage init.")

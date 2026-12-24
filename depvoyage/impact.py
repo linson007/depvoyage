@@ -1,5 +1,6 @@
 """Count every reachable dependent, then page through services and teams."""
 
+import json
 import re
 from collections import defaultdict
 
@@ -187,11 +188,25 @@ def traverse(db, seeds, depth, catalog):
     return seen, rows, sorted(reasons)
 
 
+def stale_repositories(metadata):
+    stale = set()
+    for field in ("hub_pending", "hub_rejected"):
+        stale.update(json.loads(metadata.get(field, "{}")))
+    for shard in json.loads(metadata.get("shards", "{}")).values():
+        if shard.get("stale"):
+            stale.update(prefix.rstrip("/") for prefix in shard["prefixes"])
+    return stale
+
+
 def summarize(db, seeds, depth=8, group_by="service", offset=0, limit=50, origin=()):
     catalog = Catalog(db)
     seen, rows, reasons = traverse(db, seeds, depth, catalog)
+    discover_origins = not origin
     origin = set(origin)
-    if not origin:
+    if discover_origins:
+        for n in seeds:
+            if n.startswith("file:") and db.execute("SELECT 1 FROM files WHERE path=?", (n[5:],)).fetchone():
+                origin.add(n[5:])
         # The file that declares a starting node is the source of the change.
         for batch in batches(seeds):
             marks = ",".join("?" * len(batch))
@@ -289,10 +304,16 @@ def summarize(db, seeds, depth=8, group_by="service", offset=0, limit=50, origin
         ]
         count = len(ordered)
     unresolved = defaultdict(int)
-    for path, count in db.execute(
+    for path, unresolved_count in db.execute(
         "SELECT path,count(*) FROM edges WHERE dst GLOB 'unresolved:*' GROUP BY path"
     ):
-        unresolved[catalog.root(path)] += count
+        unresolved[catalog.root(path)] += unresolved_count
+    metadata = dict(
+        db.execute("SELECT key,value FROM metadata WHERE key IN ('hub_pending','hub_rejected','shards')")
+    )
+    stale = stale_repositories(metadata)
+    if any(root.partition("/")[0] in stale for root in home | set(affected)):
+        reasons.append("stale_repository")
     errors = defaultdict(int)
     for (path,) in db.execute("SELECT path FROM files WHERE error IS NOT NULL"):
         errors[catalog.root(path)] += 1
@@ -322,14 +343,22 @@ def impact_summary(
     """Accept one starting point so totals describe a single change."""
     if sum(value is not None for value in (node, nodes, path, service)) != 1:
         raise ValueError("Choose exactly one of node, nodes, path or service")
-    origin = ()
     if node or nodes is not None:
+        if nodes == []:
+            raise ValueError("Provide at least one node")
         seeds = sorted(set(nodes or [node]))
-        known = any(
-            db.execute("SELECT 1 FROM edges WHERE src=? OR dst=? LIMIT 1", (n, n)).fetchone()
-            or db.execute("SELECT 1 FROM bindings WHERE node=? LIMIT 1", (n,)).fetchone()
-            for n in seeds
-        )
+        # File placeholders are also sent for SCIP lookup. A file can be indexed
+        # without any SCIP occurrences, so check its existence separately.
+        unknown = []
+        for n in seeds:
+            if n.startswith("file:") and db.execute("SELECT 1 FROM files WHERE path=?", (n[5:],)).fetchone():
+                continue
+            elif not (
+                db.execute("SELECT 1 FROM edges WHERE src=? OR dst=? LIMIT 1", (n, n)).fetchone()
+                or db.execute("SELECT 1 FROM bindings WHERE node=? LIMIT 1", (n,)).fetchone()
+            ):
+                unknown.append(n)
+        known = len(unknown) < len(seeds)
     else:
         if path:
             origin = [path]
@@ -344,10 +373,30 @@ def impact_summary(
                     "Several folders use this service name. Choose a path or declare the services."
                 )
             known = origin
-        seeds = sorted(path_nodes(db, origin))[:SEEDS]
-    result = summarize(db, seeds, depth, group_by, offset, limit, origin)
+        return from_paths(db, origin if known else [], depth, group_by, offset, limit)
+    result = summarize(db, seeds, depth, group_by, offset, limit)
+    if unknown and known:
+        result["search_incomplete"].append("unknown_start")
+    result["unknown_nodes"] = unknown
+    return coverage(result, known, len(seeds), 0)
+
+
+def from_paths(db, paths, depth=8, group_by="service", offset=0, limit=50):
+    candidates = sorted(path_nodes(db, paths))
+    seeds = candidates[:SEEDS]
+    result = summarize(db, seeds, depth, group_by, offset, limit, paths)
+    return coverage(result, bool(paths), len(seeds), len(candidates) - len(seeds))
+
+
+def coverage(result, known, examined, omitted):
     result["status"] = "ok" if known else "unknown_start"
-    result["seeds"] = len(seeds)
+    if omitted:
+        result["search_incomplete"].append("seed_limit")
+    if not known:
+        result["search_incomplete"].append("unknown_start")
+    result["complete"] = not result["search_incomplete"]
+    result["omitted_seeds"] = omitted
+    result["seeds"] = examined
     return result
 
 
@@ -404,10 +453,9 @@ def list_services(db, query=None, offset=0, limit=50):
             {"service": catalog.service(path), "root": root, "files": 0, "owners": set(), "source": None},
         )
         row["files"] += 1
-        if row["files"] <= 200:
-            owners, source = catalog.owners(path)
-            row["owners"].update(owners)
-            row["source"] = row["source"] or source
+        owners, source = catalog.owners(path)
+        row["owners"].update(owners)
+        row["source"] = row["source"] or source
     names = defaultdict(set)
     for row in rows.values():
         names[row["service"].lower()].add(row["root"])
@@ -423,7 +471,7 @@ def list_services(db, query=None, offset=0, limit=50):
                 "service": row["service"],
                 "root": row["root"],
                 "files": row["files"],
-                "owners": sorted(row["owners"])[:20],
+                "owners": sorted(row["owners"]),
                 "owner_source": row["source"],
                 "declared": bool(entry),
                 "hosts": entry.get("hosts", []),

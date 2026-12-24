@@ -92,12 +92,15 @@ def text(value, limit=2048, empty=False):
     return isinstance(value, str) and (empty or bool(value)) and len(value) <= limit
 
 
-def committed(root, repository, revision):
-    """Read the commit time from Git, not from the build clock."""
+def commit_info(root, repository, revision):
+    """Read real parent IDs even in shallow CI checkouts."""
     output = subprocess.check_output(
-        ["git", "-C", str(root / repository), "show", "-s", "--format=%ct", revision, "--"], timeout=30
+        ["git", "-C", str(root / repository), "cat-file", "commit", revision], timeout=30
     )
-    return int(output.split()[0])
+    headers = output.partition(b"\n\n")[0].splitlines()
+    committer = next(line for line in headers if line.startswith(b"committer "))
+    parents = [line[7:].decode("ascii") for line in headers if line.startswith(b"parent ")]
+    return {"committed_at": int(committer.split()[-2]), "parents": parents}
 
 
 def internal_calls(db, scope):
@@ -124,7 +127,7 @@ def internal_calls(db, scope):
     }
     for client in sorted(clients):
         seen, frontier = {client}, [client]
-        while frontier and len(seen) < 5000:
+        while frontier:
             following = []
             for node, _, (path, _, _, rel, _) in adjacent(db, frontier):
                 if rel in CODE and scope[0] <= path < scope[1] and node not in seen:
@@ -214,7 +217,7 @@ def export(db, root, repository, *, excerpts=False, source=False):
         "index_format": engine.INDEX_FORMAT,
         "repository": repository,
         "revision": row[0],
-        "committed_at": committed(root, repository, row[0]),
+        **commit_info(root, repository, row[0]),
         "rows": len(rows),
     }
     stream = io.BytesIO()
@@ -240,7 +243,10 @@ def load(payload):
     header = json.loads(lines[0], object_pairs_hook=unique)
     if (
         not isinstance(header, dict)
-        or set(header) != {"format", "index_format", "repository", "revision", "committed_at", "rows"}
+        or set(header)
+        != {"format", "index_format", "repository", "revision", "committed_at", "parents", "rows"}
+        or not isinstance(header["parents"], list)
+        or any(not text(parent) or not REVISION.fullmatch(parent) for parent in header["parents"])
         or header["format"] != FORMAT
         or not text(header["repository"])
         or not REPOSITORY.fullmatch(header["repository"])
@@ -510,12 +516,26 @@ class Store:
                 "UPDATE hub_state SET sequence=sequence+1 WHERE id=1 RETURNING sequence"
             ).fetchone()[0]
             current = run(
-                "SELECT digest,committed_at,body IS NULL FROM hub_bundles WHERE repository=?", (name,)
+                "SELECT digest,committed_at,body IS NULL,revision FROM hub_bundles WHERE repository=?",
+                (name,),
             ).fetchone()
             status = "published"
             if current and not current[2] and current[0] == digest:
                 status = "unchanged"
-            elif current and current[1] > header["committed_at"] and not replace:
+            elif (
+                current
+                and not replace
+                and (
+                    current[1] > header["committed_at"]
+                    or (
+                        current[1] == header["committed_at"]
+                        and current[3] != header["revision"]
+                        and current[3] not in header["parents"]
+                    )
+                )
+            ):
+                # Git timestamps have second precision. Never guess which tied revision won.
+                # Keep the bundle in history for deployments and explicit --replace.
                 status = "superseded"
             if status == "published":
                 run(
@@ -622,6 +642,20 @@ class Store:
             return run(
                 "SELECT sequence,repository FROM hub_bundles WHERE sequence>? ORDER BY sequence", (sequence,)
             ).fetchall()
+
+    def manifest(self, environment=None):
+        """Compare identities even after a backup restore reuses sequence numbers."""
+        with self.transaction() as run:
+            if environment:
+                rows = run(
+                    """SELECT d.repository,d.sequence,d.revision,r.digest FROM hub_deployments d
+                       LEFT JOIN hub_revisions r ON r.repository=d.repository AND r.revision=d.revision
+                       WHERE d.environment=?""",
+                    (environment,),
+                ).fetchall()
+            else:
+                rows = run("SELECT repository,sequence,revision,digest FROM hub_bundles").fetchall()
+        return {name: [seq, revision, digest] for name, seq, revision, digest in rows}
 
     def awaiting(self, environment):
         """List deployed commits whose facts have not arrived."""
@@ -809,10 +843,14 @@ def sync(store, path, environment=None, source=False):
         with db:
             db.execute("BEGIN IMMEDIATE")
             metadata = dict(db.execute("SELECT key,value FROM metadata"))
-            sequence = int(metadata["hub_sequence"])
+            previous = json.loads(metadata.get("hub_manifest", "{}"))
+            manifest = store.manifest(environment)
+            sequence = max((row[0] for row in manifest.values()), default=0)
             times = json.loads(metadata.get("checkout_times", "{}"))
             rejected = json.loads(metadata.get("hub_rejected", "{}"))
-            pending = store.changes(sequence, environment)
+            # Reconcile deletions absent from the restored store, even without tombstones.
+            missing = (set(times) | set(previous) | set(rejected)) - manifest.keys()
+            changed = [name for name, row in manifest.items() if previous.get(name) != row]
 
             def merge(names):
                 """Apply repositories and refresh shared links inside one savepoint."""
@@ -820,7 +858,14 @@ def sync(store, path, environment=None, source=False):
                 db.execute("SAVEPOINT merge")
                 try:
                     for repository in names:
-                        revision, published, _, body = store.bundle(repository, environment)
+                        if repository in missing:
+                            clear(db, repository)
+                            removed.append(repository)
+                            continue
+                        bundle = store.bundle(repository, environment)
+                        if not bundle or bundle[2] != manifest[repository][0]:
+                            raise sqlite3.OperationalError("Publication changed during sync. Retry.")
+                        revision, published, _, body = bundle
                         if body is None and environment and revision:
                             continue  # The deployed commit has no facts yet. Report it as stale.
                         if body is None:
@@ -844,7 +889,7 @@ def sync(store, path, environment=None, source=False):
                 report["applied"].extend(applied)
                 report["removed"].extend(removed)
 
-            names = [repository for _, repository in pending]
+            names = sorted(missing) + sorted(changed, key=lambda name: manifest[name][0])
             if names:
                 try:
                     merge(names)
@@ -859,7 +904,6 @@ def sync(store, path, environment=None, source=False):
                             raise
                         except Exception as exc:
                             rejected[repository] = str(exc)[:200] or type(exc).__name__
-                sequence = pending[-1][0]
             waiting = store.awaiting(environment) if environment else store.status()["pending"]
             report["rejected"] = rejected
             report["pending"] = len(waiting)
@@ -867,10 +911,14 @@ def sync(store, path, environment=None, source=False):
                 "INSERT OR REPLACE INTO metadata VALUES(?,?)",
                 {
                     "hub_sequence": str(sequence),
+                    "hub_manifest": json.dumps(manifest),
+                    "hub_synced_at": now(),
                     "checkout_times": json.dumps(times),
                     "hub_rejected": json.dumps(rejected),
                     "hub_pending": json.dumps(waiting),
-                    "refreshed_at": now(),
+                    "refreshed_at": now()
+                    if report["applied"] or report["removed"]
+                    else metadata["refreshed_at"],
                 }.items(),
             )
     report["sequence"] = sequence

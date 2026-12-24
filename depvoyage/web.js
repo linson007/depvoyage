@@ -23,6 +23,8 @@ const esc = (v) =>
   );
 const pages = {
   home: ["Overview", "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"],
+  services: ["Services", "M3 3h7v7H3zM14 14h7v7h-7zM6 10v7h8M14 6h6v4"],
+  packages: ["Packages", "M3 6l9-4 9 4v12l-9 4-9-4zM3 6l9 5 9-5M12 11v11"],
   links: [
     "Dependency graph",
     "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4H6v4m6-4h6v4",
@@ -32,6 +34,7 @@ const pages = {
   traces: ["Incidents", "M2 12h5l3-9 4 18 3-9h5"],
   search: ["Code search", "M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0m-2 6 6 6"],
   repos: ["Workspaces", "M2 5h8l2 3h10v12H2zM2 11h20"],
+  freshness: ["Hub & freshness", "M3 12h4l3-8 4 16 3-8h4"],
   tools: ["Integrations", "M9 4v4m6-4v4M6 8h12v3a6 6 0 0 1-12 0zM12 17v5"],
 };
 const icon = (id) =>
@@ -105,7 +108,7 @@ const form = (id, fields, title) =>
   title +
   "</button></form>";
 const label = (k) =>
-  k === "demo" ? "Commerce demo" : info.repos[k]?.split("/").pop();
+  k === "demo" ? "Commerce demo" : k === "shared" ? "Shared graph" : info.repos[k]?.split("/").pop();
 async function api(action, args = {}, value = "", repo = key) {
   const res = await fetch("/api", {
     method: "POST",
@@ -229,6 +232,7 @@ function wireGraph() {
   );
 }
 function setupGuide() {
+  if (key === "shared") return panel("Shared graph", jump("freshness", "Check synchronization") + jump("services", "Explore services"));
   const hidden = localStorage["guide:" + key] === "done";
   const steps = hidden
     ? ""
@@ -488,7 +492,7 @@ function tools() {
               badge(status.attested + " attested") +
               "</p>"
             : "<p>No active export in this index.</p>") +
-            (key === "demo"
+            (key === "demo" || key === "shared"
               ? "<p>Add a workspace to connect exports.</p>"
               : form(
                   provider,
@@ -512,7 +516,89 @@ function tools() {
     )
   );
 }
-async function render(id = "home", filter = "") {
+function pager(offset, next, size) {
+  const button = (pos, title) => `<button data-offset="${pos}">${title}</button>`;
+  return '<div class="row">' +
+    (offset ? button(Math.max(0, offset - size), "← Previous") : "") +
+    (next != null ? button(next, "Next →") : "") + "</div>";
+}
+
+function catalogPage(data, query, offset) {
+  const items = data.services.map((s) =>
+    `<button class="list row" data-service="${esc(s.root)}">
+      <span><b>${esc(s.service)}</b><br>${esc(s.root || "Project root")} · ${s.files} files</span>
+      <span>${esc(s.owners.join(", ")) || badge("No owner", "warn")} →</span></button>`
+  ).join("");
+  return panel("Service catalog", form("filter", prompt("query", "Filter services", query, false), "Filter") +
+    (items || empty()) + pager(offset, data.next_offset, 50),
+    badge(data.total + " services") + badge(data.unowned + " unowned", data.unowned ? "warn" : "good"));
+}
+
+function mapPage(data, offset) {
+  const r = data.impact;
+  const lane = (title, peers) => `<div><h3>${title} · ${peers.length}</h3>` +
+    (peers.map((s) => `<button class="list" data-service="${esc(s.root)}"><b>${esc(s.service)}</b><br>${esc(s.contract)}</button>`).join("") || "<p>No direct links found</p>") + "</div>";
+  const map = `<div class="service-map">${lane("Depends on this service", data.dependents)}
+    <strong>→ ${esc(data.name)} →</strong>${lane("This service uses", data.dependencies)}</div>`;
+  const issues = [
+    ...r.search_incomplete.map((v) => v.replaceAll("_", " ")),
+    r.parse_errors.in_scope && r.parse_errors.in_scope + " parse errors in reached services",
+    r.unresolved_calls.total && r.unresolved_calls.total + " unresolved calls across the index",
+    r.omitted_seeds && r.omitted_seeds + " starting nodes omitted",
+  ].filter(Boolean);
+  const rows = r.groups.map((g) =>
+    `<div class="list"><button class="link" data-service="${esc(g.root)}">${esc(g.service)} →</button>
+    ${esc(g.owners.join(", ")) || badge("No owner", "warn")}
+    <p>${g.files} files · ${g.hops} graph steps · ${esc(g.relations.join(", "))}</p>` +
+    g.evidence.map((f) => `<button data-filter="${esc(f.path)}">${esc(f.path)}:${f.line}</button>`).join(" ") + "</div>"
+  ).join("");
+  return panel("Service dependencies", map + "<p>Arrows point from caller to provider. Select a service to explore its connections.</p>", jump("services", "Catalog")) +
+    panel("Impact coverage", (issues.length ? note(issues.join(" · "), "warn") : "") +
+      `<p>${r.totals.services} affected services · ${r.totals.teams} teams · ${r.totals.files} files</p>` +
+      (rows || "<p>No dependent services found. Missing links can hide dependencies.</p>") +
+      pager(offset, r.next_offset, 50) + more(r),
+      badge(r.complete ? "Traversal finished" : "Partial traversal", r.complete ? "" : "warn"));
+}
+
+function packagesPage(data, query, offset) {
+  if (data.usage) {
+    const versions = Object.entries(data.services_by_version).map(([v, n]) =>
+      `<div class="list row"><b>${esc(v)}</b>${badge(n + (n === 1 ? " service" : " services"))}</div>`).join("");
+    const rows = data.usage.map((u) =>
+      `<button class="list row" data-filter="${esc(u.path)}"><span><b>${esc(u.service)}</b> · ${esc(u.owners.join(", ") || "No owner")}<br>${esc(u.path)}:${u.line}</span>${badge(u.version || "Unspecified")}</button>`).join("");
+    return panel(data.package, versions + "<p>" + esc(data.scope) + "</p>", jump("packages", "Inventory")) +
+      panel("Declarations", rows + pager(offset, data.next_offset, 50), badge(data.total));
+  }
+  return panel("Package inventory", form("filter", prompt("query", "Filter packages", query, false), "Filter") +
+    (data.packages.map((pkg) => `<button class="list row" data-package="${esc(pkg)}">${esc(pkg)}<span>Versions →</span></button>`).join("") ||
+      "<p>No matching package declarations. Include dependency manifests in the index.</p>") +
+    pager(offset, data.next_offset, 50));
+}
+
+function freshnessPage(data) {
+  const time = (stamp) => stamp ? esc(new Date(stamp).toLocaleString()) : "Unavailable";
+  const hub = data.mode === "hub";
+  const rows = data.repositories.map((r) =>
+    `<div class="list"><div class="row"><b>${esc(r.name)}</b>${badge(r.status, r.status === "indexed" ? "good" : "bad")}</div>
+      <p>${hub ? "Published" : "Indexed"} ${time(r.published)} · ${esc(r.revision || (hub ? "No applied revision" : "Working tree"))}</p>
+      ${r.target ? "<p>Waiting for " + esc(r.target) + "</p>" : ""}
+      ${r.error ? note(r.error, "warn") : ""}</div>`).join("");
+  const gaps = data.repositories.filter((r) => r.status !== "indexed").length;
+  return panel(hub ? "Hub synchronization" : "Index status",
+    (hub ? `<p>Environment · ${esc(data.environment || "Latest publications")} · Sequence ${esc(data.sequence)}</p>
+      <p>Last successful sync · ${time(data.synced)}</p>` : "") +
+    `<p>Last graph update · ${time(data.refreshed)}</p>` +
+    (key === "shared" ? "<p>Read-only snapshot. Reload to see the latest local sync.</p>" :
+      "<p>To inspect a synchronized graph, start the dashboard with <code>depvoyage web --graph /path/to/graph.sqlite</code>.</p>"),
+    '<button data-page="freshness">Reload status</button>') +
+    panel("Repository freshness", rows || "<p>No repository records in this index.</p>",
+      badge(data.repositories.length + " repositories") + badge(gaps + " need attention", gaps ? "bad" : "good"));
+}
+
+let currentFilter = "", currentDetail = false;
+async function render(id = "home", filter = "", offset = 0, detail = false) {
+  currentFilter = filter;
+  currentDetail = detail;
   const token = ++serial;
   page = id;
   $("#error").textContent = "";
@@ -521,7 +607,7 @@ async function render(id = "home", filter = "") {
   const data = await api("summary", { workspaces: id === "repos" });
   if (serial !== token) return;
   info = data;
-  project.innerHTML = Object.keys({ demo: "", ...info.repos })
+  project.innerHTML = Object.keys({ demo: "", ...(info.shared ? { shared: "" } : {}), ...info.repos })
     .map((k) => `<option value="${esc(k)}">${esc(label(k))}</option>`)
     .join("");
   project.value = key;
@@ -531,6 +617,9 @@ async function render(id = "home", filter = "") {
   $("#crumb").textContent = label(key) + "  /  " + pages[id][0];
   const demo = key === "demo";
   const descriptions = {
+    services: "Explore service ownership, direct links and downstream impact.",
+    packages: "Compare declared dependency versions across services.",
+    freshness: "Check publication times, pending revisions and stale repositories.",
     home: "Explore your services, dependencies and index health.",
     links:
       "Drag to pan, zoom with + and −, or select a node to inspect its connections.",
@@ -582,6 +671,19 @@ async function render(id = "home", filter = "") {
       ) +
       '<div id="pathResult"></div>' +
       body;
+  if (id === "services") {
+    body = detail
+      ? mapPage(await api("service_map", { root: filter, offset }), offset)
+      : catalogPage(await api("list_services", { ...(filter ? {query: filter} : {}), offset }), filter, offset);
+  }
+  if (id === "packages") {
+    const data = detail
+      ? await api("package_usage", { package: filter, offset })
+      : await api("inventory", { query: filter, offset });
+    body = packagesPage(data, filter, offset);
+  }
+  if (id === "freshness") body = freshnessPage(await api("freshness"));
+  if (serial !== token) return;
   if (id === "repos") body = workspaces();
   if (id === "tools") body = tools();
   if (id === "search")
@@ -629,7 +731,7 @@ async function render(id = "home", filter = "") {
     '<div class="row"><h1>' +
     pages[id][0] +
     "</h1>" +
-    (!demo && id === "home"
+    (!demo && key !== "shared" && id === "home"
       ? '<button data-refresh="' + key + '">Reindex</button>'
       : "") +
     "</div><p>" +
@@ -675,6 +777,9 @@ document.onclick = async (e) => {
       await render();
     }
     if (d.page) await render(d.page);
+    if ("service" in d) await render("services", d.service, 0, true);
+    if ("package" in d) await render("packages", d.package, 0, true);
+    if ("offset" in d) await render(page, currentFilter, Number(d.offset), currentDetail);
     if ("filter" in d) await render("links", d.filter);
     if (d.open) await select(d.open);
     if (

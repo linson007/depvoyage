@@ -7,8 +7,9 @@ import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 
-from depvoyage import engine, graph, impact_gate, publish_index, services
+from depvoyage import dashboard_views, engine, graph, impact_gate, publish_index, services
 from benchmarks import benchmark_agent
 from depvoyage.extractors import extract
 from tests.test_service_links import installed
@@ -332,7 +333,7 @@ INSERT INTO audit SELECT * FROM generate_series(1, 2);
         self.assertEqual(
             {(e[1], e[2]) for e in extract("a/x.sql", source)},
             {
-                ("defines_table", "table:orders"),
+                ("defines_table", "table:shop.orders"),
                 ("writes_table", "table:audit"),
                 ("reads_table", "table:carts"),
                 ("reads_table", "table:orders"),
@@ -345,6 +346,20 @@ INSERT INTO audit SELECT * FROM generate_series(1, 2);
         self.index({"depvoyage.services.json": {"services": registry}})
         self.assertEqual(graph.run(self.db, "impact_summary", path="a/x.sql")["totals"]["services"], 1)
 
+    def test_shared_database_separates_schemas(self):
+        self.index(
+            {
+                "depvoyage.services.json": {
+                    "services": [{"name": n, "path": n, "database": "db"} for n in "ab"]
+                },
+                "a/write.sql": "INSERT INTO finance.orders VALUES (1)",
+                "b/read.sql": "SELECT * FROM sales.orders",
+            }
+        )
+        self.assertEqual(graph.run(self.db, "impact_summary", path="a/write.sql")["totals"]["services"], 0)
+        self.index({"b/read.sql": "SELECT * FROM finance.orders"})
+        self.assertEqual(graph.run(self.db, "impact_summary", path="a/write.sql")["totals"]["services"], 1)
+
     def test_package_versions(self):
         self.index(
             {
@@ -356,6 +371,7 @@ INSERT INTO audit SELECT * FROM generate_series(1, 2);
                 "go/go.mod": "module x\nrequire example.com/sdk v1.2.3\n",
             }
         )
+        self.assertEqual(dashboard_views.inventory(self.db, "npm")["packages"], ["npm:@shop/sdk"])
         result = graph.run(self.db, "package_usage", package="npm:@shop/sdk")
         self.assertEqual(result["services_by_version"], {"(unspecified)": 1, "3.0.0": 1, "^2.1.0": 1})
         self.assertEqual(result["provided_by"], ["sdk/package.json"])
@@ -377,6 +393,22 @@ class Impact(Workspace):
             files[f"svc{i:03}/run.py"] = '@broker.subscriber("order.events")\ndef on(event): pass\n'
             files[f"svc{i:03}/CODEOWNERS"] = f"* @shop/team{i % 7}\n"
         self.index(files)
+
+    def test_coverage_limits_and_map(self):
+        self.fixture(3)
+        self.db.execute("INSERT INTO edges VALUES('orders/api.py','x','calls','unresolved:x',1)")
+        result = graph.run(self.db, "impact_summary", path="orders/api.py", limit=1)
+        self.assertEqual(result["next_offset"], 1)
+        mixed = graph.run(self.db, "impact_summary", nodes=["topic:order.events", "topic:unknown"])
+        self.assertFalse(mixed["complete"])
+        self.assertEqual(mixed["unknown_nodes"], ["topic:unknown"])
+        self.assertEqual(len(dashboard_views.service_map(self.db, "orders/")["dependents"]), 3)
+        self.assertEqual(len(dashboard_views.service_map(self.db, "svc000/")["dependencies"]), 1)
+        with patch("depvoyage.impact.SEEDS", 0):
+            result = graph.run(self.db, "impact_summary", path="orders/api.py")
+            self.assertFalse(result["complete"])
+            self.assertIn("seed_limit", result["search_incomplete"])
+            self.assertGreater(result["omitted_seeds"], 0)
 
     def test_complete_totals_and_pages(self):
         self.fixture()
@@ -531,6 +563,10 @@ class Publication(Workspace):
                     "path_found"
                 ]
             )
+        with closing(publish_index.reader(output)) as db:
+            self.assertEqual(graph.index_status(db)["stale_repositories"], ["orders"])
+            graph.restrict(db, ["cart"])
+            self.assertEqual(graph.index_status(db)["stale_repositories"], [])
         with self.assertRaises(ValueError):
             publish_index.publish(output, [a, b], strict=True)
         with self.assertRaises(ValueError):

@@ -53,6 +53,12 @@ async function check() {
     await route("home");
     await click("[data-node]");
     await click("#close");
+    await route("services");
+    await click('[data-service="orders/"]');
+    await page.waitForSelector(".service-map");
+    assert.equal(await page.locator(".service-map [data-service]").count(), 2);
+    await click('.service-map [data-service="shipping/"]');
+    await page.waitForSelector('.service-map [data-service="orders/"]');
     await route("impact");
     await click("form button");
     await page.waitForSelector("#results .bad");
@@ -86,6 +92,8 @@ async function check() {
     git("commit", "-qm", "Initial checkout");
     git("worktree", "add", "-qb", "feature/orders", "../api-feature");
     fs.cpSync(path.join(root, "example"), path.join(workspace, "examples"), { recursive: true });
+    fs.writeFileSync(path.join(workspace, "examples", "package.json"),
+      JSON.stringify({dependencies: {"@shop/sdk": "^2.1.0"}}));
     // Exercise automatic process-pool parsing in a background dashboard job.
     for (let i = 0; i < 128; i++) {
       fs.writeFileSync(path.join(workspace, "examples", "fixture" + i + ".py"), "pass");
@@ -94,6 +102,11 @@ async function check() {
     await click("form button");
     await click("[data-refresh]");
     await page.waitForSelector(".canvas");
+    await route("packages");
+    await click('[data-package="npm:@shop/sdk"]');
+    await page.getByText("^2.1.0", {exact:true}).first().waitFor();
+    await route("freshness");
+    await page.getByText("3 repositories", {exact:true}).waitFor();
     await route("repos");
     await page.locator('[data-repo="api"]:enabled').waitFor();
     assert.deepEqual(await page.locator(".checkouts b").allTextContents(), repos);

@@ -5,13 +5,15 @@ import gzip
 import hashlib
 import hmac
 import importlib.util
+import io
 import json
 import os
 import sqlite3
 import subprocess
+import sys
 import time
 import unittest
-from contextlib import closing
+from contextlib import closing, redirect_stdout
 from unittest.mock import patch
 
 from depvoyage import (
@@ -24,6 +26,7 @@ from depvoyage import (
     java_context,
     metrics,
     pr_report,
+    web,
 )
 from tests.test_enterprise import Workspace
 
@@ -293,6 +296,42 @@ class Hub(Workspace):
         body = gzip.decompress(self.bundle("orders", {}, excerpts=True)).decode()
         self.assertIn("@app.get", body)
 
+    def test_equal_timestamps_follow_parent_order(self):
+        old = self.bundle("orders", {"api.py": ORDERS}, stamp=1700000000)
+        new = self.bundle("orders", {"api.py": ORDERS + "x=2"}, stamp=1700000000)
+        self.assertEqual(self.publish(old), "published")
+        self.assertEqual(self.publish(new), "published")
+        self.assertEqual(self.publish(old), "superseded")
+        self.assertEqual(self.store.bundle("orders")[0], self.hub.load(new)[0]["revision"])
+
+    def test_restore_reconciles_deleted_and_reused_sequences(self):
+        old = self.bundle("orders", {"api.py": ORDERS})
+        self.publish(old)
+        self.publish(self.bundle("cart", {"run.py": CART}))
+        self.hub.sync(self.store, self.graph)
+        new = self.bundle("orders", {"api.py": ORDERS + "x=2"})
+        with closing(self.hub.Store(self.home / "restored")) as restored:
+            restored.put(self.hub.load(new)[0], new)
+            result = self.hub.sync(restored, self.graph)
+            self.assertEqual(result["removed"], ["cart"])
+            self.assertEqual(result["applied"], ["orders"])
+            self.assertEqual(
+                self.query("index_status")["revisions"], {"orders/": self.hub.load(new)[0]["revision"]}
+            )
+            restored.pending("orders", "b" * 40)
+            workspace = web.Workspace(self.home, demo=False, shared=self.graph)
+            first = workspace.run("freshness", "shared")
+            self.hub.sync(restored, self.graph)
+            second = workspace.run("freshness", "shared")
+            self.assertEqual(first["refreshed"], second["refreshed"])
+            self.assertTrue(second["synced"])
+            self.assertEqual(second["repositories"][0]["status"], "pending")
+            self.assertIn(
+                "stale_repository", self.query("impact_summary", path="orders/api.py")["search_incomplete"]
+            )
+            with self.assertRaises(ValueError):
+                workspace.run("refresh", "shared")
+
     def test_order_and_pending(self):
         new = self.bundle("orders", {"api.py": ORDERS})
         old = self.bundle("orders", {"api.py": "x = 1\n"}, stamp=1_600_000_000)
@@ -483,6 +522,19 @@ class Hub(Workspace):
             self.assertEqual([s["service"] for s in removed["services"]], ["cart"])
             self.assertEqual(report(base)["services"], [])
             self.assertEqual(report(unrelated)["changed_files"], 1)
+        empty = self.home / "empty.sqlite"
+        self.hub.prepare(empty)
+
+        def gate(path):
+            args = ["depvoyage-pr", str(base), str(head), "--graph", str(path), "--gate"]
+            with patch.object(sys, "argv", args), redirect_stdout(io.StringIO()):
+                return pr_report.main()
+
+        self.assertEqual(gate(self.graph), 0)
+        self.assertEqual(gate(empty), 2)
+        with closing(sqlite3.connect(self.graph)) as db, db:
+            db.execute("INSERT INTO files VALUES('orders/bad.py','','SyntaxError')")
+        self.assertEqual(gate(self.graph), 2)
         body = pr_report.markdown(removed)
         self.assertTrue(body.startswith(pr_report.MARKER))
         self.assertIn("| `cart` | `shop/cart` | direct | `cart/run.py:2` |", body)
