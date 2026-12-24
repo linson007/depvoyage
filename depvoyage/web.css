@@ -413,6 +413,10 @@ pre {
   padding: 14px;
   border-radius: 8px;
 }
+.skip-counts {
+  max-height: 22rem;
+  overflow: auto;
+}
 details {
   padding: 12px 0;
   border-bottom: 1px solid var(--line);

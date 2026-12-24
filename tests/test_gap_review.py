@@ -77,7 +77,7 @@ class GapReview(unittest.TestCase):
         self.assertEqual(graph.python_impact(self.db, "wrong.py", "buy")["status"], "unknown_path")
         self.assertEqual(
             graph.run(self.db, "analyze_impact", intent="missing")["skipped"],
-            {"folders": {"build": 1}, "unsupported_files": 1},
+            {"folders": {"build": 1}, "unsupported_files": 1, "unsupported_files_by_extension": {".rs": 1}},
         )
         graph.restrict(self.db, ["shop"])
         self.assertEqual(graph.python_impact(self.db, path, "buy")["parse_errors"], 0)

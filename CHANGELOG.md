@@ -1,5 +1,11 @@
 # Project updates
 
+## v0.9.0 · Unsupported files by extension
+
+Open **Index health → Skipped inputs** to see the total unsupported file count and the most common extensions first. The JSON report adds `unsupported_files_by_extension` alongside `unsupported_files`. Counts group the last extension case-insensitively and list files without an extension separately. Skipped folders are counted separately and their contents are excluded.
+
+After upgrading, restart the dashboard and run `depvoyage refresh` once from each workspace root to populate the breakdown.
+
 ## v0.8.0 · One active Git worktree per repository
 
 [Choose an active worktree](README.md#choose-an-active-worktree) in **Manage → Workspaces** or with `depvoyage worktrees select`. Linked checkouts share one entry with branch and commit details. Switching refreshes the workspace atomically and preserves the selected worktree across restarts. Use `depvoyage compare` to review two committed revisions in temporary indexes.

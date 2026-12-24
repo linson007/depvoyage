@@ -41,6 +41,19 @@ class WorkspaceTests(unittest.TestCase):
             time.sleep(0.025)
         self.fail("Worker did not finish")
 
+    def test_skipped_formats_on_full_refresh(self):
+        for name in ("api/a.PNG", "batch/b.png", "api/archive.tar.gz", "api/.hidden", "README"):
+            (self.root / name).touch()
+        (self.root / "batch/build").mkdir()
+        (self.root / "batch/build/ignored.png").touch()
+        self.workspace.run("refresh", self.key)
+        skipped = self.workspace.run("summary", self.key)["status"]["native"]["skipped"]
+        self.assertEqual(skipped["unsupported_files"], 5)
+        self.assertEqual(
+            skipped["unsupported_files_by_extension"], {".png": 2, ".gz": 1, "(no extension)": 2}
+        )
+        self.assertEqual(skipped["folders"]["build"], 1)
+
     def test_upgrade_legacy_index_and_preserve_other_timestamps(self):
         with closing(sqlite3.connect(self.path)) as db:
             db.execute("PRAGMA journal_mode=DELETE")

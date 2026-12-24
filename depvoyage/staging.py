@@ -101,7 +101,7 @@ class Stage:
         if targets:
             for name in previous:
                 self.times.setdefault(name, metadata.get("refreshed_at"))
-        self.skipped = {"folders": {}, "unsupported_files": 0}
+        self.skipped = engine.skipped_counts()
         self.old = {}
         if compatible and targets and "." not in targets:
             # Use the path index. The character after "/" is "0" under

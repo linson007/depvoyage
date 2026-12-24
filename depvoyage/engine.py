@@ -60,6 +60,10 @@ SKIP = {
 }
 
 
+def skipped_counts():
+    return {"folders": {}, "unsupported_files": 0, "unsupported_files_by_extension": {}}
+
+
 def sources(
     root,
     skipped=None,
@@ -103,6 +107,10 @@ def sources(
                 yield Path(directory) / name
             elif skipped is not None:
                 skipped["unsupported_files"] += 1
+                suffix = os.path.splitext(name)[1].lower()
+                extension = suffix if len(suffix) > 1 else "(no extension)"
+                counts = skipped["unsupported_files_by_extension"]
+                counts[extension] = counts.get(extension, 0) + 1
 
 
 def index(
@@ -439,7 +447,7 @@ def refresh_files(
     changed = 0
     units = {}
     dirty = set()
-    skipped = {"folders": {}, "unsupported_files": 0}
+    skipped = skipped_counts()
     checkouts = {}
 
     def register(directory):

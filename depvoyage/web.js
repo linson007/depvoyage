@@ -249,6 +249,33 @@ function setupGuide() {
     '<button class="link" id="guide">' + (hidden ? "Show setup" : "Dismiss setup") + "</button>",
   );
 }
+function skippedInputs({
+  folders,
+  unsupported_files: total,
+  unsupported_files_by_extension: formats,
+}) {
+  const rows = (counts) =>
+    Object.entries(counts)
+      .sort(([a, x], [b, y]) => y - x || a.localeCompare(b))
+      .map(
+        ([name, count]) =>
+          `<div class="list row"><span>${esc(name)}</span><b>${count.toLocaleString()}</b></div>`,
+      )
+      .join("");
+  return (
+    `<details><summary>Skipped inputs · ${total.toLocaleString()} unsupported ${total === 1 ? "file" : "files"}</summary>` +
+    (total
+      ? formats
+        ? `<p>Unsupported files by extension</p><div class="skip-counts">${rows(formats)}</div>`
+        : "<p>Run a full workspace refresh to see counts by extension.</p>"
+      : "") +
+    (Object.keys(folders).length
+      ? `<p>Skipped folders (contents excluded from file counts)</p>${rows(folders)}`
+      : "") +
+    "</details>"
+  );
+}
+
 function overview(items) {
   const s = info.status.native,
     c = info.counts;
@@ -300,11 +327,7 @@ function overview(items) {
         "</b><p>" +
         esc(info.coverage) +
         "</p>" +
-        (s.skipped
-          ? "<details><summary>Skipped inputs</summary>" +
-            raw(s.skipped) +
-            "</details>"
-          : ""),
+        (s.skipped ? skippedInputs(s.skipped) : ""),
     ) +
     "</div>" +
     panel(
