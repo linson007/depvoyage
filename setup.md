@@ -4,9 +4,19 @@ Run these steps in the user's trusted project on macOS or Linux. Stay local. Nev
 
 1. Identify the current project root. Use the nearest Git checkout or the current directory. Use a parent folder only when the user explicitly requests a multi-repository workspace. Tell the user that searchable source is saved in a private SQLite index under ~/.depvoyage/dashboard and the configured agent gets read access to that whole index. Do not share dashboard links.
 2. Check `depvoyage init --help`. If the CLI is missing, install from PyPI as shown below. Use a trusted local DepVoyage checkout when testing unreleased changes. Do not replace an unrelated installation. If needed, locate the executable with `uv tool dir --bin` or `pipx environment --value PIPX_BIN_DIR` and use its absolute path.
-3. Select the current client. Run the matching command from the project root. For another MCP client use `--client none`, then `depvoyage connect --print` and merge the entry into that client's project configuration. Preserve existing servers, avoid global changes and report conflicts. Never commit machine-specific configuration.
+3. Review [which folders to index](#choose-the-index-scope) before running an unattended command. Select the current client. Run the matching command from the project root. For another MCP client use `--client none`, then `depvoyage connect --print` and merge the entry into that client's project configuration. Preserve existing servers, avoid global changes and report conflicts. Never commit machine-specific configuration.
 4. Run `depvoyage doctor`. Report indexed files, skipped inputs, parse errors and one suggested question. If a parser is missing, retry with the language extra on Python 3.13. After source changes run `depvoyage refresh`. Offer `depvoyage refresh --watch` for a foreground refresh every minute. Do not start persistent services by default.
 5. Explain any required reload, trust or approval step. Call DepVoyage's `index_status` through the client when available. Distinguish a successful local stdio probe from a client that has loaded the configuration. Offer `depvoyage web` for the private dashboard.
+
+## Choose the index scope
+
+For one checkout, use the client command below. For a requested multi-repository workspace, run from the parent directory. Check `depvoyage init --help` for the folder options before using them. Without a saved selection or filter, `--yes` includes all supported files, including loose documents.
+
+- To include only immediate Git checkouts, use `depvoyage init --yes --repos-only --client codex`, substituting the current client. New immediate checkouts join on refresh.
+- For named folders, append `--only api --only billing` to the client command, using the requested top-level names. Include `--only .` only if root files belong in the index.
+- To skip directory names at every depth, use `--exclude docs --exclude archives` instead. This also skips matching folders inside repositories.
+
+Preserve any saved selection unless the user requests a change. An explicit filter replaces it. If the installed CLI lacks a requested filter, do not silently index a broader folder. For interactive setup, `depvoyage init --reconfigure` opens the picker. The private index keeps the selection across CLI and dashboard refreshes.
 
 ## Install from PyPI
 

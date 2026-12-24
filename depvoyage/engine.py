@@ -59,15 +59,21 @@ SKIP = {
 }
 
 
-def sources(root, skipped=None, skip=SKIP):
+def sources(root, skipped=None, skip=SKIP, *, on_repo=None, only=None):
     def fail(error):
         raise error
 
     for directory, dirs, names in os.walk(root, onerror=fail):
+        if on_repo and (".git" in dirs or ".git" in names) and Path(directory) != root:
+            on_repo(Path(directory).relative_to(root))
         if skipped is not None:
             for name in skip.intersection(dirs):
                 skipped["folders"][name] = skipped["folders"].get(name, 0) + 1
         dirs[:] = sorted(set(dirs) - skip)
+        if only is not None and Path(directory) == root:
+            dirs[:] = [name for name in dirs if name in only]
+            if "." not in only:
+                continue
         for name in sorted(names):
             if supported(str((Path(directory) / name).relative_to(root))):
                 yield Path(directory) / name
@@ -96,7 +102,15 @@ def index(
     exclude=(),
     fast=False,
     checkouts=(),
+    on_repo=None,
+    folder_selection=None,
 ):
+    only = None
+    if folder_selection is not None:
+        from depvoyage import folders
+
+        only = folders.selected(root, folder_selection)
+        exclude = folder_selection.get("exclude", ())
     if set(include) - {"venv", "build", "dist", "node_modules"}:
         raise ValueError("Can include only venv, build, dist or node_modules")
     if any(not name or "/" in name or name in (".", "..") for name in exclude):
@@ -291,7 +305,16 @@ def index(
             db.execute("DELETE FROM occurrences")
             db.execute("DELETE FROM changes_at_head")
             changed, removed = refresh_files(
-                db, root, compilers, java_modules, skip, fast, refresh_suffixes, populate_code
+                db,
+                root,
+                compilers,
+                java_modules,
+                skip,
+                fast,
+                refresh_suffixes,
+                populate_code,
+                on_repo=on_repo,
+                only=only,
             )
 
         if changed or removed:
@@ -321,6 +344,8 @@ def index(
             "go_diagnostics": "enabled" if go else "disabled",
             "typescript_diagnostics": "enabled" if typescript else "disabled",
         }
+        if folder_selection is not None:
+            metadata["folder_selection"] = json.dumps(folder_selection)
         db.executemany("INSERT OR REPLACE INTO metadata VALUES(?,?)", metadata.items())
         errors = db.execute("SELECT path,error FROM files WHERE error IS NOT NULL").fetchall()
     return {"reindexed": changed, "removed": removed, "errors": errors}
@@ -343,7 +368,17 @@ def compilation_unit(path, java_modules=False):
 
 
 def refresh_files(
-    db, root, compilers, java_modules=False, skip=SKIP, fast=False, refresh_suffixes=(), populate_code=False
+    db,
+    root,
+    compilers,
+    java_modules=False,
+    skip=SKIP,
+    fast=False,
+    refresh_suffixes=(),
+    populate_code=False,
+    *,
+    on_repo=None,
+    only=None,
 ):
     stats = dict(db.execute("SELECT path,signature FROM file_stats")) if fast else {}
     old = dict(db.execute("SELECT path,digest FROM files"))
@@ -351,7 +386,7 @@ def refresh_files(
     units = {}
     dirty = set()
     skipped = {"folders": {}, "unsupported_files": 0}
-    for file in sources(root, skipped, skip):
+    for file in sources(root, skipped, skip, on_repo=on_repo, only=only):
         path = str(file.relative_to(root))
         if not file.is_file() or file.is_symlink() or root not in file.resolve().parents:
             continue

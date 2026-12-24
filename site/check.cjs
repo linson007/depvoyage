@@ -70,6 +70,11 @@ const { chromium } = require("playwright-core"),
     const guide = await page.request.get(base + "setup.md");
     assert.equal(guide.status(), 200);
     assert.match(await guide.text(), /depvoyage init --yes --client codex/);
+    assert.match(await guide.text(), /--repos-only/);
+    await page.click('#setup a[href="docs.html#choose-what-to-index"]');
+    await page.waitForURL("**/docs.html#choose-what-to-index");
+    assert.match(await page.locator("#change-a-saved-selection ~ .table table").first().innerText(), /--reconfigure/);
+    await page.goto(base);
     await page.click(".carrier");
     assert.match(await page.textContent(".caption"), /Shipping/);
     for (const [button, mode, count] of [

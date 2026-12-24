@@ -12,7 +12,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-from depvoyage import engine
+from depvoyage import engine, folders
 from depvoyage.json_util import unique
 
 CLIENTS = {"claude": ".mcp.json", "cursor": ".cursor/mcp.json", "codex": ".codex/config.toml"}
@@ -60,8 +60,13 @@ def missing(languages):
             yield name
 
 
-def parsers(root, args):
-    languages = {LANGUAGES[p.suffix] for p in engine.sources(root) if p.suffix in LANGUAGES}
+def parsers(root, args, selection):
+    def scanning(repo):
+        print(f"Scanning repository {repo}", flush=True)
+
+    skip = engine.SKIP.union(selection.get("exclude", ()))
+    paths = engine.sources(root, skip=skip, on_repo=scanning, only=folders.selected(root, selection))
+    languages = {LANGUAGES[p.suffix] for p in paths if p.suffix in LANGUAGES}
     print("Detected", ", ".join(sorted(languages)) or "no recognized language extensions")
     needed = list(missing(languages))
     if not needed:
@@ -238,6 +243,32 @@ def register(actions):
             cmd.add_argument("root", nargs="?", type=Path)
         if name == "init":
             cmd.add_argument("--client", choices=[*CLIENTS, "none"])
+            scope = cmd.add_mutually_exclusive_group()
+            scope.add_argument(
+                "--all-folders",
+                action="store_true",
+                help="Reset folder choices to the full project with default skips",
+            )
+            scope.add_argument(
+                "--only",
+                action="append",
+                metavar="FOLDER",
+                help="Select a top-level folder or . for root files (repeatable)",
+            )
+            scope.add_argument(
+                "--exclude",
+                action="append",
+                metavar="NAME",
+                help="Skip this directory name at any depth (repeatable)",
+            )
+            scope.add_argument(
+                "--repos-only",
+                action="store_true",
+                help="Index Git checkouts directly under the root or the root checkout itself",
+            )
+            scope.add_argument(
+                "--reconfigure", action="store_true", help="Choose folders again interactively"
+            )
             cmd.add_argument(
                 "--yes", action="store_true", help="Skip prompts, install parsers only with --parsers install"
             )
@@ -254,16 +285,25 @@ def run(args):
     from depvoyage import web
 
     root = root_for(args.root)
-    workspace = web.Workspace(args.home, demo=False)
+
+    def indexing(repo):
+        print(f"Indexing repository {repo}", flush=True)
+
+    workspace = web.Workspace(args.home, demo=False, on_repo=indexing)
     key = next((k for k, v in workspace.repos.items() if v == str(root)), None)
     if args.action == "web":
         if args.root and not key:
             raise ValueError("Run depvoyage init for this directory first.")
         return web.start(args, key)
     if args.action == "init":
-        print(f"Indexing {root} with searchable source stored in {workspace.home}")
-        parsers(root, args)
-        key = workspace.run("add", value=str(root))["key"]
+        print(f"Indexing {root} with searchable source stored in {workspace.home}", flush=True)
+        selection = folders.choose(root, args, workspace.selection(key) if key else None)
+        if "only" in selection:
+            print("Including", ", ".join(repr(name) for name in selection["only"]), flush=True)
+        if "exclude" in selection:
+            print("Excluding", ", ".join(repr(name) for name in selection["exclude"]), flush=True)
+        parsers(root, args, selection)
+        key = workspace.add(root, selection)["key"]
     if not key:
         raise ValueError(f"No dashboard index for {root}. Run depvoyage init.")
     path = workspace.home / (key + ".sqlite")

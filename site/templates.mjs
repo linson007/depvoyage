@@ -37,7 +37,8 @@ export function home({ repo, esc }, count, latest, comparison) {
     ${network}
   </div>
   <section class="wrap quick" id="setup">
-    <div><div class="eyebrow">Quick start</div><h2>Set it up in one line.</h2><p>Paste this into your coding agent inside your repository. Index locally and ask what a change could break. No API key required.</p><a href="docs.html#install-it-yourself">Install it yourself ${arrow}</a></div>
+    <div><div class="eyebrow">Quick start</div><h2>Set it up in one line.</h2><p>Paste this into your coding agent inside your repository. Index locally and ask what a change could break. No API key required.</p><a href="docs.html#install-it-yourself">Install it yourself ${arrow}</a>
+      <p>Working across repositories? <a href="docs.html#choose-what-to-index">Choose which folders to index ${arrow}</a></p></div>
     <div class="terminal"><div class="terminalbar">Agent prompt</div><pre><code>Read https://linson007.github.io/depvoyage/setup.md and set up DepVoyage in this repository.</code></pre></div>
   </section>
   <div class="news"><div class="wrap"><strong>Latest update</strong><a href="changelog.html#${latest.id}">${esc(latest.label)} ${arrow}</a></div></div>

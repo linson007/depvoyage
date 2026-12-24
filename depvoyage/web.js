@@ -325,6 +325,7 @@ function repositories() {
     panel(
       "Add a local repository",
       "<p>Enter a project folder or the parent of several checkouts for cross-repository analysis. Indexing stores searchable source and excerpts privately on this computer. Only add trusted folders.</p>" +
+        "<p>To leave out documents or other folders, run <code>depvoyage init --reconfigure</code> in the project folder first. Reindex keeps your saved selection.</p>" +
         form("add", prompt("path", "~/projects/my-service"), "Add & index"),
     ) +
     panel(

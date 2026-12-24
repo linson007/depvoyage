@@ -30,7 +30,7 @@ depvoyage init
 depvoyage web
 ```
 
-Choose your agent when prompted. If the command is missing, run `uv tool update-shell` and open a new shell. For a local build, [install from this checkout](#install-from-this-checkout). Python 3.9+ with SQLite FTS5 works for the core CLI. For Java, Kotlin, Go, JavaScript, TypeScript or YAML, replace the first command with `uv tool install --python 3.13 'depvoyage[languages]'` to include the parsers.
+If you see a [folder picker](#choose-what-to-index), confirm what to include before choosing your agent. If the command is missing, run `uv tool update-shell` and open a new shell. For a local build, [install from this checkout](#install-from-this-checkout). Python 3.9+ with SQLite FTS5 works for the core CLI. For Java, Kotlin, Go, JavaScript, TypeScript or YAML, replace the first command with `uv tool install --python 3.13 'depvoyage[languages]'` to include the parsers.
 
 ### Ask your first question
 
@@ -38,11 +38,48 @@ Choose your agent when prompted. If the command is missing, run `uv tool update-
 
 Try a route, topic or field suggested by `init`. Open the dashboard to explore its connections.
 
-- **Multiple repositories** — Run `depvoyage init ~/projects` for a trusted parent directory. Run subsequent project commands from that directory or pass the same path. Without a path, commands use the nearest Git root or current folder.
+- **Multiple repositories** — Run `depvoyage init ~/projects` in an interactive terminal to [choose repositories](#choose-what-to-index) from a trusted parent directory. Run subsequent project commands from that directory or pass the same path. Without a path, commands use the nearest Git root or current folder.
 - **Health** — `depvoyage doctor` checks the local MCP server, reports skipped inputs and exits unsuccessfully on parse errors, an empty index or an unverifiable project configuration. Confirm the client connection separately by calling `index_status` in the agent.
 - **Refresh** — Run `depvoyage refresh` after edits or upgrades. Append `--watch` to `init` or `refresh` to recheck the working tree every minute until Ctrl+C. This reads supported files on each pass.
 - **Optional parsers** — Core installs offer parser setup when needed. Use `depvoyage init --yes --parsers install --client codex` in an isolated tool environment for unattended installation. `--yes` alone skips optional downloads and client prompts.
 - **Storage** — Project commands share the dashboard catalog in `~/.depvoyage/dashboard`. Pass `--home PATH` after each command to use another private directory. For standalone queries use the explicit database path shown by `depvoyage connect --print` with `depvoyage --db PATH query "…"`. The low-level `index` command keeps its own database.
+
+### Choose what to index
+
+If your projects folder also contains notes or archives, run `depvoyage init` there in a terminal. **Only immediate Git checkouts start selected** when the folder contains checkouts. Other folders and loose files are optional. For example, you can index two services together and leave your documents out.
+
+```text
+Select what to index (2/4)
+[x] 'api'/       Git repository
+[x] 'billing'/   Git repository
+[ ] 'docs'/      Folder
+[ ] Files directly in this folder
+```
+
+Move with the arrow keys and press **Space** to toggle a row. **A** selects all, **N** clears the list, **Enter** confirms and **Q** cancels. Basic terminals offer a numbered prompt. Each selected folder includes its subfolders. If there are no immediate checkouts, everything starts selected. Inside a Git checkout, the first run uses the full project without opening the picker.
+
+The CLI prints `Scanning repository api` while detecting languages and `Indexing repository api` while processing files. Check the final file count and parse errors. Skipped folders do not trigger parser installation prompts.
+
+#### Change a saved selection
+
+Run one of these commands from the same root. Each replaces the previous selection. Check `depvoyage init --help` for these options if you use a packaged release.
+
+| Goal | Command |
+| --- | --- |
+| Open the picker, including inside a single checkout | `depvoyage init --reconfigure` |
+| Discover immediate Git checkouts again on every refresh | `depvoyage init --repos-only` |
+| Keep a fixed list of top-level folders | `depvoyage init --only api --only billing` |
+| Include a folder and files directly in the root | `depvoyage init --only api --only .` |
+| Skip directory names at any depth, including inside repos | `depvoyage init --exclude docs --exclude archives` |
+| Restore the full project with standard skips | `depvoyage init --all-folders` |
+
+A picker selection stays fixed when new top-level folders appear. With `--repos-only`, a root that is itself a Git checkout is indexed as a whole. Standard skips such as `.git`, `node_modules` and `build` still apply.
+
+The private index remembers your choice for future `init`, `refresh`, watch and dashboard refreshes. **Without a saved choice or explicit filter, `--yes` and non-interactive runs index the full project.** For unattended setup in a mixed folder, specify the scope explicitly.
+
+```sh
+depvoyage init ~/projects --yes --repos-only --client codex
+```
 
 ## Open the local dashboard
 
@@ -56,7 +93,7 @@ The browser opens a private loopback link. Keep the terminal running. If the bro
 
 1. In **Commerce demo**, select **Try impact analysis** and submit the example. Inspect the blocked warehouse release and the carrier call that still needs confirmation.
 2. Open **Incidents** and select the staging trace. Find the 504 and the source line that calls the warehouse. In **Dependency graph**, select a node for evidence or copy its ID to trace a path.
-3. Choose **Add repository** and enter a full local path. Use a parent directory containing several checkouts for cross-repository queries. Each added root has a separate index. Check **Index health** and **Skipped inputs** before trusting empty results.
+3. Choose **Add repository** and enter a full local path. For a parent directory with unrelated files, run [the CLI picker](#choose-what-to-index) first. Adding a new root directly from the dashboard includes all supported files with standard skips. Each added root has a separate index. Check **Index health** and **Skipped inputs** before trusting empty results.
 4. For Java, Kotlin, Go, JavaScript, TypeScript and YAML, include the [optional language parsers](#install-it-yourself). Restart the dashboard after installing parsers and refresh the repository to update coverage.
 5. **Integrations** provides the MCP configuration and imports Graphify or Repowise exports. Verify the export was built from the exact same files before attesting it. Repeat after changes.
 

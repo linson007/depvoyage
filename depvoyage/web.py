@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from depvoyage import engine, graph, onboarding
+from depvoyage import engine, folders, graph, onboarding
 
 HERE = Path(__file__).parent
 
@@ -82,7 +82,8 @@ def summary(db, path):
 
 
 class Workspace:
-    def __init__(self, home, demo=True):
+    def __init__(self, home, demo=True, *, on_repo=None):
+        self.on_repo = on_repo
         self.home = home.resolve()
         self.home.mkdir(mode=0o700, parents=True, exist_ok=True)
         if self.home.stat().st_mode & 0o077 or self.home.stat().st_uid != os.geteuid():
@@ -96,13 +97,27 @@ class Workspace:
             sample(Path(tmp))
             self.index("demo", Path(tmp))
 
-    def index(self, key, root):
+    def selection(self, key):
+        path = self.home / (key + ".sqlite")
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+            return folders.saved(db)
+
+    def index(self, key, root, selection=None):
         if not root.is_dir() or root == root.parent:
             raise ValueError("Choose an existing project directory.")
-        with closing(sqlite3.connect(self.home / (key + ".sqlite"))) as db:
-            return engine.index(db, root, code=True)
+        path = self.home / (key + ".sqlite")
+        if selection is None:
+            selection = (self.selection(key) or {}) if path.exists() else {}
+        with closing(sqlite3.connect(path)) as db:
+            return engine.index(db, root, code=True, on_repo=self.on_repo, folder_selection=selection)
 
     def run(self, action, key="demo", value="", args=None):
+        return self._run(action, key, value, args)
+
+    def add(self, root, selection):
+        return self._run("add", value=str(root), selection=selection)
+
+    def _run(self, action, key="demo", value="", args=None, selection=None):
         if action in ("add", "remove", "refresh"):
             with self.lock, (self.home / "catalog.lock").open("a") as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX)
@@ -119,7 +134,7 @@ class Workspace:
                 if action == "remove":
                     del repos[key]
                 else:
-                    self.index(key, Path(repos[key]))
+                    self.index(key, Path(repos[key]), selection)
                 temp = self.catalog.with_suffix(".tmp")
                 temp.write_text(json.dumps(repos))
                 temp.replace(self.catalog)

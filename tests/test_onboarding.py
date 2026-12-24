@@ -55,6 +55,88 @@ class SetupTests(unittest.TestCase):
             engine.index(fresh, self.root, code=True)
             self.assertEqual(summary["suggestions"], onboarding.suggestions(fresh))
 
+    def test_repository_progress(self):
+        api = self.root / "api"
+        ui = self.root / "apps" / "ui"
+        (api / ".git").mkdir(parents=True)
+        ui.mkdir(parents=True)
+        (ui / ".git").write_text("gitdir: ../worktrees/ui")
+        (self.root / "node_modules" / "ignored" / ".git").mkdir(parents=True)
+        for repo in (api, ui):
+            (repo / "main.py").write_text("pass")
+        output = self.cli("init", "--yes")
+        self.assertIn("Files 3", output)
+        self.assertIn("Scanning repository apps/ui", output)
+        for result in (output, self.cli("refresh")):
+            self.assertEqual(
+                [line for line in result.splitlines() if line.startswith("Indexing repository ")],
+                ["Indexing repository api", "Indexing repository apps/ui"],
+            )
+
+    def indexed_paths(self):
+        with closing(sqlite3.connect(next(self.home.glob("*.sqlite")))) as db:
+            return {path for (path,) in db.execute("SELECT path FROM files")}
+
+    def test_interactive_selection_and_reconfigure(self):
+        (self.root / "api" / ".git").mkdir(parents=True)
+        (self.root / "api" / "main.py").write_text("pass")
+        (self.root / "docs").mkdir()
+        (self.root / "docs" / "notes.md").write_text("# Notes")
+        with patch.object(sys.stdin, "isatty", return_value=True), patch("builtins.input", return_value=""):
+            output = self.cli("init", "--client", "none")
+            self.assertIn("Detected Python", output)
+            self.assertNotIn("Markdown", output)
+            self.assertEqual(self.indexed_paths(), {"api/main.py"})
+        (self.root / "other").mkdir()
+        (self.root / "other" / "other.py").write_text("pass")
+        self.cli("init", "--yes")
+        self.assertEqual(self.indexed_paths(), {"api/main.py"})
+        with (
+            patch.object(sys.stdin, "isatty", return_value=True),
+            patch("builtins.input", return_value="2,4"),
+        ):
+            self.cli("init", "--reconfigure", "--client", "none")
+        self.assertEqual(self.indexed_paths(), {"docs/notes.md", "routes.py"})
+        with patch("depvoyage.onboarding.time.sleep", side_effect=[None, KeyboardInterrupt]):
+            self.cli("refresh", "--watch")
+        self.assertEqual(self.indexed_paths(), {"docs/notes.md", "routes.py"})
+
+    def test_explicit_folder_rules_and_dashboard_refresh(self):
+        for name in ("api", "web"):
+            (self.root / name / ".git").mkdir(parents=True)
+            (self.root / name / "main.py").write_text("pass")
+            (self.root / name / "docs").mkdir()
+            (self.root / name / "docs" / "notes.md").write_text("# Notes")
+        self.cli("init", "--yes", "--only", "api", "--only", ".")
+        self.assertEqual(self.indexed_paths(), {"api/main.py", "api/docs/notes.md", "routes.py"})
+        self.cli("init", "--yes", "--exclude", "docs", "--exclude", "web")
+        workspace = web.Workspace(self.home, demo=False)
+        workspace.run("refresh", next(iter(workspace.repos)))
+        self.assertEqual(self.indexed_paths(), {"api/main.py", "routes.py"})
+        self.cli("init", "--yes", "--repos-only")
+        (self.root / "new" / ".git").mkdir(parents=True)
+        (self.root / "new" / "new.py").write_text("pass")
+        self.cli("refresh")
+        self.assertIn("new/new.py", self.indexed_paths())
+        self.assertNotIn("routes.py", self.indexed_paths())
+        self.cli("init", "--yes", "--all-folders")
+        self.assertEqual(len(self.indexed_paths()), 6)
+
+    def test_single_repo_and_invalid_selection(self):
+        (self.root / ".git").mkdir()
+        (self.root / "docs").mkdir()
+        (self.root / "docs" / "notes.md").write_text("# Notes")
+        with patch.object(sys.stdin, "isatty", return_value=True), patch("builtins.input") as prompt:
+            self.cli("init", "--client", "none")
+            prompt.assert_not_called()
+        with (
+            self.assertRaises(SystemExit),
+            redirect_stdout(io.StringIO()),
+            patch("sys.stderr", io.StringIO()),
+        ):
+            self.cli("init", "--only", "../outside")
+        self.assertEqual(self.indexed_paths(), {"routes.py", "docs/notes.md"})
+
     def test_empty_and_failed_parse(self):
         self.source.unlink()
         self.cli("init", "--yes")
