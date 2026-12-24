@@ -897,6 +897,7 @@ def main():
         action = actions.add_parser(
             "query" if tool["name"] == "analyze_impact" else tool["name"], help=tool["description"]
         )
+        onboarding.workspace_options(action, read=True)
         schema = tool["inputSchema"]
         for key, spec in schema["properties"].items():
             flag = key if key in schema["required"] else "--" + key
@@ -907,10 +908,28 @@ def main():
                 default=argparse.SUPPRESS,
                 choices=spec.get("enum"),
             )
-    actions.add_parser("serve")
+    onboarding.workspace_options(actions.add_parser("serve"), read=True)
     args = parser.parse_args()
     from depvoyage import views
 
+    if args.action != "index" and not getattr(args, "project_command", False):
+        selector = vars(args).pop("workspace")
+        home = vars(args).pop("home")
+        if selector is not None:
+            if args.db or args.views or args.view or args.trace_service:
+                parser.error("Choose either --workspace or a database or view.")
+            from depvoyage import web
+
+            try:
+                workspace = web.Workspace(home or Path.home() / ".depvoyage/dashboard", demo=False)
+                key = onboarding.workspace_key(workspace.repos, selector)
+                args.db = workspace.home / (key + ".sqlite")
+                if not args.db.is_file():
+                    parser.error("Workspace index missing. Run depvoyage refresh --workspace NAME_OR_PATH.")
+            except (ValueError, OSError) as exc:
+                parser.error(str(exc))
+        elif home:
+            parser.error("Use --home with --workspace for reads.")
     pins = None
     if args.views or args.view or args.trace_service:
         if (

@@ -6,7 +6,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
-from contextlib import closing, redirect_stdout
+from contextlib import closing, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -29,6 +29,59 @@ class SetupTests(unittest.TestCase):
         with patch.object(sys, "argv", argv), redirect_stdout(io.StringIO()) as out:
             engine.main()
             return out.getvalue()
+
+    def managed(self, *args):
+        argv = ["depvoyage", *args, "--home", str(self.home)]
+        with patch.object(sys, "argv", argv), redirect_stdout(io.StringIO()) as out:
+            engine.main()
+            return out.getvalue()
+
+    def test_workspace_selection_isolates_refresh_watch_and_reads(self):
+        other = self.root.parent / "other"
+        for root in (self.root, other):
+            (root / "api/.git").mkdir(parents=True)
+            (root / "api/main.py").touch()
+            self.managed("init", str(root), "--yes", "--all-folders")
+        catalog = web.Workspace(self.home, demo=False)
+        key = next(k for k, path in catalog.repos.items() if path == str(other))
+        self.assertIn(f"{key}  {other}", self.managed("workspaces", "list"))
+        for root in (self.root, other):
+            (root / "api/new.py").touch()
+            (root / "loose.py").touch()
+        with patch.object(onboarding, "sleep", side_effect=[None, KeyboardInterrupt]):
+            output = self.managed("refresh", "--workspace", "other", "--repo", "api", "--watch")
+        self.assertIn(f"Refreshing {other} (api)", output)
+        self.assertEqual(json.loads(self.managed("index_status", "--workspace", key))["files"], 2)
+        self.assertEqual(json.loads(self.managed("index_status", "--workspace", str(self.root)))["files"], 2)
+        self.assertIn("Files 3", self.managed("refresh", "--workspace", key))
+        self.assertEqual(json.loads(self.managed("index_status", "--workspace", self.root.name))["files"], 2)
+        config = json.loads(self.managed("connect", "--print", "--workspace", "other"))
+        self.assertIn(str(self.home / (key + ".sqlite")), config["mcpServers"]["depvoyage"]["args"])
+        with patch.object(web, "start") as start:
+            self.managed("web", "--workspace", "other")
+            self.assertEqual(start.call_args.args[1], key)
+
+    def test_workspace_ambiguity_and_conflicting_targets(self):
+        self.cli("init", "--yes")
+        other = self.root.parent / "nested" / self.root.name
+        other.mkdir(parents=True)
+        self.managed("init", str(other), "--yes")
+        for args, expected in (
+            (["refresh", "--workspace", self.root.name], "Ambiguous workspace"),
+            (["init", "--workspace", "missing", "--yes"], "Unknown workspace"),
+            (["refresh", str(other), "--workspace", str(self.root)], "either a project root"),
+            (["--db", "other.sqlite", "serve", "--workspace", str(other)], "either --workspace"),
+        ):
+            with redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
+                self.managed(*args)
+            self.assertIn(expected, err.getvalue())
+
+    def test_saved_workspace_inside_git_checkout(self):
+        (self.root.parent / ".git").mkdir()
+        self.cli("init", "--yes", "--client", "claude")
+        with patch.object(Path, "cwd", return_value=self.root):
+            self.assertIn("Files 1", self.managed("doctor"))
+            self.assertIn(f"Refreshing {self.root} (full workspace)", self.managed("refresh"))
 
     def test_upgrade_and_update_alias(self):
         prefix = self.root / "depvoyage"

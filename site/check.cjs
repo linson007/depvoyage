@@ -61,7 +61,7 @@ const { chromium } = require("playwright-core"),
     await page.waitForURL("**/index.html#dashboard");
     assert.equal(await page.locator("#dashboard code").textContent(), "depvoyage web");
     assert.equal(await page.locator("#dashboard .preview").getAttribute("href"), "dashboard.png");
-    await page.click('#dashboard a[href^="docs.html"]');
+    await page.click('#dashboard a[href="docs.html#open-the-local-dashboard"]');
     await page.waitForURL("**/docs.html#open-the-local-dashboard");
     assert.equal(await page.locator("#open-the-local-dashboard ~ pre code").first().textContent().then((text) => text.trim()), "depvoyage web");
     assert.equal(await page.locator('article img[src="dashboard.png"]').count(), 1);
@@ -77,6 +77,13 @@ const { chromium } = require("playwright-core"),
     assert.match(await page.locator("#choose-an-active-worktree ~ pre code").first().innerText(), /worktrees select api/);
     await page.goto(base);
     assert.match(await guide.text(), /depvoyage refresh --repo api/);
+    assert.match(await guide.text(), /depvoyage workspaces list/);
+    await page.click('#dashboard a[href="docs.html#select-a-workspace"]');
+    await page.waitForURL("**/docs.html#select-a-workspace");
+    const examples = page.locator("#select-a-workspace ~ pre code");
+    assert.ok((await examples.first().innerText()).includes("depvoyage refresh ~/projects/shop --repo api"));
+    assert.match(await examples.nth(1).innerText(), /depvoyage refresh --workspace shop --repo api/);
+    await page.goto(base);
     await page.click('#dashboard a[href="docs.html#refresh-individual-repositories"]');
     await page.waitForURL("**/docs.html#refresh-individual-repositories");
     assert.match(await page.locator("#refresh-individual-repositories ~ pre code").first().innerText(), /--parallel 4/);

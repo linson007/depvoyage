@@ -38,9 +38,9 @@ If you see a [folder picker](#choose-what-to-index), confirm what to include bef
 
 Try a route, topic or field suggested by `init`. Open the dashboard to explore its connections.
 
-- **Multiple repositories** — Run `depvoyage init ~/projects` in an interactive terminal to [choose repositories](#choose-what-to-index) from a trusted parent directory. Run subsequent project commands from that directory or pass the same path. Without a path, commands use the nearest Git root or current folder.
+- **Multiple repositories** — Run `depvoyage init ~/projects` in an interactive terminal to [choose repositories](#choose-what-to-index) from a trusted parent directory. Run subsequent project commands from that directory or pass the same path. Without a path, project commands use the nearest Git root or current folder. A saved workspace inside that Git root takes precedence when you are inside it.
 - **Health** — `depvoyage doctor` checks the local MCP server, reports skipped inputs and exits unsuccessfully on parse errors, an empty index or an unverifiable project configuration. Confirm the client connection separately by calling `index_status` in the agent.
-- **Refresh** — Run `depvoyage refresh` after edits or upgrades. Append `--watch` to `init` or `refresh` to recheck the working tree every minute until Ctrl+C. This reads supported files on each pass.
+- **Refresh** — Run `depvoyage refresh` from the [workspace root](#select-a-workspace) after edits or upgrades. Append `--watch` to `init` or `refresh` to recheck the working tree every minute until Ctrl+C. This reads supported files on each pass.
 - **Optional parsers** — Core installs offer parser setup when needed. Use `depvoyage init --yes --parsers install --client codex` in an isolated tool environment for unattended installation. `--yes` alone skips optional downloads and client prompts.
 - **Storage** — Project commands share the dashboard catalog in `~/.depvoyage/dashboard`. Pass `--home PATH` after each command to use another private directory. For standalone queries use the explicit database path shown by `depvoyage connect --print` with `depvoyage --db PATH query "…"`. The low-level `index` command keeps its own database.
 
@@ -96,6 +96,37 @@ The private index remembers your choice for future `init`, `refresh`, watch and 
 depvoyage init ~/projects --yes --repos-only --client codex
 ```
 
+## Select a workspace
+
+A full refresh updates one workspace, including all repositories and loose files in its saved scope. For example, if `shop` and `billing` are separate workspaces and both contain an `api` checkout, refreshing `shop/api` leaves the billing index unchanged.
+
+**On PyPI v0.9.0**, pass the saved workspace root. These commands work from any directory.
+
+```sh
+depvoyage refresh ~/projects/shop
+depvoyage refresh ~/projects/shop --repo api
+depvoyage doctor ~/projects/shop
+depvoyage connect --root ~/projects/shop --print
+depvoyage web ~/projects/shop
+```
+
+**If `depvoyage refresh --help` shows `--workspace`**, you can select a saved workspace by name from any directory. Use `--repo` to limit the refresh within it. A watch keeps the same selection on each pass.
+
+```sh
+depvoyage workspaces list
+depvoyage refresh --workspace shop
+depvoyage refresh --workspace shop --repo api --watch
+depvoyage doctor --workspace shop
+depvoyage connect --workspace shop --print
+depvoyage web --workspace shop
+depvoyage worktrees list --workspace shop
+depvoyage query "orders" --workspace shop
+```
+
+Use a unique folder name, an absolute root path or the ID from the list. If two roots share a name, use the path or ID. Add `--home PATH` after the command to select another dashboard catalog. The `web` command opens the selected workspace. You can still switch in the dashboard.
+
+The selector also works with `init` for existing workspaces, `worktrees select`, `compare`, all graph reads and `serve`. To create a workspace, use `depvoyage init /path/to/project`. Standalone `index` writes its own database. `upgrade` and `update` apply to the installed tool.
+
 ## Choose an active worktree
 
 In v0.8.0 and later, each managed workspace indexes one working copy per Git repository. For example, if `api` and `api-feature` are linked worktrees alongside `batch` and `consumer`, the shared graph contains three repositories. Independent clones and submodules have separate Git directories and stay separate.
@@ -125,7 +156,7 @@ This command builds two temporary indexes, prints a JSON review with changed fil
 
 ## Refresh individual repositories
 
-Run commands from the workspace root, or pass the parent directory to `refresh`. Use the repository name shown by `depvoyage worktrees list` or its active checkout path. Use `.` for a checkout at the workspace root.
+Run commands from the [workspace root](#select-a-workspace), or pass that directory to `refresh`. Use the repository name shown by `depvoyage worktrees list` or its active checkout path. Use `.` for a checkout at the workspace root.
 
 ```sh
 depvoyage refresh --repo api
@@ -136,7 +167,7 @@ depvoyage refresh --repo batch --watch
 
 A selective refresh applies additions, edits and deletions to the selected checkouts. Nested checkouts stay independent. Other repositories keep their last committed content, even if their working trees have changed. Affected link types are recalculated across the shared index. Refresh all repositories after changing checkout layout, updating parsers or editing loose workspace files. Skipped input totals are from the last full scan.
 
-In the dashboard, choose **Reindex** beside a repository or **Reindex all** on a workspace. You can browse the previous index while the job runs, follow its progress and cancel before commit. Cancellation is cooperative and may wait for an active file or database operation. Use Ctrl+C in the CLI. A cancelled or failed refresh preserves the previous committed index. Individual parse errors are recorded in a successful refresh and replace that file’s previous facts.
+In the dashboard, choose **Reindex** beside a repository or **Reindex all** to update only that workspace. You can browse the previous index while the job runs, follow its progress and cancel before commit. Cancellation is cooperative and may wait for an active file or database operation. Use Ctrl+C in the CLI. A cancelled or failed refresh preserves the previous committed index. Individual parse errors are recorded in a successful refresh and replace that file’s previous facts.
 
 **Concurrency and storage** You can refresh separate workspaces at the same time. One job at a time updates each workspace, including CLI and dashboard jobs. Watch mode skips a busy cycle. Parsing uses one worker for small scans and up to four for 128 or more files by default. Choose 1–16 workers with `--parallel` on `init` or `refresh`. Allow temporary disk space for the changed source, extracted facts and SQLite journal.
 

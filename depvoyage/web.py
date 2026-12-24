@@ -349,9 +349,16 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument("--home", type=Path, default=Path.home() / ".depvoyage" / "dashboard")
+    onboarding.workspace_options(parser)
     parser.add_argument("--no-browser", action="store_true")
-    start(parser.parse_args())
+    args = parser.parse_args()
+    key = None
+    if args.workspace is not None:
+        try:
+            key = onboarding.workspace_key(Workspace(args.home, demo=False).repos, args.workspace)
+        except (ValueError, OSError) as exc:
+            parser.error(str(exc))
+    start(args, key)
 
 
 def start(args, key=None):

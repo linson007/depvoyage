@@ -51,7 +51,8 @@ export function home({ repo, esc }, count, latest, comparison) {
       <p>Run this command to open the dashboard. Choose Commerce demo to try it without indexing your code.</p>
       <pre><code>depvoyage web</code></pre>
       <a href="docs.html#open-the-local-dashboard">Open the local dashboard ${arrow}</a>
-      <p>Under <strong>Manage → Workspaces</strong>, refresh one checkout while you browse the last completed index. <a href="docs.html#refresh-individual-repositories">Refresh individual repositories ${arrow}</a></p>
+      <p>Under <strong>Manage → Workspaces</strong>, choose <strong>Reindex all</strong> for one workspace or <strong>Reindex</strong> beside a single checkout.</p>
+      <p><a href="docs.html#select-a-workspace">Select a workspace in the CLI ${arrow}</a><br><a href="docs.html#refresh-individual-repositories">Refresh individual repositories ${arrow}</a></p>
     </div>
     <a class="preview" href="dashboard.png">
       <img src="dashboard.png" width="1350" height="890" alt="Commerce demo overview showing the order cancellation route branching into shipping and warehouse services" />

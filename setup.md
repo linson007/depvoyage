@@ -26,7 +26,11 @@ To switch an initialized workspace, use `depvoyage worktrees select api api-feat
 
 ## Refresh a workspace
 
-Run commands from the same workspace root used for setup. For example, if `api`, `batch` and `consumer` are Git checkouts under `depvoyage_testing`, run these commands from `depvoyage_testing`.
+Verify the saved workspace root before refreshing. A full refresh updates one workspace, including its selected repositories and loose files. On v0.9.0, pass the exact root from any directory, for example `depvoyage refresh ~/projects/shop --repo api`. Use `depvoyage doctor ~/projects/shop` to check that same index.
+
+If `depvoyage refresh --help` shows `--workspace`, run `depvoyage workspaces list` and match the full path. Use the ID when names repeat. For example, `depvoyage refresh --workspace shop --repo api` updates only the API checkout in the shop workspace. Keep the same `--home PATH` for all commands when using a custom catalog.
+
+From the workspace root, use these options.
 
 - Use `depvoyage refresh --repo api` when only the API changed. Repeat `--repo` for other changed checkouts, as in `depvoyage refresh --repo api --repo consumer`. Other checkouts retain their last indexed contents, including nested repositories.
 - Use `depvoyage refresh` for changes to the checkout layout, parser installation or loose workspace files, or when the scope is uncertain.

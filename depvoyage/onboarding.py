@@ -3,6 +3,7 @@
 import importlib
 import json
 import os
+import shlex
 import shutil
 import sqlite3
 import subprocess
@@ -40,10 +41,17 @@ GRAMMARS = {
 }
 
 
-def root_for(value):
+def root_for(value, saved=()):
     root = (value or Path.cwd()).expanduser().resolve()
     if value is None:
-        root = next((p for p in (root, *root.parents) if (p / ".git").exists()), root)
+        # A saved root can narrow the Git default, never widen the current folder.
+        nearest = None
+        for directory in (root, *root.parents):
+            if nearest is None and str(directory) in saved:
+                nearest = directory
+            if (directory / ".git").exists():
+                root = nearest or directory
+                break
     if not root.is_dir() or root == root.parent:
         raise ValueError("Choose an existing project directory.")
     return root
@@ -333,7 +341,43 @@ def upgrade():
     subprocess.run([*command, "upgrade", "depvoyage"], check=True)
 
 
+def workspace_options(command, *, read=False):
+    command.add_argument(
+        "--home",
+        type=Path,
+        default=None if read else Path.home() / ".depvoyage/dashboard",
+        help="Private dashboard directory",
+    )
+    command.add_argument(
+        "--workspace",
+        metavar="NAME_OR_PATH",
+        help="Select one saved workspace by unique folder name, absolute path or ID (see workspaces list)",
+    )
+
+
+def workspace_key(repos, selector):
+    if selector in repos:
+        return selector
+    path = Path(selector).expanduser()
+    if path.is_absolute():
+        target = str(path.resolve())
+        matches = [key for key, root in repos.items() if root == target]
+    else:
+        matches = [key for key, root in repos.items() if Path(root).name == selector]
+    if len(matches) != 1:
+        reason = "Ambiguous" if matches else "Unknown"
+        raise ValueError(
+            f"{reason} workspace {selector!r}. Use an ID or path from depvoyage workspaces list."
+        )
+    return matches[0]
+
+
 def register(actions):
+    catalogs = actions.add_parser("workspaces", help="Show saved dashboard workspaces")
+    catalog = catalogs.add_subparsers(required=True).add_parser("list")
+    catalog.add_argument("--home", type=Path, default=Path.home() / ".depvoyage/dashboard")
+    catalog.set_defaults(project_command=True)
+
     trees = actions.add_parser("worktrees", help="List or select linked Git worktrees")
     operations = trees.add_subparsers(dest="operation", required=True)
     listing = operations.add_parser("list")
@@ -345,7 +389,7 @@ def register(actions):
     compare.add_argument("--base", required=True)
     compare.add_argument("--head", required=True)
     for command in (listing, select, compare):
-        command.add_argument("--home", type=Path, default=Path.home() / ".depvoyage/dashboard")
+        workspace_options(command)
         command.add_argument("--root", type=Path)
         command.set_defaults(project_command=True)
     actions.add_parser(
@@ -356,13 +400,13 @@ def register(actions):
     ).set_defaults(project_command=True)
     for name, help_text in (
         ("init", "Index a project and set up a coding agent"),
-        ("refresh", "Update a dashboard index"),
+        ("refresh", "Refresh one workspace, optionally limited to selected repositories"),
         ("doctor", "Check index health and MCP"),
         ("connect", "Choose AI assistants or check project settings"),
         ("web", "Open the local dashboard"),
     ):
         cmd = actions.add_parser(name, help=help_text)
-        cmd.add_argument("--home", type=Path, default=Path.home() / ".depvoyage/dashboard")
+        workspace_options(cmd)
         if name == "connect":
             cmd.add_argument(
                 "client", nargs="*", metavar="CLIENT", help="claude, codex or cursor (multiple allowed)"
@@ -448,10 +492,23 @@ def run(args):
             raise ValueError("Choose claude, codex or cursor.")
     if args.action == "init" and args.client and "none" in args.client and len(args.client) > 1:
         raise ValueError("Use --client none on its own.")
-    root = root_for(args.root)
-
     workspace = web.Workspace(args.home, demo=False)
-    key = next((k for k, v in workspace.repos.items() if v == str(root)), None)
+    if args.action == "workspaces":
+        if not workspace.repos:
+            print("No saved workspaces. Run depvoyage init.")
+        for key, path in sorted(workspace.repos.items(), key=lambda item: item[1]):
+            print(f"{key}  {path}")
+        return
+    if args.workspace is not None:
+        if args.root is not None:
+            raise ValueError("Choose either a project root or --workspace.")
+        key = workspace_key(workspace.repos, args.workspace)
+        root = Path(workspace.repos[key])
+        if root_for(root) != root:
+            raise ValueError("The saved workspace path has changed. Check depvoyage workspaces list.")
+    else:
+        root = root_for(args.root, workspace.repos.values())
+        key = next((k for k, v in workspace.repos.items() if v == str(root)), None)
     if args.action == "web":
         if args.root and not key:
             raise ValueError("Run depvoyage init for this directory first.")
@@ -527,9 +584,11 @@ def run(args):
         )["key"]
         duration = monotonic() - started
     if not key:
-        raise ValueError(f"No dashboard index for {root}. Run depvoyage init.")
+        raise ValueError(f"No dashboard index for {root}. Use depvoyage workspaces list or depvoyage init.")
     path = workspace.home / (key + ".sqlite")
     if args.action == "refresh":
+        scope = ", ".join(options["repos"]) or "full workspace"
+        print(f"Refreshing {root} ({scope})", flush=True)
         workspace.progress = IndexProgress(root)
         try:
             workspace.run("refresh", key, args=options)
@@ -573,11 +632,14 @@ def run(args):
     if args.action == "init":
         if status["files"] and not status["parse_errors"]:
             print("DepVoyage is ready!")
-        print("  depvoyage web              Open dashboard")
-        print("  depvoyage refresh          Refresh index")
-        print("  depvoyage refresh --watch  Watch for changes")
-        print("  depvoyage connect          Manage assistants")
-        print("  depvoyage doctor           Check project health")
+        target = f"--workspace {shlex.quote(str(root))}"
+        if workspace.home != Path.home() / ".depvoyage/dashboard":
+            target += f" --home {shlex.quote(str(workspace.home))}"
+        print(f"  depvoyage web {target}")
+        print(f"  depvoyage refresh {target}")
+        print(f"  depvoyage refresh --watch {target}")
+        print(f"  depvoyage connect {target}")
+        print(f"  depvoyage doctor {target}")
     if getattr(args, "watch", False):
         print("Refreshing every 60 seconds. Press Ctrl+C to stop.", flush=True)
         try:

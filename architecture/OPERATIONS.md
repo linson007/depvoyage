@@ -8,9 +8,9 @@ For release-specific investigations, [pin each checkout to the deployed commit](
 
 For local dashboard and CLI indexes, keep the private dashboard directory on a local disk. Each workspace uses one SQLite database in WAL mode. A refresh stages changes before taking the write transaction. Readers can keep using the previous commit. An update to a different workspace can run concurrently.
 
-1. Check **Manage → Workspaces** for an active refresh. Let it finish or cancel it before commit. A running `--watch` session skips busy cycles.
+1. Check the full path under **Manage → Workspaces** and [select the same workspace](../README.md#select-a-workspace) in the CLI. Check for an active refresh on that workspace. Let it finish or cancel it before commit. A running `--watch` session skips busy cycles.
 2. If the first refresh after upgrading reports a lock, close older dashboard, watch and MCP processes that use the index. From the workspace root, run `depvoyage refresh` once to complete the WAL transition. Restart those processes using the updated installation.
-3. Run `depvoyage doctor` and check the refresh time and parse errors. If locks persist, check for other writers and verify the location of `--home`. Leave SQLite’s `-wal` and `-shm` files in place.
+3. From the same root, run `depvoyage doctor` and check the refresh time and parse errors. If locks persist, check for other writers and verify the location of `--home`. Leave SQLite’s `-wal` and `-shm` files in place.
 
 For [selective refreshes](../README.md#refresh-individual-repositories), check the timestamp of each repository involved in the review. A recent update to one checkout says nothing about unindexed edits in its callers.
 
