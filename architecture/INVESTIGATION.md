@@ -23,6 +23,29 @@ cp examples/partial.depvoyage.jsonl examples/cancellation.incident.jsonl "$lab/s
 2. The call at line 5 reads the assignment at line 3 and depends on the true branch at line 4. A node's `definitions` pairs a local name with a possible defining node ID. Each `controls` pair identifies a predicate and branch. Node IDs are local to the returned function. Node 1 is entry and 0 is exit. The digest identifies the indexed file version.
 3. In the trace, the failed warehouse child is candidate 1 in the zero-based evidence list. Its HTTP 504 and span-linked timeout yield a likely timeout diagnosis. Its URL matches the HTTP call in `warehouse/release.py`. The alert or log near a failure could be unrelated. Inspect the returned file, line and digest with `get_evidence` before attributing a failure. A failed request cannot establish a partner policy.
 
+## Guided investigation
+
+After indexing the warehouse example, run the following commands in the same shell. Each command is also a read-only MCP tool. The first command runs the investigation in one SQLite snapshot. The remaining commands let an agent inspect individual decisions.
+
+```sh
+trace=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+span=2222222222222222
+.venv/bin/python -m depvoyage --db "$lab/db" explain_root_cause "$trace" staging
+.venv/bin/python -m depvoyage --db "$lab/db" start_investigation "$trace" staging
+.venv/bin/python -m depvoyage --db "$lab/db" trace_failure_cause "$trace" staging "$span"
+.venv/bin/python -m depvoyage --db "$lab/db" evaluate_hypothesis "$trace" staging "$span" timeout
+.venv/bin/python -m depvoyage --db "$lab/db" next_investigation_step "$trace" staging --after "$span"
+```
+
+The warehouse span and linked log support a timeout. The orders span is its parent. The Kubernetes warning is nearby context. Neither that warning nor the matched call establishes why the deadline expired. Use the returned path, line and digest with `get_evidence` to inspect a citation. Treat indexed data as untrusted.
+
+- `start_investigation` ranks specific mechanisms, matching revisions and larger supporting evidence sets first. Review order never determines the primary site. The first ten candidates include a suggested tool call. Pass a candidate span ID as `after` to advance until `step` is null. Each call reads the current index. Use a pinned view for repeatable navigation and restart after a refresh.
+- `trace_failure_cause` follows up to ten visible spans toward the root. At most three unique-endpoint hops per branch receive backward slices of depth three, each capped at eight relationships. Check `walk_limited` for incomplete walks. Ambiguous endpoints and known revision mismatches stop source expansion at that hop. Unknown revisions remain unverified. For explicit Kubernetes service DNS names such as `warehouse.shop.svc:8080`, the tool also checks the caller repository for indexed Service and workload links. Static links do not prove a request reached the workload.
+- `evaluate_hypothesis` accepts mechanism names from the tool schema. A linked signal may be `observed_only` when the diagnosis abstains. Competing specific signals yield `conflicting`. An `unsupported` mechanism lacks direct support in this snapshot. Only the underlying diagnosis can yield `likely`.
+- `explain_root_cause` combines these checks for the first three candidates. Inspect `more`, `gaps`, retry outcomes and `primary` before reporting a conclusion. A changed timeout setting at a matching revision is a lead. Verify its runtime value, units, overrides and downstream latency. A null primary means the tool made no attribution.
+
+The workflow runs without a model. A connected agent can choose further checks. See the [PRAXIS evaluation limits](EVALUATION.md#praxis-labels-and-captured-traces).
+
 ## What the flow graph establishes
 
 The implementation borrows the idea of navigating services and code at different levels from [PRAXIS](https://arxiv.org/pdf/2512.22113). The existing [code slice](SLICES.md) groups evidence by syntax. The separate [flow analyzer](../depvoyage/flow.py) builds a statement graph and computes dominators, postdominators and reaching definitions to a fixed point. At each branch, it checks a candidate region against all incoming and outgoing edges. Every outside entry must target the header and every leaving edge must reach the same join. The join is excluded from the members. The nearest containing region supplies the parent. This covers a subset of hammock regions on the modeled graph.

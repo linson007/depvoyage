@@ -140,3 +140,29 @@ Run `python3 -m benchmarks.benchmark_incidents`. The [fixture](../benchmarks/inc
 | Correct abstention and status on negative or ambiguous fixtures | 12/12 |
 
 The positive fixtures place the responsible service in a child span. The negative cases include unknown errors, conflicting evidence, missing parents, a log from a different service, multiple failures and a healthy trace. These are implementation regressions developed alongside the rules. They do not score the causal correctness of prose, a specific faulty code change or the paper's incident benchmark. Independent production replay requires separate traces and labels collected without using the engine's output.
+
+## PRAXIS labels and captured traces
+
+The [PRAXIS artifact](https://doi.org/10.5281/zenodo.19247887) supplies 30 scenario labels and fault-injection scripts. The archive we inspected did not contain captured OTLP traces for those labels. Run this offline audit from the checkout with the extracted ground-truth file.
+
+```sh
+python3 -m benchmarks.benchmark_praxis /path/to/itbench-lite-ae/sre/ground_truths_all.json
+```
+
+The audit identified nine single-Service cases, seven pairs of Services, nine ConfigMaps, one Deployment plus Service, one Pod and three chaos resources. The current primary prediction can express only one service. These counts describe label coverage. They provide no accuracy estimate.
+
+For replay, preselect a representative trace per scenario independently of the prediction. Index the [normalized telemetry](INVESTIGATION.md#bring-runtime-evidence-into-a-local-index) with the corresponding source snapshot. Supply a JSON file with a fixed mapping from telemetry service names to published group IDs and the captured trace IDs. Replace the illustrative trace below.
+
+```json
+{
+  "services": {"recommendation": "recommendation-service-1"},
+  "cases": [{"id": "401", "environment": "test", "trace": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]
+}
+```
+
+```sh
+python3 -m benchmarks.benchmark_praxis /path/to/ground_truths_all.json \
+  --db /path/to/snapshot.sqlite --captures /path/to/captures.json
+```
+
+The scorer sends only the trace and environment to `explain_root_cause`. It counts exact root groups with their kinds, reports abstentions and lists untested IDs. An unmapped prediction, a partial multi-root match or an abstention receives no credit. This strict measure omits alias expansion and prose grading. It cannot reproduce the paper's RCI or RCR numbers. The separate `python3 -m unittest tests.test_guided_investigation` regression checks the guided report against all 35 synthetic incident cases.

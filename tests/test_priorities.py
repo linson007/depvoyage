@@ -243,6 +243,12 @@ class Priorities(unittest.TestCase):
             )
         )
         self.assertEqual(response["analysis"]["status"], "likely")
+        guided = json.loads(
+            subprocess.check_output(
+                args + ["--trace-service", "warehouse", "explain_root_cause", TRACE, "prod"]
+            )
+        )
+        self.assertEqual(guided["primary"]["revision"], version)
         request = {"id": 1, "jsonrpc": "2.0", "method": "tools/call", "params": {"name": "index_status"}}
         output = subprocess.check_output(
             args + ["--view", "blue", "serve"], input=(json.dumps(request) + "\n").encode()

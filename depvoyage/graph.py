@@ -5,7 +5,7 @@ import re
 from collections import deque
 from itertools import chain
 
-from depvoyage import py_links, regions
+from depvoyage import investigation, py_links, regions
 from depvoyage.context import file_at, find_symbol, locate_code, reconcile, references, search_code
 from depvoyage.flow import inspect_flow
 from depvoyage.incidents import diagnose_incident
@@ -497,6 +497,22 @@ def tool(function, description, properties, required):
 MODE = {"type": "string", "enum": list(MODES)}
 CONDITIONS = {"type": "array", "items": {"type": "string", "minLength": 1, "maxLength": 100}, "maxItems": 16}
 TOP_K = {"type": "integer", "minimum": 1, "maximum": 25}
+INCIDENT_TOOLS = {
+    "diagnose_incident": diagnose_incident,
+    **{
+        fn.__name__: fn
+        for fn in (
+            investigation.start_investigation,
+            investigation.next_investigation_step,
+            investigation.trace_failure_cause,
+            investigation.evaluate_hypothesis,
+            investigation.explain_root_cause,
+        )
+    },
+}
+INCIDENT = {"trace": STRING, "environment": STRING}
+SITE = {**INCIDENT, "span": STRING}
+
 TOOLS = [
     tool(
         analyze_impact,
@@ -596,6 +612,36 @@ TOOLS = [
         ["trace", "environment"],
     ),
     tool(
+        investigation.start_investigation,
+        "Rank failed spans for review without overriding abstention.",
+        INCIDENT,
+        list(INCIDENT),
+    ),
+    tool(
+        investigation.next_investigation_step,
+        "Get the first review step or the one after a candidate span ID.",
+        {**INCIDENT, "after": STRING},
+        list(INCIDENT),
+    ),
+    tool(
+        investigation.trace_failure_cause,
+        "Follow a candidate span through its parents and possible code dependencies.",
+        SITE,
+        list(SITE),
+    ),
+    tool(
+        investigation.evaluate_hypothesis,
+        "Check a failure mechanism against a candidate span and linked logs.",
+        {**SITE, "mechanism": {"type": "string", "enum": list(investigation.MECHANISMS)}},
+        [*SITE, "mechanism"],
+    ),
+    tool(
+        investigation.explain_root_cause,
+        "Investigate up to three failure branches with cited evidence and next checks.",
+        INCIDENT,
+        list(INCIDENT),
+    ),
+    tool(
         investigate_change,
         "Progressively trace a change within a conservative JSON content token budget.",
         {
@@ -683,7 +729,7 @@ FUNCTIONS = {
         references,
         reconcile,
         inspect_flow,
-        diagnose_incident,
+        *INCIDENT_TOOLS.values(),
         investigate_change,
         analyze_impact,
         plan_business_change,

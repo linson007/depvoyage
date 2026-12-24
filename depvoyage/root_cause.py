@@ -96,19 +96,27 @@ def code_context(db, links, failed):
             if not caller["path"].endswith((".py", ".java", ".ts", ".go")) or not remaining:
                 continue
             remaining -= 1
-            try:
-                flow = inspect_flow(db, caller["path"], caller["line"])
-            except ValueError:
-                continue
-            nodes = {r["id"]: r for r in flow.get("nodes", [])}
-            hits = [r for r in nodes.values() if r["id"] > 1 and r["line"] == caller["line"]]
-            if len(hits) == 1:
-                node = hits[0]
-                caller["context"] = {
-                    "function": flow["name"],
-                    "controls": [[nodes[n]["line"], branch] for n, branch in node["controls"]],
-                    "definitions": [[name, nodes[n]["line"]] for name, n in node["definitions"]],
-                }
+            context = statement_context(db, caller)
+            if context:
+                caller["context"] = context
+
+
+def statement_context(db, source):
+    """Require a unique statement at the cited location."""
+    try:
+        flow = inspect_flow(db, source["path"], source["line"])
+    except ValueError:
+        return None
+    nodes = {r["id"]: r for r in flow.get("nodes", [])}
+    hits = [r for r in nodes.values() if r["id"] > 1 and r["line"] == source["line"]]
+    if len(hits) != 1:
+        return None
+    node = hits[0]
+    return {
+        "function": flow["name"],
+        "controls": [[nodes[n]["line"], branch] for n, branch in node["controls"]],
+        "definitions": [[name, nodes[n]["line"]] for name, n in node["definitions"]],
+    }
 
 
 def failure_branches(findings):
@@ -148,6 +156,9 @@ def http_resends(facts, spans, truncated):
                 outcome = "subsequent_success"
         results.append({"attempts": sites, "outcome": outcome})
     return results
+
+
+GENERIC = {"server_error", "request_rejected"}
 
 
 def explain(db, facts, candidates, links, missing, truncated):
@@ -192,7 +203,7 @@ def explain(db, facts, candidates, links, missing, truncated):
                 support(mechanism(signal["signal"]), j)
 
         # A generic HTTP response adds context but cannot overrule a specific exception.
-        specific = set(causes) - {"server_error", "request_rejected"}
+        specific = set(causes) - GENERIC
         choices = sorted(specific or causes)
         cause = choices[0] if len(choices) == 1 else None
         if cause:
@@ -253,7 +264,7 @@ def explain(db, facts, candidates, links, missing, truncated):
         status = "inconclusive"
     elif len(findings) > 1:
         status = "multiple_candidates"
-    elif findings[0]["cause"] in ("server_error", "request_rejected"):
+    elif findings[0]["cause"] in GENERIC:
         status = "inconclusive"
     elif not findings[0]["cause"]:
         status = "conflicting_evidence" if findings[0]["support"] else "inconclusive"

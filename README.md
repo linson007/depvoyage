@@ -83,7 +83,7 @@ Select the screenshot to view it at full size. The **Overview** shows a sample o
 
 **Combined result** The agent sees 19 relationships supported by 26 citations. The warehouse rule blocks a partial release. Three carrier endpoints still need confirmation. These are results for the [fictional five-repository lab](architecture/PROVIDERS.md#what-changes-with-each-input).
 
-DepVoyage also runs independently. The native engine indexes local sources in SQLite and exposes 24 read-only MCP tools. No LLM or hosted database is required.
+DepVoyage also runs independently. The native engine indexes local sources in SQLite and exposes 29 read-only MCP tools. No LLM or hosted database is required.
 
 **Status** Local developer preview. DepVoyage finds candidate relationships. Review the cited evidence before treating a dependency as real.
 
@@ -212,6 +212,8 @@ After installing the language parsers, [run the native policy demo](architecture
 
 ### Automated root-cause analysis
 
+For a [guided investigation](architecture/INVESTIGATION.md#guided-investigation), ask your agent to run `explain_root_cause` with the trace ID and environment. It follows failed spans to possible callers, checks revisions and shows evidence for competing explanations. Ask the agent to distinguish the observed failure from any suspected code change.
+
 Ask an agent to run `diagnose_incident` with the trace ID and environment. Inspect [failure branches and HTTP resends](architecture/INVESTIGATION.md#http-resends-and-failure-branches) before treating an earlier timeout as the cause of a request failure. In the [warehouse replay](architecture/INVESTIGATION.md#try-the-warehouse-example), a failed warehouse span records HTTP 504 and a linked log reports a timeout. DepVoyage traces the failure back to the orders service, cites the possible release call and suggests checking deadlines, retries and downstream latency. It leaves the primary cause unset when evidence is ambiguous or incomplete. This runs locally against imported snapshots.
 
 The [operations guide](architecture/OPERATIONS.md) covers deployment revision checks, stack frames, prior failures, continuous OTLP batch imports, the incident dashboard, an optional local model and an explicit CI policy gate. [Replica publishing](architecture/OPERATIONS.md#separate-indexing-workers-and-replicas) combines independently indexed Git groups. [Remote access](architecture/OPERATIONS.md#remote-mcp-access) uses operator-configured SSH aliases.
@@ -256,6 +258,11 @@ Try this request against the demo.
 | `reconcile` | node, optional mode | Static, declared and observed evidence for directed pairs, grouped by source and target |
 | `investigate_change` | requirement, optional conditions, capability, mode and token_budget | Prioritized decisions, citations and omitted item count |
 | `inspect_flow` | Python, Java, TypeScript or Go path and line | Statement graph, local definitions, control dependencies and nested regions |
+| `start_investigation` | trace, environment | Ranked failure candidates with span IDs and checks |
+| `next_investigation_step` | trace, environment, optional after | Next candidate and tool arguments |
+| `trace_failure_cause` | trace, environment, span | Ancestors, source locations and backward code dependencies |
+| `evaluate_hypothesis` | trace, environment, span, mechanism | Supporting evidence, alternatives and verdict |
+| `explain_root_cause` | trace, environment | [Guided investigation](architecture/INVESTIGATION.md#guided-investigation) of up to three branches |
 | `diagnose_incident` | trace, environment and optional window | [Automated root-cause analysis](architecture/INVESTIGATION.md#automated-root-cause-analysis), evidence, possible callers and next checks |
 | `plan_business_change` | requirement, optional conditions, capability, mode, depth and field/type | [Review tasks, blockers, owners, unknowns and evidence](architecture/PROVIDERS.md#agent-interface) |
 | `explore_dependencies` | query, optional mode, direction and depth | Traverse native and provider evidence |

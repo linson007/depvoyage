@@ -707,7 +707,7 @@ def main():
     parser.add_argument("--views", type=Path, help="Trusted local snapshot catalog")
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--view", help="Named revision set for a read or stdio session")
-    selection.add_argument("--trace-service", help="Select deployed version for diagnose_incident")
+    selection.add_argument("--trace-service", help="Select deployed version for incident tools")
     parser.add_argument(
         "--allow", action="append", help="Restrict reads to a top-level directory (repeatable)"
     )
@@ -779,9 +779,9 @@ def main():
             or args.db
             or args.action == "index"
             or getattr(args, "project_command", False)
-            or (args.trace_service and args.action != "diagnose_incident")
+            or (args.trace_service and args.action not in graph.INCIDENT_TOOLS)
         ):
-            parser.error("Use --views with --view for reads or --trace-service for diagnose_incident")
+            parser.error("Use --views with --view for reads or --trace-service for incident tools")
         try:
             args.db, pins, expected_version = views.select(
                 args.views,

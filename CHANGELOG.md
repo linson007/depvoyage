@@ -1,5 +1,9 @@
 # Project updates
 
+## Unreleased · Guided incident investigation
+
+Use [`explain_root_cause`](architecture/INVESTIGATION.md#guided-investigation) to follow failures through parent spans, inspect possible source and Kubernetes workload links, and compare competing explanations. Four companion CLI and MCP tools let an agent review candidates individually. Existing indexes need no schema migration for this change. The [PRAXIS replay utility](architecture/EVALUATION.md#praxis-labels-and-captured-traces) audits published labels and scores separately captured traces.
+
 ## v0.3.0 · Local dashboard and index format 32
 
 [Set up your own project](README.md#quick-start) with `depvoyage init`, connect your agent and run `depvoyage web`. Use `doctor` to check coverage and `refresh --watch` to keep the local index updated. The [dashboard](README.md#open-the-local-dashboard) includes a commerce demo and private source search. Rebuild existing CLI indexes and replicas once. Path search and conflict detection now look beyond the first 50 facts. Review reports retain successful registry checks when another fails. Gateway audit records distinguish verified callers without recording raw subjects.
