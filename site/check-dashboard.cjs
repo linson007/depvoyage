@@ -11,7 +11,7 @@ async function check() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "depvoyage-web-"));
   const proc = spawn(
     process.env.PYTHON || "python3",
-    ["-m", "depvoyage.web", "--home", home, "--port", "0", "--no-browser"],
+    ["-m", "depvoyage", "web", "--home", home, "--port", "0", "--no-browser"],
     { cwd: root, stdio: ["ignore", "pipe", "inherit"] },
   );
   const exit = once(proc, "exit");

@@ -46,8 +46,8 @@ export function home({ repo, esc }, count, latest, comparison) {
       <div class="eyebrow">Local dashboard</div>
       <h2 id="dashboard-title">Follow an order through the code.</h2>
       <p>Start with the sample workspace. Select a node to see the source line, then try a partial cancellation to find the warehouse rule that blocks it.</p>
-      <p>Run this command from the DepVoyage checkout with Python 3.9 or later. The demo opens in your browser.</p>
-      <pre><code>python3 -m depvoyage.web</code></pre>
+      <p>After installing DepVoyage, run this command to open the dashboard in your browser. Select Commerce demo to try it without indexing your code.</p>
+      <pre><code>depvoyage web</code></pre>
       <a href="docs.html#open-the-local-dashboard">Connect your repositories ${arrow}</a>
     </div>
     <a class="preview" href="dashboard.png">

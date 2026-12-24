@@ -46,18 +46,18 @@ Try a route, topic or field suggested by `init`. Open the dashboard to explore i
 
 ## Open the local dashboard
 
-From this checkout, run the following command with Python 3.9+ and SQLite FTS5 on macOS or Linux. The sample workspace needs no package installation.
+After [installing DepVoyage](#install-it-yourself), run this command from your project folder. You can explore the built-in Commerce demo without indexing a repository.
 
 ```sh
-python3 -m depvoyage.web
+depvoyage web
 ```
 
-The browser opens a private loopback link. Keep the terminal running. If the browser stays closed, use the printed link. Use `--port 0` to choose a free port or `--no-browser` to skip automatic launch. Press Ctrl+C to stop. After installing the package, `depvoyage-web` starts the same dashboard.
+The browser opens a private loopback link. Keep the terminal running. If the browser stays closed, use the printed link. Use `--port 0` to choose a free port or `--no-browser` to skip automatic launch. Press Ctrl+C to stop.
 
 1. In **Commerce demo**, select **Try impact analysis** and submit the example. Inspect the blocked warehouse release and the carrier call that still needs confirmation.
 2. Open **Incidents** and select the staging trace. Find the 504 and the source line that calls the warehouse. In **Dependency graph**, select a node for evidence or copy its ID to trace a path.
 3. Choose **Add repository** and enter a full local path. Use a parent directory containing several checkouts for cross-repository queries. Each added root has a separate index. Check **Index health** and **Skipped inputs** before trusting empty results.
-4. For Java, Kotlin, Go, JavaScript, TypeScript and YAML, use the [language environment](#follow-a-change-across-four-languages) with Python 3.13 and run `.venv/bin/python -m depvoyage.web`. Reindex after source or parser changes.
+4. For Java, Kotlin, Go, JavaScript, TypeScript and YAML, include the [optional language parsers](#install-it-yourself). Restart the dashboard after installing parsers and refresh the repository to update coverage.
 5. **Integrations** provides the MCP configuration and imports Graphify or Repowise exports. Verify the export was built from the exact same files before attesting it. Repeat after changes.
 
 [![DepVoyage dashboard showing the order cancellation route, message topic, two consumers and their external calls](architecture/dashboard.png)](architecture/dashboard.png)

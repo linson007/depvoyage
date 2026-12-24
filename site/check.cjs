@@ -59,10 +59,11 @@ const { chromium } = require("playwright-core"),
     await page.click(".toggle");
     await page.click('#primary a[href="index.html#dashboard"]');
     await page.waitForURL("**/index.html#dashboard");
-    assert.equal(await page.locator("#dashboard code").textContent(), "python3 -m depvoyage.web");
+    assert.equal(await page.locator("#dashboard code").textContent(), "depvoyage web");
     assert.equal(await page.locator("#dashboard .preview").getAttribute("href"), "dashboard.png");
     await page.click('#dashboard a[href^="docs.html"]');
     await page.waitForURL("**/docs.html#open-the-local-dashboard");
+    assert.equal(await page.locator("#open-the-local-dashboard ~ pre code").first().textContent().then((text) => text.trim()), "depvoyage web");
     assert.equal(await page.locator('article img[src="dashboard.png"]').count(), 1);
     await page.goto(base);
     assert.match(await page.locator("#setup code").textContent(), /depvoyage\/setup\.md/);
