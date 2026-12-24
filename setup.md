@@ -18,6 +18,10 @@ For one checkout, use the client command below. For a requested multi-repository
 
 Preserve any saved selection unless the user requests a change. An explicit filter replaces it. If the installed CLI lacks a requested filter, do not silently index a broader folder. For interactive setup, `depvoyage init --reconfigure` opens the picker. The private index keeps the selection across CLI and dashboard refreshes.
 
+## Upgrade an existing installation
+
+When the user requests an upgrade, check `depvoyage --version` and the original installer. For uv tool installations on v0.4.0 or earlier, use `uv tool upgrade depvoyage`. From v0.4.1 onward, use `depvoyage upgrade` or `depvoyage update`. For pipx, use `pipx upgrade depvoyage`. Verify the version afterward and remind the user to restart any running dashboard or MCP processes.
+
 ## Install from PyPI
 
 For Python and Markdown projects, run `uv tool install depvoyage`. For projects that use Java, Kotlin, Go, JavaScript, TypeScript or YAML, include the optional language parsers instead.

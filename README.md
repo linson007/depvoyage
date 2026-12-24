@@ -44,6 +44,21 @@ Try a route, topic or field suggested by `init`. Open the dashboard to explore i
 - **Optional parsers** — Core installs offer parser setup when needed. Use `depvoyage init --yes --parsers install --client codex` in an isolated tool environment for unattended installation. `--yes` alone skips optional downloads and client prompts.
 - **Storage** — Project commands share the dashboard catalog in `~/.depvoyage/dashboard`. Pass `--home PATH` after each command to use another private directory. For standalone queries use the explicit database path shown by `depvoyage connect --print` with `depvoyage --db PATH query "…"`. The low-level `index` command keeps its own database.
 
+### Upgrade DepVoyage
+
+If you installed with `uv tool install` and have **v0.4.0 or earlier**, run `uv tool upgrade depvoyage` once to get the new commands.
+
+From **v0.4.1** onward, upgrade from any directory and check the installed version.
+
+```sh
+depvoyage upgrade
+depvoyage --version
+```
+
+`depvoyage update` is an alias for `depvoyage upgrade`. Both use uv to upgrade the current tool installation. For pipx installations, use `pipx upgrade depvoyage`.
+
+Restart running dashboard and MCP processes after upgrading. Run `depvoyage refresh` from your project to refresh the index with the saved folder selection.
+
 ### Choose what to index
 
 If your projects folder also contains notes or archives, run `depvoyage init` there in a terminal. **Only immediate Git checkouts start selected** when the folder contains checkouts. Other folders and loose files are optional. For example, you can index two services together and leave your documents out.

@@ -30,6 +30,36 @@ class SetupTests(unittest.TestCase):
             engine.main()
             return out.getvalue()
 
+    def test_upgrade_and_update_alias(self):
+        prefix = self.root / "depvoyage"
+        prefix.mkdir()
+        (prefix / "uv-receipt.toml").touch()
+        for action in ("upgrade", "update"):
+            with (
+                patch.object(sys, "argv", ["depvoyage", action]),
+                patch.object(sys, "prefix", str(prefix)),
+                patch.object(onboarding, "__file__", str(prefix / "lib/onboarding.py")),
+                patch("shutil.which", return_value="/bin/uv"),
+                patch("subprocess.check_output", return_value=str(self.root) + "\n") as directory,
+                patch("subprocess.run") as run,
+            ):
+                engine.main()
+                directory.assert_called_once_with(["/bin/uv", "--no-config", "tool", "dir"], text=True)
+                run.assert_called_once_with(
+                    ["/bin/uv", "--no-config", "tool", "upgrade", "depvoyage"], check=True
+                )
+                run.reset_mock()
+                directory.return_value = str(self.home)
+                with self.assertRaisesRegex(ValueError, "UV_TOOL_DIR"):
+                    onboarding.upgrade()
+                run.assert_not_called()
+
+    def test_upgrade_outside_uv_tool(self):
+        with patch.object(sys, "prefix", str(self.root)), patch("subprocess.run") as run:
+            with self.assertRaisesRegex(ValueError, "original installer"):
+                onboarding.upgrade()
+            run.assert_not_called()
+
     def test_setup_and_incremental_refresh(self):
         first = self.cli("init", "--yes", "--client", "claude")
         self.assertIn("POST /buy", first)

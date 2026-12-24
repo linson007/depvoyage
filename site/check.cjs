@@ -71,6 +71,10 @@ const { chromium } = require("playwright-core"),
     assert.equal(guide.status(), 200);
     assert.match(await guide.text(), /depvoyage init --yes --client codex/);
     assert.match(await guide.text(), /--repos-only/);
+    await page.click('#setup a[href="docs.html#upgrade-depvoyage"]');
+    await page.waitForURL("**/docs.html#upgrade-depvoyage");
+    assert.match(await page.locator("#upgrade-depvoyage ~ pre code").first().innerText(), /depvoyage upgrade/);
+    await page.goto(base);
     await page.click('#setup a[href="docs.html#choose-what-to-index"]');
     await page.waitForURL("**/docs.html#choose-what-to-index");
     assert.match(await page.locator("#change-a-saved-selection ~ .table table").first().innerText(), /--reconfigure/);

@@ -224,7 +224,32 @@ def suggestions(db):
     return questions
 
 
+def upgrade():
+    """Only upgrade the uv tool environment that owns this copy of DepVoyage."""
+    prefix = Path(sys.prefix).resolve()
+    if not (prefix / "uv-receipt.toml").is_file() or prefix not in Path(__file__).resolve().parents:
+        raise ValueError(
+            "Automatic upgrade requires a uv tool installation. "
+            "Use your original installer (for example, pipx upgrade depvoyage) or update your checkout."
+        )
+    uv = shutil.which("uv")
+    if not uv:
+        raise ValueError("Cannot find uv on PATH. Restore uv and run uv tool upgrade depvoyage.")
+    # A project's local uv configuration should not control a tool upgrade.
+    command = [uv, "--no-config", "tool"]
+    directory = subprocess.check_output([*command, "dir"], text=True).strip()
+    if not directory or (Path(directory) / "depvoyage").resolve() != prefix:
+        raise ValueError("This installation is outside the active uv tool directory. Check UV_TOOL_DIR.")
+    subprocess.run([*command, "upgrade", "depvoyage"], check=True)
+
+
 def register(actions):
+    actions.add_parser(
+        "upgrade",
+        aliases=["update"],
+        help="Upgrade this uv tool installation of DepVoyage",
+        description="Run uv tool upgrade depvoyage for the current uv tool installation.",
+    ).set_defaults(project_command=True)
     for name, help_text in (
         ("init", "Index a project and set up a coding agent"),
         ("refresh", "Update a dashboard index"),
@@ -282,6 +307,9 @@ def register(actions):
 
 
 def run(args):
+    if args.action in ("upgrade", "update"):
+        return upgrade()
+
     from depvoyage import web
 
     root = root_for(args.root)

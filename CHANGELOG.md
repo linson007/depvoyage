@@ -1,5 +1,11 @@
 # Project updates
 
+## v0.4.1 · Upgrade from the CLI
+
+Coming from v0.4.0 or earlier? Run `uv tool upgrade depvoyage` once to get the new commands. Check the result with `depvoyage --version`.
+
+Run [`depvoyage upgrade`](README.md#upgrade-depvoyage) or `depvoyage update` to upgrade a uv tool installation. These commands check that the active uv tool directory owns the running copy before changing anything.
+
 ## v0.4.0 · Repository selection and incident investigation
 
 Upgrade a PyPI tool installation with `uv tool upgrade depvoyage`. Run `depvoyage --version` to confirm `0.4.0`.
