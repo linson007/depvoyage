@@ -56,7 +56,7 @@ class GitIndex(unittest.TestCase):
             self.assertCountEqual(self.db.execute(sql).fetchall(), fresh.execute(sql).fetchall())
 
     def test_deployment_selection_and_filters(self):
-        shutil.copytree(self.repo, self.root / "shipping")
+        self.git("clone", "--quiet", "--no-local", ".", str(self.root / "shipping"))
         self.refresh()
         pin = self.git("rev-parse", "HEAD").decode().strip()
         options = dict(git_mode=True, pins=["shipping=" + pin], checkouts=["shipping"])
