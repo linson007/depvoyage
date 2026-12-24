@@ -1,0 +1,333 @@
+{
+  "fixture": "benchmarks/spring_shadow.json",
+  "revisions": {
+    "petclinic/": "d7f2bb11fb82f8d9de7ce894f920fa8ca5dfda63"
+  },
+  "retrieval": {
+    "fixed": {
+      "file_scores": [
+        {
+          "system": "bm25",
+          "task": "localization",
+          "count": 5,
+          "files@5": {
+            "hits": 1,
+            "total": 4
+          },
+          "latency_ms": 1.756200147792697,
+          "truncated_queries": 5
+        },
+        {
+          "system": "hybrid",
+          "task": "localization",
+          "count": 5,
+          "files@5": {
+            "hits": 4,
+            "total": 4
+          },
+          "latency_ms": 3.98628325201571,
+          "truncated_queries": 5
+        },
+        {
+          "system": "rerank",
+          "task": "localization",
+          "count": 5,
+          "files@5": {
+            "hits": 4,
+            "total": 4
+          },
+          "latency_ms": 4.285316728055477,
+          "truncated_queries": 5
+        },
+        {
+          "system": "semantic",
+          "task": "localization",
+          "count": 5,
+          "files@5": {
+            "hits": 3,
+            "total": 4
+          },
+          "latency_ms": 17.096141586080194,
+          "truncated_queries": 5
+        },
+        {
+          "system": "guided",
+          "task": "localization",
+          "count": 5,
+          "files@5": {
+            "hits": 4,
+            "total": 4
+          },
+          "latency_ms": 0.14399155043065548,
+          "truncated_queries": 3
+        }
+      ],
+      "guided_exact_sets": 5,
+      "scoped_ranking": {
+        "chunks": 354,
+        "build_ms": 2826.2015827931464,
+        "cases": 5,
+        "ann_chunk_recall": 0.16,
+        "mean_fraction_scored": 0.05536723163841808,
+        "exact_ms": 0.21240799687802792,
+        "ann_ms": 0.10054977610707283,
+        "k": 5,
+        "eligible_positive_queries": 4,
+        "hybrid_file_hits": 4,
+        "learned_file_hits": 4
+      }
+    },
+    "aligned": {
+      "file_scores": [
+        {
+          "system": "bm25",
+          "task": "localization",
+          "count": 5,
+          "files@5": {
+            "hits": 2,
+            "total": 4
+          },
+          "latency_ms": 1.9585915841162205,
+          "truncated_queries": 5
+        },
+        {
+          "system": "hybrid",
+          "task": "localization",
+          "count": 5,
+          "files@5": {
+            "hits": 4,
+            "total": 4
+          },
+          "latency_ms": 4.358675191178918,
+          "truncated_queries": 5
+        },
+        {
+          "system": "rerank",
+          "task": "localization",
+          "count": 5,
+          "files@5": {
+            "hits": 4,
+            "total": 4
+          },
+          "latency_ms": 4.637241829186678,
+          "truncated_queries": 5
+        },
+        {
+          "system": "semantic",
+          "task": "localization",
+          "count": 5,
+          "files@5": {
+            "hits": 3,
+            "total": 4
+          },
+          "latency_ms": 17.143791588023305,
+          "truncated_queries": 5
+        },
+        {
+          "system": "guided",
+          "task": "localization",
+          "count": 5,
+          "files@5": {
+            "hits": 4,
+            "total": 4
+          },
+          "latency_ms": 0.0862418208271265,
+          "truncated_queries": 3
+        }
+      ],
+      "guided_exact_sets": 5,
+      "scoped_ranking": {
+        "chunks": 484,
+        "build_ms": 4.842208931222558,
+        "cases": 5,
+        "ann_chunk_recall": 0.12000000000000002,
+        "mean_fraction_scored": 0.0487603305785124,
+        "exact_ms": 0.024633202701807022,
+        "ann_ms": 0.02464144490659237,
+        "k": 5,
+        "eligible_positive_queries": 4,
+        "hybrid_file_hits": 4,
+        "learned_file_hits": 4
+      }
+    }
+  },
+  "curated_providers": {
+    "typescript": false,
+    "fixture": "curated",
+    "imports": {
+      "graphify": {
+        "provider": "graphify",
+        "links": 11,
+        "added": 11,
+        "removed": 0,
+        "duplicates": 0,
+        "skipped": 5
+      },
+      "repowise": {
+        "provider": "repowise",
+        "links": 6,
+        "added": 6,
+        "removed": 0,
+        "duplicates": 0,
+        "skipped": 0
+      }
+    },
+    "modes": {
+      "native": {
+        "hits": [
+          1,
+          2,
+          3,
+          5,
+          6
+        ],
+        "false_links": [],
+        "reachable_endpoints": [
+          "url:https://carrier.example/cancel",
+          "url:https://carrier.example/status",
+          "url:https://wms.example/release"
+        ],
+        "blockers": 1,
+        "assessment": "blocked",
+        "median_query_ms": 0.29,
+        "response_bytes": 10046,
+        "truncated": false
+      },
+      "graphify": {
+        "hits": [
+          4,
+          5
+        ],
+        "false_links": [],
+        "reachable_endpoints": [],
+        "blockers": 0,
+        "assessment": "needs_confirmation",
+        "median_query_ms": 0.065,
+        "response_bytes": 1593,
+        "truncated": false
+      },
+      "repowise": {
+        "hits": [
+          1,
+          2,
+          6
+        ],
+        "false_links": [],
+        "reachable_endpoints": [],
+        "blockers": 0,
+        "assessment": "needs_confirmation",
+        "median_query_ms": 0.05,
+        "response_bytes": 762,
+        "truncated": false
+      },
+      "native+graphify": {
+        "hits": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "false_links": [],
+        "reachable_endpoints": [
+          "url:https://carrier.example/cancel",
+          "url:https://carrier.example/check",
+          "url:https://carrier.example/status",
+          "url:https://wms.example/release"
+        ],
+        "blockers": 1,
+        "assessment": "blocked",
+        "median_query_ms": 0.473,
+        "response_bytes": 11667,
+        "truncated": false
+      },
+      "native+repowise": {
+        "hits": [
+          1,
+          2,
+          3,
+          5,
+          6
+        ],
+        "false_links": [],
+        "reachable_endpoints": [
+          "url:https://carrier.example/cancel",
+          "url:https://carrier.example/status",
+          "url:https://wms.example/release"
+        ],
+        "blockers": 1,
+        "assessment": "blocked",
+        "median_query_ms": 0.453,
+        "response_bytes": 12343,
+        "truncated": false
+      },
+      "combined": {
+        "hits": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "false_links": [],
+        "reachable_endpoints": [
+          "url:https://carrier.example/cancel",
+          "url:https://carrier.example/check",
+          "url:https://carrier.example/status",
+          "url:https://wms.example/release"
+        ],
+        "blockers": 1,
+        "assessment": "blocked",
+        "median_query_ms": 0.534,
+        "response_bytes": 14401,
+        "truncated": false
+      }
+    },
+    "graphify_elapsed_s": 0.353,
+    "repowise_elapsed_s": 8.155,
+    "native": {
+      "reindexed": 9,
+      "removed": 0,
+      "errors": []
+    }
+  },
+  "synthetic_fleet": {
+    "repositories": 200,
+    "clients": 16,
+    "requests": 400,
+    "cold_ms": 3105.6594161782414,
+    "unchanged_ms": 268.9275408629328,
+    "edit_ms": 308.26983298175037,
+    "refresh_age_ms": 0.971,
+    "p50_ms": 38.28916582278907,
+    "p95_ms": 45.91904184781015,
+    "p99_ms": 49.72862498834729,
+    "bytes": 716800,
+    "restore_ms": 1.333832973614335,
+    "verified": 400
+  },
+  "synthetic_gateway": [
+    {
+      "round": 1,
+      "users": 550,
+      "clients": 32,
+      "teams": 55,
+      "workers": 16,
+      "mixed": true,
+      "synchronized": true,
+      "extra": 0,
+      "denied": 0,
+      "seconds": 1.564,
+      "p50_ms": 82.8,
+      "p95_ms": 138.01,
+      "p99_ms": 154.69,
+      "p100_ms": 181.23
+    },
+    {
+      "verified_requests": 550,
+      "denied": 0
+    }
+  ]
+}

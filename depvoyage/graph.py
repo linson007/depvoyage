@@ -9,7 +9,7 @@ from depvoyage import py_links, regions
 from depvoyage.context import file_at, find_symbol, locate_code, reconcile, references, search_code
 from depvoyage.flow import inspect_flow
 from depvoyage.incidents import diagnose_incident
-from depvoyage.java_context import symbol_occurrences
+from depvoyage.java_context import neighbors as scip_neighbors, symbol_occurrences
 from depvoyage.planning import (
     MODES,
     explore_dependencies,
@@ -22,6 +22,10 @@ from depvoyage.semantic import discover
 
 REVERSE = {"consumes", "handles", "mentions"}
 PROVENANCE = {
+    "scip_calls": "compiler",
+    "scip_references": "compiler",
+    "scip_defined_in": "compiler",
+    "scip_implemented_by": "compiler",
     "py_receiver": "inferred",
     "type_check": "inferred",
     "imports_symbol": "declared",
@@ -89,6 +93,8 @@ def terms(text):
 
 
 def search(db, intent):
+    if next(scip_neighbors(db, intent), None):
+        return [intent]
     tokens = sorted(terms(intent))
     if not tokens:
         raise ValueError("Include searchable words")
@@ -178,6 +184,8 @@ def walk(db, seeds, depth, direction="both", end=None, *, code_only=False, relat
     reasons = {"seed_limit"} if len(seeds) > 5 else set()
 
     def known(node):
+        if next(scip_neighbors(db, node), None):
+            return True
         return bool(
             db.execute("SELECT 1 FROM edges WHERE src=? OR dst=? LIMIT 1", (node, node)).fetchone()
             or db.execute(
@@ -198,7 +206,7 @@ def walk(db, seeds, depth, direction="both", end=None, *, code_only=False, relat
                              WHERE src=? OR dst=? ORDER BY path,line,src,rel,dst LIMIT 5001""",
             (node, node),
         )
-        for i, row in enumerate(chain(py_links.neighbors(db, node), rows)):
+        for i, row in enumerate(chain(scip_neighbors(db, node), py_links.neighbors(db, node), rows)):
             if i == SEARCH_LIMIT:
                 reasons.add("adjacency_limit")
                 break
@@ -601,11 +609,12 @@ TOOLS = [
     ),
     tool(
         locate_code,
-        "Start a coding question here. Find one-hop evidence for HTTP paths and topic:name, then read cited files.",
+        "Start a coding question here. Find one-hop evidence for HTTP paths and topic:name, use task review for consumers, incident for service:name or discovery for semantic fallback.",
         {
             "query": STRING,
             "mode": MODE,
             "limit": TOP_K,
+            "task": {"type": "string", "enum": ["coding", "review", "incident", "discovery"]},
             "kind": {"type": "string", "enum": ["all", "implementations", "consumers", "publishers"]},
         },
         ["query"],
@@ -618,7 +627,7 @@ TOOLS = [
     ),
     tool(
         search_code,
-        "Find source pointers in the opt-in code index. Scoped BM25 uses local overlap.",
+        "Find source pointers in the opt-in code index. Scoped BM25 uses visible text with overlap fallback.",
         {
             "query": STRING,
             "strategy": {
@@ -658,7 +667,7 @@ TOOLS = [
     ),
     tool(
         reconcile,
-        "Compare evidence for exact directed pairs, with latest observations by environment.",
+        "Compare directed pairs and unique HTTP templates with latest observations by environment.",
         {"node": STRING, "mode": MODE},
         ["node"],
     ),

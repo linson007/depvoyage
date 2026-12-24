@@ -23,7 +23,7 @@ GRAPH_PROMPT = """
 You can also use {"action":"graph","query":"symbol or endpoint words"} to follow one hop of
 dependencies, or {"action":"bm25","query":"keywords"} for lexical search."""
 GRAPH_ARMS = ("native", "combined", "native+graphify", "native+repowise")
-ARMS = ("literal", "bm25", "semantic", "hybrid", *GRAPH_ARMS)
+ARMS = ("guided", "literal", "bm25", "semantic", "hybrid", *GRAPH_ARMS)
 
 
 def locate(db, action, arm, files, providers=None):
@@ -35,7 +35,11 @@ def locate(db, action, arm, files, providers=None):
         path, digest = files[number - 1]
         result = graph.run(db, "file_at", path=path, revision_id=digest, line=action["line"], count=12)
         return {"file": number, "lines": [s[:180] for s in result["untrusted_lines"]]}
-    if tool == "graph" and arm in GRAPH_ARMS:
+    if tool == "guided" and arm == "guided":
+        pointers = graph.run(
+            db, "locate_code", query=action["query"], limit=12, task=action.get("task", "coding")
+        )["matches"]
+    elif tool == "graph" and arm in GRAPH_ARMS:
         answer = graph.run(db, "explore_dependencies", query=action["query"], mode=arm, depth=1)
         pointers = answer["evidence"]
     elif (
@@ -68,6 +72,8 @@ def trial(db, case, arm, endpoint, model, turns, first_lookup=False):
     prompt = PROMPT
     if arm in GRAPH_ARMS:
         prompt += GRAPH_PROMPT
+    elif arm == "guided":
+        prompt += '\nStart with {"action":"guided","query":"question","task":"coding"} for cited locations. Keep HTTP verbs and paths together. Use task review for consumers, incident for service:name or discovery for conceptual searches.'
     elif arm != "literal":
         prompt += '\nYou can also use {"action":"' + arm + '","query":"keywords"} for ' + arm + " search."
     # Neither the reference locations nor the case label enter the model request.
@@ -83,7 +89,10 @@ def trial(db, case, arm, endpoint, model, turns, first_lookup=False):
     if first_lookup:
         if not case.get("hint") or case["hint"] not in case["query"]:
             raise ValueError("The initial lookup must be a substring of the question")
-        action = {"action": "graph" if arm in GRAPH_ARMS else arm, "query": case["hint"]}
+        action = {
+            "action": "graph" if arm in GRAPH_ARMS else arm,
+            "query": case["query"] if arm == "guided" else case["hint"],
+        }
         payload["history"].append({"action": action, "result": locate(db, action, arm, files, providers)})
         actions.append(action["action"])
     for remaining in range(turns - len(actions), 0, -1):

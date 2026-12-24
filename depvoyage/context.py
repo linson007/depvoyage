@@ -1,9 +1,11 @@
 """Opt-in source retention. Readers use the same folder-scoped files as graph queries."""
 
+from bisect import bisect_right
 import heapq
 import re
 import sqlite3
 from datetime import datetime
+from contextlib import closing
 from urllib.parse import urlsplit
 
 from depvoyage import semantic
@@ -62,15 +64,23 @@ def add(db, path, source, regions):
         return
     indexed = trigrams(db)
     lines = source.split("\n")
+    aligned = db.execute(
+        "SELECT 1 FROM metadata WHERE key='extractors' AND instr(value, ':region1:')"
+    ).fetchone()
+    boundaries = {0, len(lines)}
+    if aligned:
+        boundaries.update(start - 1 for start, _, _, name in regions if name and 1 <= start <= len(lines))
+    bounds = sorted(boundaries)
+    offsets = [i for left, right in zip(bounds, bounds[1:]) for i in range(left, right, SIZE)]
     headers = {}
     for start, end, _, name in regions:
         if name:
             signature = lines[start - 1].strip()[:120]
-            for chunk in range((start - 1) // SIZE, (end - 1) // SIZE + 1):
-                headers.setdefault(chunk, []).append(name + " " + signature)
-    for offset in range(0, len(lines), SIZE):
-        header = path + " " + " ".join(headers.get(offset // SIZE, []))[:256]
-        body = "\n".join(lines[offset : offset + SIZE])
+            for i in range(bisect_right(offsets, start - 1) - 1, bisect_right(offsets, end - 1)):
+                headers.setdefault(offsets[i], []).append(name + " " + signature)
+    for offset, stop in zip(offsets, offsets[1:] + [len(lines)]):
+        header = path + " " + " ".join(headers.get(offset, []))[:256]
+        body = "\n".join(lines[offset:stop])
         key = db.execute("INSERT INTO chunks(path,start) VALUES(?,?)", (path, offset + 1)).lastrowid
         db.execute("INSERT INTO code_search(rowid,header,body) VALUES(?,?,?)", (key, header, body))
         if indexed:
@@ -121,6 +131,39 @@ def file_at(db, path, revision_id, line=1, count=16):
     }
 
 
+def scoped_rank(db, match, terms):
+    """Recompute FTS statistics only on authorized text. Bound private index size."""
+    with closing(sqlite3.connect(":memory:")) as local:
+        local.execute("PRAGMA temp_store=MEMORY")
+        local.execute(
+            "CREATE VIRTUAL TABLE visible USING fts5(header,body,path UNINDEXED,start UNINDEXED,digest UNINDEXED)"
+        )
+        size = 0
+        for row in db.execute("""SELECT header,body,path,start,digest FROM chunks
+            JOIN code_search ON id=code_search.rowid JOIN files USING(path)"""):
+            size += len(row[0]) + len(row[1]) + len(row[2]) + 128
+            if size > 8000000:
+                break
+            local.execute("INSERT INTO visible VALUES(?,?,?,?,?)", row)
+        else:
+            return list(
+                local.execute(
+                    """SELECT path,start,digest,body FROM visible
+            WHERE visible MATCH ? ORDER BY rank,path,start LIMIT 501""",
+                    (match,),
+                )
+            ), "scoped_bm25"
+    rows = db.execute(
+        """SELECT path,start,digest,body FROM code_search
+            JOIN chunks ON code_search.rowid=id JOIN files USING(path)
+            WHERE code_search MATCH ? ORDER BY path,start""",
+        (match,),
+    )
+    return heapq.nsmallest(
+        501, rows, key=lambda r: -sum(t in (r[0] + " " + r[3]).lower() for t in terms)
+    ), "scoped_overlap"
+
+
 def search_code(db, query, strategy="bm25", limit=5):
     if not active(db):
         raise ValueError("Source search disabled. Index with --code first.")
@@ -134,19 +177,17 @@ def search_code(db, query, strategy="bm25", limit=5):
         match = " OR ".join('"' + t + '"' for t in terms)
         # Global BM25 statistics can reveal denied documents. Rank restricted hits locally.
         scoped = db.execute("SELECT 1 FROM sqlite_temp_master WHERE name='permitted'").fetchone()
-        order = "path,start" if scoped else "rank,path,start LIMIT 501"
-        rows = db.execute(
-            f"""SELECT path,start,digest,body FROM code_search
-            JOIN chunks ON code_search.rowid=id JOIN files USING(path)
-            WHERE code_search MATCH ? ORDER BY {order}""",
-            (match,),
-        )
         if scoped:
-            rows = heapq.nsmallest(
-                501, rows, key=lambda r: -sum(t in (r[0] + " " + r[3]).lower() for t in terms)
-            )
+            rows, scoped_strategy = scoped_rank(db, match, terms)
         else:
-            rows = list(rows)
+            rows = list(
+                db.execute(
+                    """SELECT path,start,digest,body FROM code_search
+                JOIN chunks ON code_search.rowid=id JOIN files USING(path)
+                WHERE code_search MATCH ? ORDER BY rank,path,start LIMIT 501""",
+                    (match,),
+                )
+            )
         truncated = len(rows) > 500
         rows = rows[:500]
         for rank, (path, start, digest, body) in enumerate(rows):
@@ -219,11 +260,12 @@ def search_code(db, query, strategy="bm25", limit=5):
 
         ranked[:50] = sorted(ranked[:50], key=priority, reverse=True)
     return {
-        "strategy": {"bm25": "scoped_overlap", "hybrid": "scoped_hybrid", "rerank": "scoped_rerank"}.get(
+        "strategy": {"bm25": scoped_strategy, "hybrid": "scoped_hybrid", "rerank": "scoped_rerank"}.get(
             strategy, strategy
         )
         if scoped
         else strategy,
+        **({"lexical_strategy": scoped_strategy} if scoped else {}),
         "matches": [
             {"path": p, "line": hits[p, s, d][1], "start": s, "digest": d, "commit": revision(db, p)}
             for p, s, d in ranked[:limit]
@@ -291,6 +333,7 @@ def references(db, node, kind="all", mode="native"):
                 and rel
                 in {
                     "implemented_by",
+                    "scip_implemented_by",
                     "handles",
                     "spring_handler",
                     "grpc_handler",
@@ -308,6 +351,7 @@ def references(db, node, kind="all", mode="native"):
                     or rel
                     in {
                         "uses",
+                        "scip_references",
                         "contract_exact",
                         "contract_manual",
                         "feign_calls",
@@ -378,6 +422,47 @@ def interface(target, ref):
     return target, None
 
 
+def merge_routes(pairs):
+    """Only match one visible whole-segment template with identical caller, host and verb."""
+    for key, item in list(pairs.items()):
+        caller, url, verb = key
+        if not verb or not url.startswith("http:") or item["signals"] != ["observed"] or "{" in url:
+            continue
+        parts = url.split("/")
+        matches = []
+        for (src, route, method), candidate in pairs.items():
+            if (
+                src != caller
+                or method != verb
+                or "{}" not in route
+                or not ({"static", "declared"} & set(candidate["signals"]))
+            ):
+                continue
+            pattern = route.split("/")
+            if (
+                len(parts) == len(pattern)
+                and parts[0] == pattern[0]
+                and all(a == b or (a == "{}" and b) for a, b in zip(pattern, parts))
+            ):
+                matches.append(candidate)
+        if len(matches) != 1:
+            continue
+        match = matches[0]
+        match["route_match"] = "unique_visible_template"
+        for field in ("signals", "sources"):
+            match[field] = sorted(set(match[field]) | set(item[field]))
+        match["missing"] = [kind for kind in match["missing"] if kind != "observed"]
+        match["citations"].extend(item["citations"])
+        for env, stamp in item["last_seen"].items():
+            previous = match["last_seen"].get(env)
+            if not previous or datetime.fromisoformat(stamp.replace("Z", "+00:00")) > datetime.fromisoformat(
+                previous.replace("Z", "+00:00")
+            ):
+                match["last_seen"][env] = stamp
+        del pairs[key]
+    return list(pairs.values())
+
+
 def reconcile(db, node, mode="native"):
     result = references(db, node, mode=mode)
     if node.startswith("service:") and (mode.startswith("native") or mode == "combined"):
@@ -429,7 +514,7 @@ def reconcile(db, node, mode="native"):
             item[key] = sorted(item[key])
         item["missing"] = sorted({"static", "declared", "observed"} - set(item["signals"]))
     return {
-        "pairs": list(pairs.values()),
+        "pairs": merge_routes(pairs) if not result["truncated"] else list(pairs.values()),
         "evidence": result["evidence"],
         "truncated": result["truncated"],
         "mode": mode,
@@ -499,14 +584,26 @@ def review_neighbors(db, item):
     }
 
 
-def locate_code(db, query, mode="native", limit=8, kind="all"):
+def locate_code(db, query, mode="native", limit=8, kind="all", task="coding"):
     """Find structured references before considering ranked text."""
     from depvoyage import providers
     from depvoyage.planning import MODES, explore, explore_dependencies
 
     endpoint = re.search(r"\b(GET|POST|PUT|DELETE|PATCH)\s+(/[^\s,;?`)]+|/)", query, re.IGNORECASE)
     topic = re.search(r"\btopic:([\w.-]+)", query)
+    if task == "review" and kind == "all" and (endpoint or topic or query.startswith("scip:")):
+        kind = "consumers"
     native = mode == "combined" or mode.startswith("native")
+    if task == "incident" and query.startswith("service:") and kind == "all":
+        report = reconcile(db, query, mode)
+        return {
+            "strategy": "reconcile",
+            "matches": report["evidence"][:limit],
+            "truncated": report["truncated"] or len(report["evidence"]) > limit,
+            "hint": query,
+            "mode": mode,
+            "next_tool": "reconcile",
+        }
     if endpoint:
         hint = endpoint[1].upper() + " " + (endpoint[2].rstrip(".:!\"'/") or "/")
         key = endpoint_key("route:" + hint, "handles")
@@ -535,12 +632,23 @@ def locate_code(db, query, mode="native", limit=8, kind="all"):
             "handles",
             "spring_handler",
             "implements",
+            "scip_implemented_by",
             "defines_operation",
         ):
             return False
         if kind == "consumers" and not (
             rel.startswith("calls")
-            or rel in ("feign_calls", "webclient_calls", "consumes", "uses", "grpc_calls", "accepts_body")
+            or rel
+            in (
+                "feign_calls",
+                "webclient_calls",
+                "consumes",
+                "uses",
+                "grpc_calls",
+                "accepts_body",
+                "scip_references",
+                "scip_calls",
+            )
         ):
             return False
         if kind == "publishers" and rel != "publishes":
@@ -571,10 +679,22 @@ def locate_code(db, query, mode="native", limit=8, kind="all"):
                     {k: edge[k] for k in ("line", "relation", "source", "target", "key") if k in edge}
                 )
     if kind == "all" and not by_path and not (endpoint or topic) and active(db) and native:
-        fallback = search_code(db, query, limit=limit)
+        strategy = "bm25"
+        if (
+            task == "discovery"
+            and db.execute("SELECT 1 FROM chunks WHERE vector IS NOT NULL LIMIT 1").fetchone()
+        ):
+            strategy = "rerank"
+        fallback = search_code(db, query, strategy=strategy, limit=limit)
         return {**fallback, "mode": mode, "hint": hint}
     return {
         "strategy": "one_hop",
+        "next_tool": {
+            "coding": "file_at",
+            "review": "references",
+            "incident": "reconcile",
+            "discovery": "file_at",
+        }[task],
         "hint": hint,
         "mode": mode,
         "matches": list(by_path.values())[:limit],

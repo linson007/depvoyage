@@ -48,7 +48,7 @@ Imagine 500 checkouts and 100 agent questions. A full search for each question r
 | regions | Group evidence by enclosing syntax | function → if block |
 | concepts | Authorized label candidates and optional embeddings | order cancellation |
 | call_gaps | Unresolved compiler calls and bounded location samples | external library call |
-| chunks, code_search, code_trigrams | Optional source slices, full-text search and substring lookup | A 16-line chunk with a declaration header |
+| chunks, code_search, code_trigrams | Optional source slices, full-text search and substring lookup | Up to 16 lines with a declaration header and optional region alignment |
 | occurrences | Optional SCIP symbol locations bound to Git revisions | A Java interface implementation |
 | spring_settings, spring_specs | Selected profile settings and generated API documents | A QA topic override and a pinned OpenAPI spec |
 | provider_links | Optional imported edges bound to both indexed files | Graphify caller and callee |

@@ -91,6 +91,48 @@ def replay(db, labels):
     return score(db, expected)
 
 
+def deployed(catalog, labels, allow=None):
+    """Replay a controlled cohort across pinned views. Include quiet controls in each view."""
+    from depvoyage import views
+
+    groups = {}
+    if (
+        not labels
+        or len({row["id"] for row in labels}) != len(labels)
+        or len({(r["environment"], r["trace"]) for r in labels}) != len(labels)
+    ):
+        raise ValueError("Need distinct incident and control labels")
+    for row in labels:
+        if not row.get("view"):
+            raise ValueError("Specify a named view for each case")
+        groups.setdefault(row["view"], []).append(row)
+    reports = {}
+    for name, cases in groups.items():
+        if {bool(r["cause"]) for r in cases} != {False, True}:
+            raise ValueError("Include confirmed causes and quiet controls per view")
+        path, pins, _ = views.select(catalog, name, None, None, None, allow)
+        with closing(reader(path)) as db:
+            graph.restrict(db, allow)
+            engine.require_current_index(db)
+            db.execute("BEGIN")
+            views.verify(db, pins)
+            for row in cases:
+                if row["cause"]:
+                    version = views.trace_version(db, row["service"], row["trace"], row["environment"])
+                    if not version or version != pins.get(row["prefix"]):
+                        raise ValueError("Cause service version does not match labeled checkout")
+                elif row["status"] != "no_observed_failure":
+                    raise ValueError("Expected a quiet control")
+            reports[name] = score(
+                db,
+                {
+                    (r["environment"], r["trace"]): (r["id"], r.get("service"), r["status"], r["cause"])
+                    for r in cases
+                },
+            )
+    return {"views": reports, "failures": [key for report in reports.values() for key in report["failures"]]}
+
+
 def score(db, expected):
     failures = []
     scored = located = classified = abstained = 0
@@ -140,10 +182,16 @@ def score(db, expected):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cases", type=Path, default=DEFAULT)
-    parser.add_argument("--db", type=Path)
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--db", type=Path)
+    source.add_argument("--views", type=Path)
     parser.add_argument("--allow", action="append")
     args = parser.parse_args()
-    if args.db:
+    if args.views:
+        if args.cases == DEFAULT:
+            parser.error("Supply independent pinned cases")
+        result = deployed(args.views, json.loads(args.cases.read_bytes()), args.allow)
+    elif args.db:
         if args.cases == DEFAULT:
             parser.error("Provide independent labels via --cases")
         with closing(reader(args.db)) as db:

@@ -10,7 +10,7 @@ import sys
 from contextlib import closing
 from pathlib import Path
 
-from depvoyage import compatibility, context, engine, grading
+from depvoyage import behavior, compatibility, context, engine, grading
 from depvoyage.publish_index import reader
 
 REMOVED = {
@@ -84,7 +84,7 @@ def candidates(before, after):
             yield ADDED[key[1]], key, "head", after[key]
 
 
-def compare(base, head, report=None, checks=(), *, live=None):
+def compare(base, head, report=None, checks=(), *, live=None, guards=False):
     old, old_errors, v = snapshot(base)
     new, new_errors, w = snapshot(head)
     if v != w:
@@ -92,8 +92,12 @@ def compare(base, head, report=None, checks=(), *, live=None):
     errors = sorted(old_errors.keys() | new_errors.keys())
     # Recovered files contribute new facts. Never treat a failed parse as a removal.
     changed = sorted(p for p in old.keys() | new.keys() if old.get(p) != new.get(p) and p not in new_errors)
+    if guards and not (context.active(base) and context.active(head)):
+        raise ValueError("Guard review requires --code on both snapshots")
     findings = []
     for path in changed:
+        if guards:
+            findings.extend(behavior.changes(base, head, path, old.get(path), new.get(path)))
         before, after = facts(base, path), facts(head, path)
         for category, (src, rel, dst), side, line in candidates(before, after):
             digest = (old if side == "base" else new)[path]
@@ -201,6 +205,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("base", type=Path)
     parser.add_argument("head", type=Path)
+    parser.add_argument(
+        "--guards", action="store_true", help="Flag simple comparison changes in retained code"
+    )
+    parser.add_argument("--pr", type=Path, help="Share PR and expanded ticket text with the approved grader")
     parser.add_argument("--repowise", type=Path)
     parser.add_argument("--checks", type=Path)
     grading_options = parser.add_mutually_exclusive_group()
@@ -219,6 +227,8 @@ def main():
         help="Exit 1 for incompatibility, 2 for missing checks or new/changed parse errors",
     )
     args = parser.parse_args()
+    if args.pr and not args.grader:
+        parser.error("--pr requires --grader")
     if bool(args.registry) != bool(args.subjects) or bool(args.checkouts) != bool(
         args.oasdiff or args.registry
     ):
@@ -241,11 +251,14 @@ def main():
             json.loads(args.repowise.read_bytes()) if args.repowise else None,
             json.loads(args.checks.read_bytes()) if args.checks else [],
             live=live,
+            guards=args.guards,
         )
         if args.feedback and not (args.policy or args.grader):
             parser.error("Feedback requires a policy or grader")
         if args.policy or args.grader:
             policy = json.loads((args.policy or args.grader).read_bytes())
+            if args.pr:
+                policy["intent"] = behavior.intent(args.pr)
             if args.feedback:
                 policy["rules"] = grading.feedback_rules(
                     policy["rules"],

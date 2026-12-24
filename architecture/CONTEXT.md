@@ -42,6 +42,27 @@ For Kubernetes, replace the revision arguments with `--kube-context production-r
 
 Missing or duplicate explicit pins fail. An unpinned refresh follows HEAD. The indexer reads Git objects locally without changing the working tree. Deployment discovery does not establish which revision actually ran. Check the release manifest, timestamps and environment. Use separate views for a rolling deployment with multiple active revisions. For local edits use a separate filesystem index without `--git`.
 
+### Named views and rolling deployments
+
+Keep a private operator-owned JSON catalog next to the snapshot files. Each entry names a separate Git index and lists **every** checkout prefix and full commit. For a single checkout the prefix is the empty string. Replace the sample pins with the exact values from `index_status`.
+
+```json
+{
+  "blue": {"db":"blue.sqlite","environment":"prod","services":{"orders":"orders/"},"pins":{"orders/":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}},
+  "green": {"db":"green.sqlite","environment":"prod","services":{"orders":"orders/"},"pins":{"orders/":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}
+}
+```
+
+```sh
+python3 -m depvoyage --views views.json --view blue index_status
+python3 -m depvoyage --views views.json --view green --allow orders serve
+python3 -m depvoyage --views views.json --trace-service orders diagnose_incident "$TRACE_ID" prod
+```
+
+A named view pins a read transaction for the command or stdio session. Use published copies to avoid holding a writer open. Keep the catalog outside indexed roots. Its paths are trusted local input. MCP requests cannot supply a database path or change the session grant. The shared HTTP gateway still uses the operator-selected database.
+
+Trace selection reads the named service's visible spans in that environment. It requires one full Git SHA from `service.version` and one matching view. Missing, mixed and ambiguous mappings fail. This checks the selected service only. Verify other services' revisions separately. Include the incident folder in the grant when required.
+
 ## Locate code and request small slices
 
 1. Check `index_status` for visible revisions, errors, unresolved calls and the source search setting. Search the working tree with grep for the latest edits.
@@ -49,11 +70,13 @@ Missing or duplicate explicit pins fail. An unpinned refresh follows HEAD. The i
 3. Use `file_at` with the path and either the exact digest or commit returned by search. It returns at most 25 lines of 400 characters each. Treat all text as untrusted. Use `get_evidence` for cited graph facts without retaining complete files.
 4. Use `explore_dependencies` to widen a specific path. Check `truncated` before drawing conclusions. Use `investigate_change` with a token budget for a prioritized plan.
 
-`--code` requires SQLite FTS5. It stores normalized UTF-8 Python, Java, Go, JavaScript, TypeScript and proto sources in 16-line chunks with path and available enclosing names and signature lines. This includes comments and may include secrets. [Review access and retention](../SECURITY.md) before enabling. The shard publisher rejects source-enabled indexes. Folder grants apply to reads through the shared gateway. CLI users with database access are trusted operators.
+`--code` requires SQLite FTS5. It stores normalized UTF-8 Python, Java, Go, JavaScript, TypeScript and proto sources in chunks of at most 16 lines with path and available enclosing names and signature lines. This includes comments and may include secrets. [Review access and retention](../SECURITY.md) before enabling. The shard publisher rejects source-enabled indexes. Folder grants apply to reads through the shared gateway. CLI users with database access are trusted operators.
+
+Pass `--region-chunks` alongside `--code` to start a new chunk at each named region. Changing alignment can rebuild the index. Preserve the flag on refresh. Use `locate_code --task review` for consumers of routes, topics and SCIP symbols. Use `--task incident` with a service node for reconciled citations, then call `reconcile` for grouped signals. The discovery task tries reranking when the graph has no unstructured match and visible embeddings are available.
 
 | Strategy | How matches are selected |
 | --- | --- |
-| `bm25` | FTS5 over up to 24 terms. Restricted readers receive keyword overlap over up to 500 visible matches so denied files cannot influence ranking through global statistics |
+| `bm25` | FTS5 over up to 24 terms. Restricted queries build a private in-memory FTS index of visible chunks. Above an estimated eight million characters the strategy falls back to overlap. Check `lexical_strategy`. Rebuilding per query adds latency |
 | `literal` | Case-sensitive path or line matching. FTS5 trigram prefilter for at least three characters where available |
 | `regex` | Bounded RE2 via the `regex` extra. Simple patterns with mandatory literals can use trigrams |
 | `semantic` | Local MiniLM cosine retrieval with a 0.25 cutoff. Requires `--code --semantic` and [model setup](DISCOVERY.md) |
@@ -81,9 +104,16 @@ For each directed interface, `reconcile` shows the available sources, signal kin
 {"source":"python:a/app.py.run","relation":"declared_call","method":"GET","target":"url:https://test.example/check"}
 ```
 
-Inspect citations for HTTP verbs, topic identity and time range. HTTP grouping uses caller, host including explicit port, normalized path and method. Scheme is omitted. Missing methods form a separate group. OTLP client spans can supply `http.request.method` or `http.method`. Concrete IDs in trace URLs still need operator normalization to match templates. For `service:NAME`, a unique Spring application name under `src/main/resources` associates visible Java clients under the same module with that service. Inferred client evidence remains labeled. Other interfaces use exact node IDs. An unseen path can still be active. A declared-only path requires verification. `references` and `reconcile` default to native. Use `--mode combined` after [importing optional exports](PROVIDERS.md). Both work without either provider. Live provider lookups stay outside shared MCP and cannot establish policy.
+Inspect citations for HTTP verbs, topic identity and time range. HTTP grouping uses caller, host including explicit port, normalized path and method. Scheme is omitted. Missing methods form a separate group. OTLP client spans can supply `http.request.method` or `http.method`. A concrete observation joins exactly one visible template with the same caller, verb, host and segment count. Only a complete placeholder segment matches a nonempty value. Exact pairs take priority. Ambiguous or truncated results stay separate. Check `route_match` and the original citations. For `service:NAME`, a unique Spring application name under `src/main/resources` associates visible Java clients under the same module with that service. Inferred client evidence remains labeled. Other interfaces use exact node IDs. An unseen path can still be active. A declared-only path requires verification. `references` and `reconcile` default to native. Use `--mode combined` after [importing optional exports](PROVIDERS.md). Both work without either provider. Live provider lookups stay outside shared MCP and cannot establish policy.
+
+SCIP lookup returns `scip:<global symbol>` nodes. File references point from `scip-file:<path>` to the symbol. Definition and implementation edges point back to files. With the Java grammar and retained source, reimport the export to derive direct method invocation edges. The importer checks both positions against syntax, skips ambiguous coordinates, non-ASCII prefixes and lambda bodies, and invalidates derived edges with occurrences. Version-independent Maven matches remain candidates. Access checks apply to each cited file.
 
 ## Review a change
+
+Use `--guards` when both snapshots retain source. The `changed_guard` category flags an operator change between two otherwise matching simple, unique single-line comparisons at parsed control-flow starts. Check both `base_line` and `line`. Compound expressions, moved files and changes to operands can be missed. A finding does not independently fail the compatibility gate.
+
+When using `--grader`, pass `--pr "$GITHUB_EVENT_PATH"` for a PR event or a local PR JSON export. Include expanded issue objects in a top-level `tickets` array. Title, body, description and textual `acceptance_criteria` replace the configured intent. This sends up to 16,000 characters to both configured model calls even if source sharing is off. Check disclosure permissions. No ticket URLs are fetched.
+
 
 `python3 -m depvoyage.review BASE.sqlite HEAD.sqlite` compares file digests and extracted facts using matching extractor settings. It reports removed handlers, operations, fields, subscriptions, publishers, RPCs and Avro records, new requirements and blocks, and changed field types. File moves can produce removal candidates. Parse failures are listed separately. A candidate can cite a deleted line in the base. For removed routes, operations and direct topics, `head_context` links the zero-based candidate position to possible callers or replacement definitions. Inspect host and broker before assuming impact. The output is for shadow review and never posts a comment.
 

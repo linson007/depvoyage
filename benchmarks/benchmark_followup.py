@@ -1,6 +1,7 @@
 """Score reproduction and line churn from five independently captured final reviews."""
 
 import argparse
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -44,6 +45,32 @@ def changed_line(root, old, new, candidate):
     return False
 
 
+def comment_id(original, candidate):
+    identity = [original["base_revisions"], original["head_revisions"], candidate]
+    return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+
+
+def outcome_events(run, labels):
+    """Join only explicit outcomes, never infer resolution from a disappearing draft."""
+    by_id = {c["id"]: c for c in run["comments"]}
+    votes = []
+    seen = set()
+    for row in labels:
+        key = row["id"]
+        if key in seen or key not in by_id:
+            raise ValueError("Unknown or repeated review comment")
+        seen.add(key)
+        comment = by_id[key]
+        for field in ("resolved", "useful", "correct"):
+            if field in row:
+                if type(row[field]) is not bool:
+                    raise ValueError("Expected boolean outcomes")
+                comment[field] = row[field]
+        if "useful" in row:
+            votes.append({"rule": comment["category"], "id": key, "useful": row["useful"]})
+    return votes
+
+
 def score(original, finals, root=None):
     if len(finals) != 5:
         raise ValueError("Supply five final reviews")
@@ -73,7 +100,12 @@ def score(original, finals, root=None):
     for row in original["suggestions"]:
         candidate = row["candidate"]
         times = sum(key(candidate) in run for run in approved)
-        comment = {"category": candidate["category"], "reproduced_runs": times, "addressed": times == 0}
+        comment = {
+            "id": comment_id(original, candidate),
+            "category": candidate["category"],
+            "reproduced_runs": times,
+            "addressed": times == 0,
+        }
         if root:
             comment["outdated"] = changed_line(root, original["head_revisions"], heads, candidate)
         comments.append(comment)
@@ -85,6 +117,7 @@ if __name__ == "__main__":
     parser.add_argument("original", type=Path)
     parser.add_argument("final", nargs=5, type=Path)
     parser.add_argument("--checkouts", type=Path)
+    parser.add_argument("--outcomes", type=Path, help="Exported human labels keyed by original comment ID")
     args = parser.parse_args()
     if len({path.resolve() for path in args.final}) != 5:
         parser.error("Provide five separate final reports")
@@ -93,4 +126,5 @@ if __name__ == "__main__":
         [json.loads(path.read_bytes()) for path in args.final],
         args.checkouts,
     )
-    print(json.dumps({"run": run, "summary": evaluate([run])}, indent=2))
+    feedback = outcome_events(run, json.loads(args.outcomes.read_bytes()) if args.outcomes else [])
+    print(json.dumps({"feedback": feedback, "run": run, "summary": evaluate([run])}, indent=2))

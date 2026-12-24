@@ -15,10 +15,21 @@ def retrieve(db, cases, strategies):
     """Replay the same prompts, with no access to gold labels during ranking."""
     engine.require_current_index(db)
     db.execute("BEGIN")
+    pins = dict(db.execute("SELECT prefix,head FROM revisions"))
     for case in cases:
+        if any(pins.get(p) != head for p, head in case.get("revisions", {}).items()):
+            raise ValueError("Case revisions do not match the replay index")
         for strategy in strategies:
             start = perf_counter()
-            if strategy in ("native", "combined", "native+repowise", "native+graphify"):
+            if strategy == "guided":
+                task = (
+                    case["task"]
+                    if case["task"] in ("coding", "incident", "review", "discovery")
+                    else "coding"
+                )
+                answer = graph.run(db, "locate_code", query=case["query"], task=task, limit=25)
+                pointers = answer["matches"]
+            elif strategy in ("native", "combined", "native+repowise", "native+graphify"):
                 answer = graph.run(db, "explore_dependencies", query=case["query"], mode=strategy, depth=1)
                 pointers = answer["evidence"]
             else:
@@ -96,6 +107,7 @@ if __name__ == "__main__":
         "--strategy",
         action="append",
         choices=(
+            "guided",
             "literal",
             "bm25",
             "semantic",

@@ -44,19 +44,19 @@ def trace(repo, fix):
     return {"fix": fix, "parent": parent, "touched": results}
 
 
-def inspect_change(repo, sha):
+def inspect_change(repo, sha, guards=False):
     parent = commit(repo, sha)
     with closing(sqlite3.connect(":memory:")) as base, closing(sqlite3.connect(":memory:")) as head:
-        engine.index(base, repo, True, pins=[parent])
+        engine.index(base, repo, True, pins=[parent], code=guards)
         base.backup(head)
-        engine.index(head, repo, True, pins=[sha])
-        report = review.compare(base, head)
+        engine.index(head, repo, True, pins=[sha], code=guards)
+        report = review.compare(base, head, guards=guards)
         if report["parse_errors"]:
             raise ValueError("Parse errors in historical review")
         return sorted({(c["path"], c["category"]) for c in report["candidates"]})
 
 
-def replay(repo, pairs, cutoff):
+def replay(repo, pairs, cutoff, guards=False):
     seen = set()
     rows = []
     if not pairs:
@@ -74,7 +74,7 @@ def replay(repo, pairs, cutoff):
         if not expected:
             raise ValueError("Need at least one labeled regression")
         for sha, gold in ((bad, expected), (clean, set())):
-            hits = set(inspect_change(repo, sha))
+            hits = set(inspect_change(repo, sha, guards))
             rows.append(
                 {
                     "commit": sha,
@@ -104,12 +104,13 @@ if __name__ == "__main__":
     source.add_argument("--fix")
     source.add_argument("--pairs", type=Path)
     parser.add_argument("--after", type=int, help="Exclusive committer time cutoff in Unix seconds")
+    parser.add_argument("--guards", action="store_true")
     args = parser.parse_args()
     if bool(args.pairs) != (args.after is not None):
         parser.error("Use --after with --pairs only")
     result = (
         trace(args.repo, args.fix)
         if args.fix
-        else replay(args.repo, json.loads(args.pairs.read_bytes()), args.after)
+        else replay(args.repo, json.loads(args.pairs.read_bytes()), args.after, args.guards)
     )
     print(json.dumps(result, indent=2))

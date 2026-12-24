@@ -69,6 +69,75 @@ def maven(path, source):
             )
 
 
+def link_calls(db, prefix, commit, path):
+    """Join exact SCIP coordinates to Java syntax without interpreting references as calls."""
+    from depvoyage import context, languages
+
+    if not path.endswith(".java") or not context.active(db):
+        return
+    try:
+        parser = languages.parser("java")
+    except ImportError:
+        return
+    source = "\n".join(
+        body
+        for (body,) in db.execute(
+            """SELECT body FROM chunks JOIN code_search ON code_search.rowid=id
+        WHERE path=? ORDER BY start""",
+            (path,),
+        )
+    )
+    if not source:
+        return
+    db.execute("""CREATE TABLE IF NOT EXISTS scip_calls(
+        prefix TEXT, head TEXT, path TEXT, line INTEGER, caller TEXT, callee TEXT,
+        PRIMARY KEY(path,line,caller,callee))""")
+    db.execute("CREATE INDEX IF NOT EXISTS scip_in ON scip_calls(callee)")
+    db.execute("CREATE INDEX IF NOT EXISTS scip_out ON scip_calls(caller)")
+    db.execute("""CREATE TRIGGER IF NOT EXISTS discard_scip_calls AFTER DELETE ON occurrences
+                  BEGIN DELETE FROM scip_calls WHERE path=OLD.path; END""")
+    db.execute("DELETE FROM scip_calls WHERE path=?", (path,))
+    root = parser.parse(source.encode()).root_node
+    if root.has_error:
+        return
+    positions = {}
+    for line, col, symbol, role in db.execute(
+        """SELECT line,col,symbol,role FROM occurrences WHERE path=? AND prefix=? AND head=?
+           AND role IN ('definition','reference')""",
+        (path, prefix, commit),
+    ):
+        positions.setdefault((line - 1, col, role), set()).add(symbol)
+    lines = source.split("\n")
+
+    def symbol(node, role):
+        name = node.child_by_field_name("name")
+        if name:
+            row, col = name.start_point
+            # Avoid guessing the producer's character encoding after non-ASCII text.
+            if lines[row][:col].isascii():
+                matches = positions.get((row, col, role), set())
+                if len(matches) == 1:
+                    return next(iter(matches))
+        return None
+
+    stack = [(root, None)]
+    while stack:
+        node, caller = stack.pop()
+        if node.type in ("method_declaration", "constructor_declaration"):
+            caller = symbol(node, "definition")
+        elif node.type in ("class_body", "lambda_expression", "interface_body", "enum_body"):
+            caller = None
+        elif caller and node.type == "method_invocation":
+            callee = symbol(node, "reference")
+            if callee:
+                line = node.child_by_field_name("name").start_point[0] + 1
+                db.execute(
+                    "INSERT OR IGNORE INTO scip_calls VALUES(?,?,?,?,?,?)",
+                    (prefix, commit, path, line, caller, callee),
+                )
+        stack.extend((child, caller) for child in node.named_children)
+
+
 def ingest(db, document, prefix, commit, *, replace=False):
     from depvoyage.engine import require_current_index
 
@@ -106,6 +175,8 @@ def ingest(db, document, prefix, commit, *, replace=False):
                 ).rowcount
         if not matched:
             raise ValueError("No usable SCIP occurrences matched the indexed checkout")
+        for path in matched:
+            link_calls(db, prefix, commit, path)
         return count
 
 
@@ -139,12 +210,49 @@ def symbol_occurrences(db, symbol, limit=20, versions="exact"):
                 "commit": h,
                 "digest": d,
                 "symbol": actual,
+                "node": "scip:" + actual,
                 "exact": actual == symbol,
             }
             for p, l, c, r, h, d, actual in rows[:limit]
         ],
         "truncated": len(rows) > limit,
     }
+
+
+def neighbors(db, node):
+    """Traverse exact, visible compiler occurrences. A reference need not be a call."""
+    if node.startswith("scip-file:"):
+        where, key = "path", node[10:]
+    elif node.startswith("scip:"):
+        where, key = "symbol", node[5:]
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='scip_calls'").fetchone():
+            for a, b, path, line, digest in db.execute(
+                """SELECT caller,callee,path,line,digest FROM scip_calls
+                   JOIN revisions USING(prefix,head) JOIN files USING(path)
+                   WHERE caller=? OR callee=? ORDER BY path,line,caller,callee LIMIT 5001""",
+                (key, key),
+            ):
+                yield "scip:" + a, "scip_calls", "scip:" + b, path, line, digest
+    else:
+        return
+    for path, line, symbol, role, digest in db.execute(
+        f"""SELECT DISTINCT path,line,symbol,role,digest FROM occurrences
+            JOIN revisions USING(prefix,head) JOIN files USING(path) WHERE {where}=?
+            ORDER BY path,line,symbol,role LIMIT 5001""",
+        (key,),
+    ):
+        file, name = "scip-file:" + path, "scip:" + symbol
+        if role == "reference":
+            yield file, "scip_references", name, path, line, digest
+        else:
+            yield (
+                name,
+                "scip_implemented_by" if role == "implementation" else "scip_defined_in",
+                file,
+                path,
+                line,
+                digest,
+            )
 
 
 if __name__ == "__main__":

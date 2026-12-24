@@ -247,7 +247,7 @@ Try this request against the demo.
 
 | MCP tool | Inputs | Result |
 |---|---|---|
-| `locate_code` | query, optional kind, mode and limit | Find files by HTTP method and path, topic or identifiers |
+| `locate_code` | query, optional task, kind, mode and limit | Find files by HTTP method and path, topic or identifiers |
 | `search_code` | query, optional strategy and limit | Ranked source pointers in an opt-in code index |
 | `file_at` | path, revision_id, optional line and count | Bounded source lines at an indexed commit or file digest |
 | `find_symbol` | symbol, optional limit | Exact region names and candidate graph IDs |
@@ -286,6 +286,12 @@ python3 -m depvoyage --db "$work/code.sqlite" search_code cancel_order
 python3 -m depvoyage --db "$work/code.sqlite" find_symbol release_inventory
 python3 -m depvoyage --db "$work/code.sqlite" references topic:order.cancelled --kind consumers
 ```
+
+**Agent workflows** [Select a pinned view](architecture/CONTEXT.md#named-views-and-rolling-deployments) per command or stdio session. In `locate_code`, use `--task review` to find endpoint and topic consumers, `--task incident` with `service:NAME` for reconciled evidence, or `--task discovery` for semantic fallback. [Run the evaluation tools](architecture/SHADOW.md#retrieval-and-capacity-experiments) before changing retrieval or capacity settings.
+
+**Java calls** Import matching SCIP exports after indexing with `--git --code` and the Java grammar. Copy the `node` returned by `symbol_occurrences` into `references` or `explore_dependencies`. Only unambiguous Java invocation and enclosing method coordinates become calls. Method references, lambdas and unresolved targets can remain references. A reference can lead to a global symbol even when its definition is outside the visible checkouts.
+
+**Review and traces** Add `--guards` to `python3 -m depvoyage.review` for simple comparison changes in retained code. Treat these as review prompts. For HTTP observations, `reconcile` labels unique visible whole-segment template matches. Check concrete citations before attributing a failure to a service.
 
 **Source retention** The optional `--code` setting retains complete supported source files in SQLite and enables `file_at` for authorized readers. Keep it off for evidence-only deployments. Repeat indexing options during refreshes.
 

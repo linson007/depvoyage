@@ -88,6 +88,7 @@ def index(
     go=False,
     embeddings=False,
     code=False,
+    region_chunks=False,
     pins=(),
     profile=None,
     generated=None,
@@ -191,6 +192,10 @@ def index(
         version += f":py{sys.version_info.major}.{sys.version_info.minor}"
         if skip != SKIP:
             version += ":filters=" + hashlib.sha256(json.dumps(sorted(skip)).encode()).hexdigest()
+        if region_chunks:
+            if not code:
+                raise ValueError("--region-chunks requires --code")
+            version += ":region1"
         base_version = version
         if code:
             version += ":code"
@@ -699,6 +704,10 @@ def main():
     parser = argparse.ArgumentParser(prog="depvoyage", description=__doc__)
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("--db", type=Path)
+    parser.add_argument("--views", type=Path, help="Trusted local snapshot catalog")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--view", help="Named revision set for a read or stdio session")
+    selection.add_argument("--trace-service", help="Select deployed version for diagnose_incident")
     parser.add_argument(
         "--allow", action="append", help="Restrict reads to a top-level directory (repeatable)"
     )
@@ -732,6 +741,9 @@ def main():
     )
     indexing.add_argument("--spring-profile")
     indexing.add_argument("--springdoc", type=Path, help="Revision-bound generated OpenAPI bundle")
+    indexing.add_argument(
+        "--region-chunks", action="store_true", help="Align retained chunks to named source regions"
+    )
     indexing.add_argument("--code", action="store_true", help="Retain searchable source chunks in SQLite")
     indexing.add_argument(
         "--revision", action="append", default=[], help="Pin [checkout=]full_SHA for every Git checkout"
@@ -757,6 +769,30 @@ def main():
             )
     actions.add_parser("serve")
     args = parser.parse_args()
+    from depvoyage import views
+
+    pins = None
+    if args.views or args.view or args.trace_service:
+        if (
+            not args.views
+            or not (args.view or args.trace_service)
+            or args.db
+            or args.action == "index"
+            or getattr(args, "project_command", False)
+            or (args.trace_service and args.action != "diagnose_incident")
+        ):
+            parser.error("Use --views with --view for reads or --trace-service for diagnose_incident")
+        try:
+            args.db, pins, expected_version = views.select(
+                args.views,
+                args.view,
+                args.trace_service,
+                getattr(args, "trace", "").lower(),
+                getattr(args, "environment", ""),
+                args.allow,
+            )
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, sqlite3.Error) as exc:
+            parser.error(str(exc))
     if getattr(args, "project_command", False):
         if args.allow or args.db:
             parser.error("Project commands use a private per-root index. Use --home after the command.")
@@ -787,6 +823,7 @@ def main():
                 go=args.go,
                 embeddings=args.semantic,
                 code=args.code,
+                region_chunks=args.region_chunks,
                 pins=args.revision,
                 profile=args.spring_profile,
                 generated=args.springdoc,
@@ -804,6 +841,19 @@ def main():
             except (ValueError, sqlite3.Error) as exc:
                 parser.error(str(exc))
             graph.restrict(db, args.allow)
+            if pins is not None:
+                db.execute("BEGIN")
+                try:
+                    require_current_index(db)
+                    views.verify(db, pins)
+                    if args.trace_service:
+                        version = views.trace_version(
+                            db, args.trace_service, args.trace.lower(), args.environment
+                        )
+                        if version != expected_version:
+                            parser.error("Trace version changed")
+                except ValueError as exc:
+                    parser.error(str(exc))
             if args.action == "serve":
                 for line in sys.stdin:
                     try:
@@ -819,6 +869,8 @@ def main():
                     except Exception:
                         if db.in_transaction:
                             db.rollback()
+                            if pins is not None:
+                                raise
                         if isinstance(request, dict) and "id" not in request:
                             continue
                         reply = {
@@ -830,6 +882,7 @@ def main():
                         print(json.dumps(reply), flush=True)
                 return
             kwargs = vars(args).copy()
+            del kwargs["views"], kwargs["view"], kwargs["trace_service"]
             del kwargs["db"], kwargs["action"], kwargs["allow"]
             try:
                 result = graph.run(db, "analyze_impact" if args.action == "query" else args.action, **kwargs)

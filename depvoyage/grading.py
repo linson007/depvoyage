@@ -54,14 +54,15 @@ def evidence(db, item, side, source):
     path = item["path"]
     if db.execute("SELECT digest FROM files WHERE path=?", (path,)).fetchone() != (digest,):
         raise ValueError("Stale evidence")
+    line = item.get(side + "_line", item["line"])
     rows = db.execute(
         """SELECT src,rel,dst,line FROM edges WHERE path=? AND (src=? OR dst=?)
              ORDER BY abs(line-?),line,src,rel,dst LIMIT 9""",
-        (path, item["source"], item["target"], item["line"]),
+        (path, item["source"], item["target"], line),
     ).fetchall()
     data = {"related_facts": rows[:8], "truncated": len(rows) > 8}
     if source and context.active(db) and path.endswith(context.SUFFIXES):
-        start = max(1, item["line"] - 3)
+        start = max(1, line - 3)
         try:
             data["excerpt"] = context.file_at(db, path, digest, line=start, count=7)
         except ValueError:
