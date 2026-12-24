@@ -120,7 +120,7 @@ db="$lab/curated/index.sqlite"
   --conditions paid --conditions before_dispatch "$lab/combined.html"
 ```
 
-To regenerate the homepage comparison, run `.venv/bin/python -m benchmarks.provider_example "$lab/curated"` and compare the output with [the recorded counts](../benchmarks/provider_example.json). Only publish the aggregate fixture results. Keep private reports and databases out of the site.
+To regenerate the homepage comparison, run `.venv/bin/python -m benchmarks.provider_example "$lab/curated"` and compare the output with [the recorded counts](../benchmarks/provider_example.json). For the [comparison page](https://linson007.github.io/depvoyage/compare.html), also run `.venv/bin/python -m benchmarks.comparison "$lab/curated"` and compare with [the export checks and traversal counts](../benchmarks/comparison.json). Only publish the aggregate fixture results. Keep private reports and databases out of the site.
 
 Compare the four dashboard views. The default parser configuration has no optional TypeScript compiler. The Graphify call from `listen` to `lookup` makes the carrier check visible. Repowise independently cites the route and event subscriber. See [measured results and limitations](#comparison).
 

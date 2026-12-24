@@ -145,3 +145,12 @@ if (comparison) {
   window.addEventListener("pageshow", selected);
   selected();
 }
+
+for (const button of all(".lab-controls button")) {
+  button.onclick = () => {
+    for (const item of all(".lab-controls button"))
+      item.setAttribute("aria-pressed", String(item === button));
+    for (const result of all("[data-result]"))
+      result.hidden = result.dataset.result !== button.dataset.input;
+  };
+}

@@ -1,3 +1,4 @@
+import { compare } from "./compare.mjs";
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { posix as path } from "node:path";
@@ -181,6 +182,15 @@ for (const page of catalog) page.html = render(page);
 const common = { catalog, repo, rev, esc, groups: Object.keys(groups) };
 const output = new Map();
 for (const page of catalog) output.set(page.url, layout(common, page));
+const plans = JSON.parse(read("benchmarks/provider_example.json"));
+const comparison = {
+  url: "compare.html",
+  title: "DepVoyage vs Graphify vs Repowise",
+  label: "Compare standalone checks and combined change analysis in an interactive five-repository benchmark.",
+};
+search.push([comparison.title, "Compare", comparison.url], ["Provider benchmarks", "Compare", "compare.html#benchmarks"]);
+output.set(comparison.url, layout(common, comparison,
+  compare(common, JSON.parse(read("benchmarks/comparison.json")), plans)));
 output.set(
   "index.html",
   layout(
@@ -190,7 +200,7 @@ output.set(
       common,
       tools.length,
       pages.get("CHANGELOG.md").headings[0],
-      JSON.parse(read("benchmarks/provider_example.json")),
+      plans,
     ),
   ),
 );

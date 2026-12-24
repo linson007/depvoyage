@@ -87,11 +87,8 @@ export function home({ repo, esc }, count, latest, comparison) {
           .join("")}
       </div>
     </div>
-    <div class="compare-links"><a href="providers.html#use-existing-exports">Connect your exports ${arrow}</a><a href="providers.html#how-the-plan-is-built">Trace the evidence ${arrow}</a></div>
+    <div class="compare-links"><a href="compare.html">Compare all six configurations ${arrow}</a><a href="providers.html#use-existing-exports">Connect your exports ${arrow}</a><a href="providers.html#how-the-plan-is-built">Trace the evidence ${arrow}</a></div>
     <small>Recorded without the optional TypeScript compiler. Enabling it also resolves the shipping call. The blocker comes from a reviewed rule in this example.</small>
-    <div class="failure"><h3>What if cancellation fails?</h3>
-    <p>In the sample trace, the warehouse request returns HTTP 504. A timeout log points to the same request. Following the endpoint back through the code reveals which order API could be affected.</p>
-    <a href="providers.html#trace-a-failure-back-to-the-order-api">Follow the failure across repositories ${arrow}</a></div>
   </section>
   <section class="wrap paths"><h2>Explore DepVoyage</h2>
   <div class="cards">${[
@@ -144,7 +141,7 @@ export function layout({ catalog, repo, rev, esc, groups }, page, landing) {
   const link = (url, label) => `<a ${current(url)} href="${url}">${esc(label)}</a>`;
   const brand =
     '<a class="brand" href="index.html"><img src="mark.svg" width="33" height="33" alt="">DepVoyage</a>';
-  const title = page ? esc(page.title) + " · DepVoyage" : "DepVoyage · Know what breaks before you build";
+  const title = landing && page ? esc(page.title) : page ? esc(page.title) + " · DepVoyage" : "DepVoyage · Know what breaks before you build";
   const nav = groups
     .map(
       (name) =>
@@ -154,7 +151,7 @@ export function layout({ catalog, repo, rev, esc, groups }, page, landing) {
           .join("")}</section>`,
     )
     .join("");
-  const description = page
+  const description = landing && page ? esc(page.label) : page
     ? esc(page.label) + " · DepVoyage documentation for developers and coding agents."
     : "Help AI coding agents trace changes and investigate failures across repositories and partner APIs through MCP. Works with Graphify and Repowise.";
   return `<!doctype html>
@@ -167,12 +164,12 @@ export function layout({ catalog, repo, rev, esc, groups }, page, landing) {
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header><div class="wrap top">${brand}<nav id="primary" aria-label="Main">
-${link("docs.html", "Docs")}${link("index.html#dashboard", "Dashboard")}${link("providers.html", "Integrations")}${link("system.html", "Architecture")}${link("public-benchmark.html", "Benchmarks")}${link("changelog.html", "Updates")}
+${link("docs.html", "Docs")}${link("index.html#dashboard", "Dashboard")}${link("compare.html", "Compare")}${link("providers.html", "Integrations")}${link("system.html", "Architecture")}${link("public-benchmark.html", "Benchmarks")}${link("changelog.html", "Updates")}
 </nav><button class="search" aria-label="Search documentation">${lens}<span>Search</span><kbd>/</kbd></button>
 <a class="github" href="${repo}">GitHub ${outward}</a>
 <button class="toggle" aria-label="Main menu" aria-expanded="false" aria-controls="primary">${icon('<path d="M3 5h18M3 12h18M3 19h18"/>', 22)}</button></div></header>
 ${
-  page
+  page && !landing
     ? `<main id="main" class="docs wrap">
 <aside class="sidebar"><button aria-expanded="false" aria-controls="directory">Browse guides <span>+</span></button><nav id="directory" aria-label="Guides">${nav}</nav></aside>
 <article><div class="byline"><span>${page.group}</span><a href="${repo}/blob/main/${page.file === "tools" ? "depvoyage/graph.py" : page.file}">View source ${outward}</a></div>${page.html}</article>

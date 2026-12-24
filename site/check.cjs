@@ -83,6 +83,20 @@ const { chromium } = require("playwright-core"),
       assert.equal(await result.getAttribute("data-mode"), mode);
       assert.equal(await result.locator("dd").nth(2).textContent(), String(count));
     }
+    await page.click('.compare-links a[href="compare.html"]');
+    await page.waitForURL("**/compare.html");
+    assert.equal(await page.locator('[data-result]:visible').getAttribute("data-result"), "combined");
+    for (const [mode, hits, endpoints] of [
+      ["graphify", 2, 0], ["repowise", 3, 0], ["native", 5, 3],
+      ["native+graphify", 6, 4], ["native+repowise", 5, 3], ["combined", 6, 4],
+    ]) {
+      await page.click(`[data-input="${mode}"]`);
+      const result = page.locator("[data-result]:visible");
+      assert.equal(await result.getAttribute("data-result"), mode);
+      assert.equal(await result.locator(".found").count(), hits);
+      assert.equal(await result.locator(".lab-title strong").textContent(), `${hits}/6 links · ${endpoints} endpoints`);
+    }
+    assert.deepEqual(await page.locator("#standalone td:nth-child(2)").allTextContents(), ["2/2", "3/4", "5/6"]);
     await page.click(".toggle");
     await page.click('nav a[href="docs.html"]');
     await page.click(".sidebar button");

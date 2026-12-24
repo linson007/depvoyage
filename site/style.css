@@ -1137,29 +1137,6 @@ label.source:hover,
   }
 }
 
-.failure {
-  border-top: 1px solid var(--line);
-  margin-top: 32px;
-  padding-top: 28px;
-}
-.failure h3 {
-  font-size: 25px;
-  letter-spacing: -0.03em;
-}
-.failure p {
-  color: var(--muted);
-  max-width: 78ch;
-  margin: 10px 0 14px;
-  line-height: 1.6;
-}
-.failure a {
-  color: var(--brand);
-  font-weight: 600;
-}
-.failure svg {
-  width: 16px;
-  vertical-align: middle;
-}
 .pitch .eyebrow {
   font: inherit;
   font-weight: 650;
@@ -1218,4 +1195,180 @@ label.source:hover,
   padding-top: 44px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.comparison-page {
+  max-width: 1050px;
+  padding-block: clamp(40px, 6vw, 88px);
+}
+.comparison-page h1 {
+  font-size: clamp(40px, 5.35vw, 62px);
+}
+.comparison-page h2 {
+  font-size: clamp(34px, 4vw, 46px);
+}
+.comparison-page :is(em, a) {
+  color: var(--brand);
+}
+.comparison-page a {
+  font-weight: 750;
+}
+.comparison-page a:hover {
+  text-decoration: underline;
+}
+.comparison-page p {
+  margin-top: 12px;
+  color: var(--muted);
+  max-width: 85ch;
+}
+.comparison-page .intro {
+  font-size: 19px;
+}
+.choices {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 30px;
+  margin-top: 36px;
+}
+.choices p {
+  margin-top: 5px;
+  font-size: 15px;
+}
+.comparison-page > section {
+  margin-top: 48px;
+  padding-top: 44px;
+  border-top: 1px solid var(--rule);
+}
+.comparison-page .table,
+.comparison-page #benchmarks h3,
+.lab {
+  margin-top: 24px;
+}
+.lab {
+  border-radius: 20px;
+  border: 1px solid var(--rule);
+  background: white;
+  overflow: hidden;
+}
+.lab-controls, .lab-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.lab-controls {
+  padding: 14px;
+  background: #eeedf7;
+}
+.lab-controls button {
+  flex: auto;
+  padding: 9px;
+  font-size: 14px;
+  font-weight: 750;
+  border-radius: 9px;
+}
+.lab-controls button:hover {
+  background: white;
+}
+.lab-controls button[aria-pressed=true] {
+  background: var(--brand);
+  color: white;
+}
+.lab section {
+  padding: clamp(16px, 3vw, 34px);
+}
+.lab-title strong, .lab .plan-count {
+  font-size: 14px;
+  font-weight: 750;
+  color: var(--brand);
+}
+.probe-map {
+  background: radial-gradient(#dedee9 1px, transparent 1px) center / 14px 14px;
+  padding: 18px 0;
+  margin: 16px 0;
+  text-align: center;
+}
+.probe-map ul {
+  padding: 0;
+  list-style: none;
+  margin: auto;
+  max-width: 380px;
+  width: 100%;
+}
+.probe-map li {
+  background: #f1f9f5;
+  border: 1px solid #a1d4bf;
+  border-radius: 10px;
+  padding: 7px;
+  font: 600 14px/1.6 var(--mono);
+  overflow-wrap: anywhere;
+}
+.probe-map small {
+  display: block;
+  color: #16634b;
+}
+.probe-map .missing {
+  background: var(--paper);
+  border: 1px dashed #9192a8;
+}
+.probe-map .missing, .missing small, .comparison-page .note {
+  color: var(--muted);
+  font-size: 14px;
+}
+.topic {
+  margin: 18px auto 0;
+  background: var(--ink);
+  color: white;
+  width: fit-content;
+  padding: 6px 20px;
+  border-radius: 24px;
+  font: 14px var(--mono);
+}
+.fork {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4%;
+  position: relative;
+  padding-top: 30px;
+}
+.fork:before {
+  content: "";
+  position: absolute;
+  inset: 14px 24% auto;
+  height: 16px;
+  border: 2px solid #aaa6c6;
+  border-bottom: none;
+  border-radius: 10px 10px 0 0;
+}
+.fork ul {
+  margin-top: 0;
+}
+.fork li + li, .topic {
+  position: relative;
+}
+.fork li + li {
+  margin-top: 14px;
+}
+.fork li + li:before, .topic:after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -15px;
+  height: 14px;
+  border-left: 2px solid #aaa6c6;
+}
+.topic:after {
+  top: 100%;
+}
+@media (min-width: 901px) and (max-width: 1160px) {
+  .top, .top nav { gap: 10px; font-size: 13px; }
+  .top .search :is(span, kbd) { display: none; }
+}
+@media (max-width: 700px) {
+  .choices { grid-template-columns: 1fr; gap: 16px; }
+  .lab-controls { display: grid; grid-template-columns: 1fr 1fr; }
+  .lab-controls button { font-size: 13px; padding: 6px 2px; }
+  .probe-map li, .probe-map small { font-size: 12px; }
+  .comparison-page :is(td, th) { min-width: auto; padding: 9px; white-space: normal; }
 }
