@@ -70,6 +70,7 @@ for (const file of files) {
 rmSync("dist", { recursive: true, force: true });
 mkdirSync("dist");
 const copy = (file, name) => copyFileSync(file, "dist/" + name);
+copy("../setup.md", "setup.md");
 for (const name of ["style.css", "app.js", "mark.svg"]) copy(name, name);
 for (const font of ["manrope", "newsreader"]) {
   const folder = "node_modules/@fontsource-variable/" + font + "/";

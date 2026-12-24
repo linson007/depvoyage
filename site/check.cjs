@@ -65,6 +65,10 @@ const { chromium } = require("playwright-core"),
     await page.waitForURL("**/docs.html#open-the-local-dashboard");
     assert.equal(await page.locator('article img[src="dashboard.png"]').count(), 1);
     await page.goto(base);
+    assert.match(await page.locator("#setup code").textContent(), /depvoyage\/setup\.md/);
+    const guide = await page.request.get(base + "setup.md");
+    assert.equal(guide.status(), 200);
+    assert.match(await guide.text(), /depvoyage init --yes --client codex/);
     await page.click(".carrier");
     assert.match(await page.textContent(".caption"), /Shipping/);
     for (const [button, mode, count] of [

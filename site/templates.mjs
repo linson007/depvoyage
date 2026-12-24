@@ -32,10 +32,14 @@ export function home({ repo, esc }, count, latest, comparison) {
       <div class="eyebrow"><span class="dot"></span> Your AI agent understands your code.</div>
       <h1>Does it know what your change <em>could break?</em></h1>
       <p>Before your agent writes code, give it a way to trace dependencies across repositories, check partner rules and find the teams that need to know.</p>
-      <div class="actions"><a class="cta" href="docs.html#quick-start">Get started ${arrow}</a><a class="secondary" href="#integrations">See the example ${arrow}</a></div>
+      <div class="actions"><a class="cta" href="docs.html#quick-start">Get started ${arrow}</a><a class="secondary" href="#dashboard">Try the demo ${arrow}</a></div>
     </div>
     ${network}
   </div>
+  <section class="wrap quick" id="setup">
+    <div><div class="eyebrow">Quick start</div><h2>Set it up in one line.</h2><p>Paste this into your coding agent inside your repository. Index locally and ask what a change could break. No API key required.</p><a href="docs.html#install-it-yourself">Install it yourself ${arrow}</a></div>
+    <div class="terminal"><div class="terminalbar">Agent prompt</div><pre><code>Read https://linson007.github.io/depvoyage/setup.md and set up DepVoyage in this repository.</code></pre></div>
+  </section>
   <div class="news"><div class="wrap"><strong>Latest update</strong><a href="changelog.html#${latest.id}">${esc(latest.label)} ${arrow}</a></div></div>
   <section class="wrap quick dashboard" id="dashboard" aria-labelledby="dashboard-title">
     <div>
@@ -88,13 +92,6 @@ export function home({ repo, esc }, count, latest, comparison) {
     <div class="failure"><h3>What if cancellation fails?</h3>
     <p>In the sample trace, the warehouse request returns HTTP 504. A timeout log points to the same request. Following the endpoint back through the code reveals which order API could be affected.</p>
     <a href="providers.html#trace-a-failure-back-to-the-order-api">Follow the failure across repositories ${arrow}</a></div>
-  </section>
-  <section class="wrap quick">
-    <div><div class="eyebrow">Quick start</div><h2>Try a real question.</h2><p>Try the open-source developer preview on a fictional order with Python 3.9 or later. A SQLite index keeps follow-up queries independent of the source checkouts.</p><a href="docs.html#install-from-this-checkout">Installation guide ${arrow}</a></div>
-    <div class="terminal"><div class="terminalbar">Terminal</div><pre><code>git clone ${repo}.git
-cd depvoyage
-python3 -m depvoyage index example
-python3 -m depvoyage query "partial order cancellation"</code></pre></div>
   </section>
   <section class="wrap paths"><h2>Explore DepVoyage</h2>
   <div class="cards">${[

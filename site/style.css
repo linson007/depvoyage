@@ -1214,3 +1214,8 @@ label.source:hover,
     padding: 42px 12px 12px;
   }
 }
+#setup pre {
+  padding-top: 44px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

@@ -1,4 +1,4 @@
-include engine.py gateway.py GATEWAY.md CONTRIBUTING.md SECURITY.md
+include setup.md engine.py gateway.py GATEWAY.md CONTRIBUTING.md SECURITY.md
 recursive-include tests *.py
 recursive-include benchmarks *.py *.json *.cjs
 recursive-include architecture *.md *.png

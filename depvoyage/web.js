@@ -4,7 +4,9 @@ const $ = (s) => document.querySelector(s),
   project = $("#project"),
   dialog = $("dialog");
 if (location.hash) {
-  sessionStorage.token = location.hash.slice(1);
+  const [token, initial] = location.hash.slice(1).split(":");
+  sessionStorage.token = token;
+  if (initial) localStorage.project = initial;
   history.replaceState(null, "", "/");
 }
 let key = localStorage.project || "demo",
@@ -226,6 +228,27 @@ function wireGraph() {
       }),
   );
 }
+function setupGuide() {
+  const hidden = localStorage["guide:" + key] === "done";
+  const steps = hidden
+    ? ""
+    : '<ol><li>' +
+      (key === "demo"
+        ? jump("repos", "Add a local repository") + " or run <code>depvoyage init</code> in your project."
+        : jump("repos", "Refresh after edits") + " or keep <code>depvoyage refresh --watch</code> running in your project.") +
+      "</li>" +
+      "<li>Check Index health below for skipped files and parser errors.</li>" +
+      "<li>" + jump("tools", "Copy your MCP configuration") +
+      (key === "demo" ? " for this sample." : " or run <code>depvoyage connect</code> with claude, codex or cursor.") +
+      " Reload the agent and ask it to run <code>index_status</code>.</li></ol>";
+  return panel(
+    hidden ? "Suggested questions" : "Get started",
+    steps + (info.suggestions.length ? "" : empty()) + info.suggestions.map(([question, filter]) =>
+      '<button class="link" data-filter="' + esc(filter) + '">' +
+      esc(question) + " →</button>").join(" "),
+    '<button class="link" id="guide">' + (hidden ? "Show setup" : "Dismiss setup") + "</button>",
+  );
+}
 function overview(items) {
   const s = info.status.native,
     c = info.counts;
@@ -264,6 +287,7 @@ function overview(items) {
         jump("impact", "Try impact analysis") +
         "</div>"
       : "") +
+    setupGuide() +
     '<div class="metrics">' +
     cards +
     '</div><div class="grid">' +
@@ -516,6 +540,11 @@ document.onclick = async (e) => {
   const d = b.dataset,
     token = serial;
   try {
+    if (b.id === "guide") {
+      const name = "guide:" + key;
+      localStorage[name] = localStorage[name] === "done" ? "" : "done";
+      await render();
+    }
     if (d.page) await render(d.page);
     if ("filter" in d) await render("links", d.filter);
     if (d.open) await select(d.open);

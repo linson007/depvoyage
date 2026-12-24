@@ -85,3 +85,9 @@ For a release, update the package version and changelog, build from a clean comm
 The Python 3.13 integration jobs install a hash-checked lock. When a language, identity, HTTP, regex or SCIP requirement changes, run the `uv pip compile` command in the header of `requirements/ci.lock` and commit the refreshed lock with the update. CI checks the expanded suite against an 80% line coverage floor. The package job runs targeted mypy checks on manifest, artifact, deployment and Git readers. Weekly dependency audits cover that integration lock and both npm lockfiles.
 
 Run `python3 -m benchmarks.benchmark_abstention` to check ambiguous package imports and same-path HTTP routes across 100 generated services. The four-label policy benchmark keeps expired policies in its original unknown category. Query results report expiration separately.
+
+## Publish to PyPI
+
+Configure the PyPI trusted publisher for project `depvoyage`, owner `linson007`, repository `depvoyage`, workflow `publish.yml` and environment `pypi`. For the first release use a pending publisher. Protect that GitHub environment with release reviewers and restrict deployments to reviewed version tags.
+
+After the tag passes CI, manually dispatch **Publish DepVoyage to PyPI** on the matching tag. The workflow checks the version, runs core tests, builds and tests the artifacts and publishes with short-lived credentials. Verify `uv tool install depvoyage` and `uv tool install --python 3.13 'depvoyage[languages]'` in isolated environments before replacing the Git install commands in README.md and setup.md.

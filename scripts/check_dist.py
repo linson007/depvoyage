@@ -18,6 +18,7 @@ def check(directory):
     with tarfile.open(source) as archive:
         files = {name.partition("/")[2] for name in archive.getnames()}
         for name in (
+            "setup.md",
             "tests/__init__.py",
             "tests/support.py",
             "benchmarks/incidents.json",
@@ -80,6 +81,11 @@ for asset in ('web.html', 'web.css', 'web.js', 'sample.jsonl', 'sample.incident.
         run("python", "-I", "-m", "depvoyage.providers", "--help")
         fixture = root / "example"
         shutil.copytree(Path(__file__).resolve().parents[1] / "example", fixture)
+        run("depvoyage", "init", "example", "--home", "state", "--yes", "--client", "codex")
+        run("depvoyage", "refresh", "example", "--home", "state")
+        run("depvoyage", "doctor", "example", "--home", "state")
+        config = json.loads(run("depvoyage", "connect", "--root", "example", "--home", "state", "--print"))
+        assert config["mcpServers"]["depvoyage"]["args"][-1] == "serve"
         for expected in (4, 0):
             result = json.loads(run("depvoyage", "--db", "check.sqlite", "index", "example"))
             if result["errors"] or result["reindexed"] != expected:

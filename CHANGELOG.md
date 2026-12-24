@@ -1,8 +1,8 @@
 # Project updates
 
-## Unreleased · Local dashboard and index format 32
+## v0.3.0 · Local dashboard and index format 32
 
-Start with `python3 -m depvoyage.web`. The [dashboard](README.md#open-the-local-dashboard) includes a commerce demo and private source search. Rebuild existing CLI indexes and replicas once. Path search and conflict detection now look beyond the first 50 facts. Review reports retain successful registry checks when another fails. Gateway audit records distinguish verified callers without recording raw subjects.
+[Set up your own project](README.md#quick-start) with `depvoyage init`, connect your agent and run `depvoyage web`. Use `doctor` to check coverage and `refresh --watch` to keep the local index updated. The [dashboard](README.md#open-the-local-dashboard) includes a commerce demo and private source search. Rebuild existing CLI indexes and replicas once. Path search and conflict detection now look beyond the first 50 facts. Review reports retain successful registry checks when another fails. Gateway audit records distinguish verified callers without recording raw subjects.
 
 This update adds direct package declarations, unique sibling Python imports, explicit incomplete searches, directory filters and optional filesystem caching. Gateway grants can limit tools and folders. Sync supports deployment groups, bounded telemetry batches and retry backoff.
 

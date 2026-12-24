@@ -6,6 +6,44 @@ DepVoyage gives coding agents a way to trace dependencies across repositories an
 
 [Project site](https://linson007.github.io/depvoyage/) · [Documentation](https://linson007.github.io/depvoyage/docs.html#quick-start) · [Project updates](CHANGELOG.md)
 
+## Quick start
+
+Run locally on macOS or Linux. No API key, hosted database or LLM is required. DepVoyage stores searchable source in a private SQLite index. Your connected agent can read the whole selected index.
+
+### Set it up in one line
+
+Open Claude Code, Codex, Cursor or another MCP agent in your trusted repository and paste this prompt.
+
+```text
+Read https://linson007.github.io/depvoyage/setup.md and set up DepVoyage in this repository.
+```
+
+For an unpublished checkout, use its local `setup.md` instead. The agent installs the CLI, indexes the project and sets up a project MCP entry. Reload your client and approve the server if prompted.
+
+### Install it yourself
+
+With Git and uv installed, run these commands in **your project**. The source install includes the optional language parsers.
+
+```sh
+uv tool install --python 3.13 'depvoyage[languages] @ git+https://github.com/linson007/depvoyage.git'
+depvoyage init
+depvoyage web
+```
+
+Choose your agent when prompted. If the command is missing, run `uv tool update-shell` and open a new shell. For a local build, [install from this checkout](#install-from-this-checkout). Python 3.9+ with SQLite FTS5 works for the core CLI. Use Python 3.13 for the language packages.
+
+### Ask your first question
+
+> Use DepVoyage index_status to check coverage. What could break if I change the function at my cursor? Cite files and lines and flag anything you cannot verify.
+
+Try a route, topic or field suggested by `init`. Open the dashboard to explore its connections.
+
+- **Multiple repositories** — Run `depvoyage init ~/projects` for a trusted parent directory. Run subsequent project commands from that directory or pass the same path. Without a path, commands use the nearest Git root or current folder.
+- **Health** — `depvoyage doctor` checks the local MCP server, reports skipped inputs and exits unsuccessfully on parse errors, an empty index or an unverifiable project configuration. Confirm the client connection separately by calling `index_status` in the agent.
+- **Refresh** — Run `depvoyage refresh` after edits or upgrades. Append `--watch` to `init` or `refresh` to recheck the working tree every minute until Ctrl+C. This reads supported files on each pass.
+- **Optional parsers** — Core installs offer parser setup when needed. Use `depvoyage init --yes --parsers install --client codex` in an isolated tool environment for unattended installation. `--yes` alone skips optional downloads and client prompts.
+- **Storage** — Project commands share the dashboard catalog in `~/.depvoyage/dashboard`. Pass `--home PATH` after each command to use another private directory. For standalone queries use the explicit database path shown by `depvoyage connect --print` with `depvoyage --db PATH query "…"`. The low-level `index` command keeps its own database.
+
 ## Open the local dashboard
 
 From this checkout, run the following command with Python 3.9+ and SQLite FTS5 on macOS or Linux. The sample workspace needs no package installation.
@@ -19,7 +57,7 @@ The browser opens a private loopback link. Keep the terminal running. If the bro
 1. In **Commerce demo**, select **Try impact analysis** and submit the example. Inspect the blocked warehouse release and the carrier call that still needs confirmation.
 2. Open **Incidents** and select the staging trace. Find the 504 and the source line that calls the warehouse. In **Dependency graph**, select a node for evidence or copy its ID to trace a path.
 3. Choose **Add repository** and enter a full local path. Use a parent directory containing several checkouts for cross-repository queries. Each added root has a separate index. Check **Index health** and **Skipped inputs** before trusting empty results.
-4. For Java, Kotlin, Go, JavaScript, TypeScript and YAML, use the [language environment](#quick-start) with Python 3.13 and run `.venv/bin/python -m depvoyage.web`. Reindex after source or parser changes.
+4. For Java, Kotlin, Go, JavaScript, TypeScript and YAML, use the [language environment](#follow-a-change-across-four-languages) with Python 3.13 and run `.venv/bin/python -m depvoyage.web`. Reindex after source or parser changes.
 5. **Integrations** provides the MCP configuration and imports Graphify or Repowise exports. Verify the export was built from the exact same files before attesting it. Repeat after changes.
 
 [![DepVoyage dashboard showing the order cancellation route, message topic, two consumers and their external calls](architecture/dashboard.png)](architecture/dashboard.png)
@@ -84,14 +122,13 @@ Graphify supplied a cross-file TypeScript call. Repowise corroborated three sele
 
 These results cover the relationships our adapters import from Graphify 0.9.132 and Repowise 0.65.0. They cannot rank the products overall. [See the raw and curated runs, provider-only results and limitations](architecture/PROVIDERS.md#comparison).
 
-## Quick start
+## Try the commerce demo
 
 The Python and Markdown example needs Python 3.9+ with SQLite. Run from the repository root.
 
 ```sh
 python3 -m depvoyage index example
 python3 -m depvoyage query "Allow partial order cancellation after confirmation"
-python3 -m unittest discover -v
 ```
 
 The example uses fictional checkouts. Two consumers subscribe to the same topic. The warehouse guide restricts releases to whole reservations. The carrier has no matching guide in these results.
@@ -114,7 +151,7 @@ python3 -m venv .venv
 .venv/bin/depvoyage --db ./demo-install.sqlite index example
 ```
 
-The installation provides `depvoyage`, `depvoyage-gateway` and `depvoyage-sync`. Use an absolute executable and database path in MCP configurations. Use the [editable setup](CONTRIBUTING.md#run-locally) when working on the code or adding the TypeScript compiler.
+The installation provides `depvoyage`, `depvoyage-web`, `depvoyage-gateway` and `depvoyage-sync`. Use an absolute executable and database path in MCP configurations. Use the [editable setup](CONTRIBUTING.md#run-locally) when working on the code or adding the TypeScript compiler.
 
 **Upgrading a checkout** Existing `engine.py` and `gateway.py` launch commands still work. Other Python modules moved under `depvoyage/`. For example, run `python3 -m depvoyage.sync` instead of `python3 sync.py`. Update imports to use the package prefix. Run tests from [tests](tests) with unittest discovery and benchmarks as modules such as `python3 -m benchmarks.benchmark_team`. Optional dependency lists moved under [requirements](requirements).
 
@@ -185,7 +222,9 @@ The [operations guide](architecture/OPERATIONS.md) covers deployment revision ch
 
 ## Connect a coding agent
 
-Set the paths in your MCP client's configuration to the interpreter, script and indexed database. Use a separate database for each source root.
+For a managed project, run one of `depvoyage connect claude`, `depvoyage connect codex` or `depvoyage connect cursor`. These write `.mcp.json`, `.codex/config.toml` or `.cursor/mcp.json` respectively. Existing conflicting entries are preserved. Keep machine-specific paths out of version control. Use Python 3.11+ to merge existing TOML. Other clients can use `depvoyage connect --print`. Reload and approve the server in your client. The agent launches `serve` over stdio.
+
+For the standalone demo, set the paths in your MCP client's configuration to the interpreter, script and indexed database. Use a separate database for each source root.
 
 ```json
 {

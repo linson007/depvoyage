@@ -698,11 +698,14 @@ def index_target(path, base=None, *, require_clone=False, report=None):
 def main():
     parser = argparse.ArgumentParser(prog="depvoyage", description=__doc__)
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
-    parser.add_argument("--db", type=Path, default=Path("dependencies.sqlite"))
+    parser.add_argument("--db", type=Path)
     parser.add_argument(
         "--allow", action="append", help="Restrict reads to a top-level directory (repeatable)"
     )
     actions = parser.add_subparsers(required=True, dest="action")
+    from depvoyage import onboarding
+
+    onboarding.register(actions)
     indexing = actions.add_parser("index")
     indexing.add_argument("root", type=Path)
     indexing.add_argument("--include", action="append", default=[], help="Re-enable a skipped directory name")
@@ -754,6 +757,14 @@ def main():
             )
     actions.add_parser("serve")
     args = parser.parse_args()
+    if getattr(args, "project_command", False):
+        if args.allow or args.db:
+            parser.error("Project commands use a private per-root index. Use --home after the command.")
+        try:
+            return onboarding.run(args)
+        except (ValueError, OSError, sqlite3.Error, subprocess.SubprocessError) as exc:
+            parser.error(str(exc))
+    args.db = args.db or Path("dependencies.sqlite")
     if args.action == "index":
         if args.allow:
             parser.error("--allow only applies to queries and serve")

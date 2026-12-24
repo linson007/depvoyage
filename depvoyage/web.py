@@ -1,11 +1,11 @@
-"""Private, single-user dashboard. Owns its indexes separately from the CLI."""
+"""Private, single-user dashboard. Shares managed indexes with project commands."""
 
 import argparse
+import fcntl
 import json
 import os
 import secrets
 import sqlite3
-import sys
 import threading
 import webbrowser
 from contextlib import closing
@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from depvoyage import engine, graph
+from depvoyage import engine, graph, onboarding
 
 HERE = Path(__file__).parent
 
@@ -70,24 +70,19 @@ def summary(db, path):
         """SELECT trace,environment,max(at) AS latest,count(*) records
         FROM incidents WHERE trace IS NOT NULL GROUP BY trace,environment ORDER BY latest DESC LIMIT 101""",
     )
-    launcher = HERE.parent / "engine.py"
-    command = (
-        [str(launcher)]
-        if (HERE.parent / "pyproject.toml").is_file() and launcher.is_file()
-        else ["-m", "depvoyage"]
-    )
     return dict(
         status=status,
         counts=counts,
         folders=services,
         traces=traces,
         coverage=graph.COVERAGE,
-        mcp={"command": sys.executable, "args": [*command, "--db", str(path), "serve"]},
+        mcp=onboarding.server(path),
+        suggestions=onboarding.suggestions(db),
     )
 
 
 class Workspace:
-    def __init__(self, home):
+    def __init__(self, home, demo=True):
         self.home = home.resolve()
         self.home.mkdir(mode=0o700, parents=True, exist_ok=True)
         if self.home.stat().st_mode & 0o077 or self.home.stat().st_uid != os.geteuid():
@@ -95,6 +90,8 @@ class Workspace:
         self.catalog = self.home / "repos.json"
         self.repos = json.loads(self.catalog.read_text()) if self.catalog.exists() else {}
         self.lock = threading.Lock()
+        if not demo:
+            return
         with TemporaryDirectory() as tmp:
             sample(Path(tmp))
             self.index("demo", Path(tmp))
@@ -107,8 +104,9 @@ class Workspace:
 
     def run(self, action, key="demo", value="", args=None):
         if action in ("add", "remove", "refresh"):
-            with self.lock:
-                repos = self.repos.copy()
+            with self.lock, (self.home / "catalog.lock").open("a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                repos = json.loads(self.catalog.read_text()) if self.catalog.exists() else {}
                 if action == "add":
                     root = Path(value).expanduser()
                     if not root.is_absolute():
@@ -127,6 +125,8 @@ class Workspace:
                 temp.replace(self.catalog)
                 self.repos = repos
                 return {"key": key}
+        if action == "summary" and self.catalog.exists():
+            self.repos = json.loads(self.catalog.read_text())
         if key != "demo" and key not in self.repos:
             raise ValueError("Repository unavailable. Switch projects.")
         path = self.home / (key + ".sqlite")
@@ -232,15 +232,20 @@ def main():
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--home", type=Path, default=Path.home() / ".depvoyage" / "dashboard")
     parser.add_argument("--no-browser", action="store_true")
-    args = parser.parse_args()
+    start(parser.parse_args())
+
+
+def start(args, key=None):
     try:
         server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     except OSError as exc:
-        parser.error(f"{exc}. Try --port 0 for a free port.")
+        raise SystemExit(f"{exc}. Try --port 0 for a free port.")
     with server:
         server.workspace = Workspace(args.home)
         server.token = secrets.token_urlsafe(32)
         url = f"http://127.0.0.1:{server.server_port}/#{server.token}"
+        if key:
+            url += ":" + key
         print(f"Open this private link on this computer\n{url}\nPress Ctrl+C to stop.", flush=True)
         if not args.no_browser:
             webbrowser.open(url)
