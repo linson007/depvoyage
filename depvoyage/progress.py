@@ -21,6 +21,7 @@ class IndexProgress:
         self.root = root
         self.expected = 0
         self.stack = []
+        self.active = {}
         self.count = self.done = 0
         self.last = 0
         self.live = False
@@ -30,6 +31,26 @@ class IndexProgress:
     def scanning(self, repo):
         self.expected += 1
         print(f"Scanning repository {repo if repo.parts else self.root.name}", flush=True)
+
+    def begin_batch(self, counts):
+        """Track interleaved worker results in checkout discovery order."""
+        self.started = monotonic()
+        for name, (_, total) in counts.items():
+            self.count += 1
+            repo = Repository(Path(name), self.count, self.started)
+            self.active[name] = repo
+            self.render("Indexing", repo)
+            if not total:
+                self.processed(name, 0, 0)
+
+    def processed(self, name, done, total):
+        repo = self.active[name]
+        repo.files = done
+        if done == total:
+            self.done += 1
+            self.render("Processed", self.active.pop(name))
+        elif self.terminal and monotonic() - self.last >= 0.25:
+            self.render("Indexing", repo, live=True)
 
     def directory(self, path, checkout):
         if self.started is None:

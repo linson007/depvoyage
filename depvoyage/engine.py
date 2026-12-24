@@ -13,6 +13,7 @@ from functools import partial
 from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import NamedTuple, Optional
 
 from depvoyage.packages import MANIFESTS
 from depvoyage import (
@@ -59,11 +60,13 @@ SKIP = {
 }
 
 
-def sources(root, skipped=None, skip=SKIP, *, on_repo=None, only=None, progress=None):
+def sources(
+    root, skipped=None, skip=SKIP, *, on_repo=None, only=None, progress=None, visit=None, subtree=None
+):
     def fail(error):
         raise error
 
-    for directory, dirs, names in os.walk(root, onerror=fail):
+    for directory, dirs, names in os.walk(subtree or root, onerror=fail):
         checkout = ".git" in dirs or ".git" in names
         if on_repo and checkout:
             on_repo(Path(directory).relative_to(root))
@@ -75,8 +78,10 @@ def sources(root, skipped=None, skip=SKIP, *, on_repo=None, only=None, progress=
         dirs[:] = sorted(set(dirs) - skip)
         if only is not None and Path(directory) == root:
             dirs[:] = [name for name in dirs if name in only]
-            if "." not in only:
-                continue
+        if visit:
+            visit(Path(directory), dirs, checkout)
+        if only is not None and Path(directory) == root and "." not in only:
+            continue
         for name in sorted(names):
             if supported(str((Path(directory) / name).relative_to(root))):
                 yield Path(directory) / name
@@ -107,6 +112,7 @@ def index(
     checkouts=(),
     progress=None,
     folder_selection=None,
+    job=None,
 ):
     only = None
     if folder_selection is not None:
@@ -184,7 +190,10 @@ def index(
     with db, ExitStack() as stack:
         groups = java_analysis.source_groups(java_groups)
         java_modules = groups or java_modules
-        db.execute("BEGIN IMMEDIATE")
+        if job is None:
+            db.execute("BEGIN IMMEDIATE")
+        else:
+            generation = db.execute("PRAGMA data_version").fetchone()
         if db.execute("SELECT 1 FROM metadata WHERE key='replica'").fetchone():
             raise ValueError("Published replicas are read-only. Refresh the original shards.")
         parsers = (
@@ -205,7 +214,6 @@ def index(
             if not profile.replace("-", "").replace("_", "").isalnum():
                 raise ValueError("Expected one Spring profile name")
             version += ":profile=" + profile
-        db.execute("INSERT OR REPLACE INTO metadata VALUES('spring_profile',?)", (profile or "",))
         version += f":py{sys.version_info.major}.{sys.version_info.minor}"
         if skip != SKIP:
             version += ":filters=" + hashlib.sha256(json.dumps(sorted(skip)).encode()).hexdigest()
@@ -245,10 +253,23 @@ def index(
         refresh_suffixes = set()
         populate_code = False
         old_metadata = dict(db.execute("SELECT key,value FROM metadata"))
+        stage = None
+        if job is not None:
+            from depvoyage.staging import Stage
+
+            if git_mode or compilers or profile or not code:
+                raise ValueError("Managed refresh requires a local source index")
+            stage = Stage(job, stack)
+            stage.prepare(db, root, skip, only, progress, old_metadata, version)
+            db.execute("BEGIN IMMEDIATE")
+            if generation != db.execute("PRAGMA data_version").fetchone():
+                raise ValueError("Another writer changed the index. Retry the refresh.")
+        db.execute("INSERT OR REPLACE INTO metadata VALUES('spring_profile',?)", (profile or "",))
         if (
             not git_mode
             and previous
             and previous[0] != version
+            and stage is None
             and old_metadata.get("filesystem_base") == base_version
         ):
             # Compiler evidence belongs to one language. Invalidate only those
@@ -307,28 +328,37 @@ def index(
             db.execute("DELETE FROM revisions")
             db.execute("DELETE FROM occurrences")
             db.execute("DELETE FROM changes_at_head")
-            changed, removed = refresh_files(
-                db,
-                root,
-                compilers,
-                java_modules,
-                skip,
-                fast,
-                refresh_suffixes,
-                populate_code,
-                progress=progress,
-                only=only,
-            )
+            if stage is not None:
+                changed, removed = stage.apply(db)
+            else:
+                changed, removed = refresh_files(
+                    db,
+                    root,
+                    compilers,
+                    java_modules,
+                    skip,
+                    fast,
+                    refresh_suffixes,
+                    populate_code,
+                    progress=progress,
+                    only=only,
+                )
 
         if changed or removed:
             if profile:
                 spring_links.apply_profile(db)
-            grpc_links.resolve(db)
-            http_links.resolve(db)
-            py_links.resolve_exports(db)
-            spring_links.resolve(db)
-            go_http.resolve(db)
-            deployment.resolve(db)
+            for family, resolve in (
+                ("rpc", grpc_links.resolve),
+                ("http", http_links.resolve),
+                ("python", py_links.resolve_exports),
+                ("spring", spring_links.resolve),
+                ("go", go_http.resolve),
+                ("deployment", deployment.resolve),
+            ):
+                if stage is None or family in stage.dirty:
+                    if job:
+                        job.update("Resolving " + family + " links")
+                    resolve(db)
         model_key = semantic.REVISION if embeddings else "disabled"
         if db.execute("SELECT value FROM metadata WHERE key='model'").fetchone() != (model_key,):
             db.execute("UPDATE chunks SET vector=NULL WHERE vector IS NOT NULL")
@@ -347,10 +377,15 @@ def index(
             "go_diagnostics": "enabled" if go else "disabled",
             "typescript_diagnostics": "enabled" if typescript else "disabled",
         }
+        if stage is not None:
+            metadata["checkout_times"] = stage.timestamps(metadata["refreshed_at"])
+            metadata["full_refresh"] = stage.full_refresh if job.targets else metadata["refreshed_at"]
         if folder_selection is not None:
             metadata["folder_selection"] = json.dumps(folder_selection)
         db.executemany("INSERT OR REPLACE INTO metadata VALUES(?,?)", metadata.items())
         errors = db.execute("SELECT path,error FROM files WHERE error IS NOT NULL").fetchall()
+        if job:
+            job.update("Committing")
     return {"reindexed": changed, "removed": removed, "errors": errors}
 
 
@@ -566,44 +601,37 @@ def store_compiled(db, files, analyze):
     return len(files)
 
 
-def store_file(db, path, data, digest, extra=(), *, gaps=None):
-    clear(db, path)
-    error = None
-    source = None
+class ParsedFile(NamedTuple):
+    source: Optional[str]
+    regions: list
+    ports: list
+    flows: list
+    records: list
+    settings: list
+    edges: list
+    error: Optional[str]
+
+
+def parse_file(path, data, extra=(), profile=None):
+    """Extract input facts without opening a database in a worker."""
+    error = source = None
+    regions, ports, flows, records, settings = [], [], [], [], []
     try:
         source = data.decode().replace("\r\n", "\n").replace("\r", "\n")
-        regions = []
-        ports = []
         if path.endswith(".incident.jsonl"):
             records = list(incidents.records(source))
-            db.executemany("INSERT INTO incidents VALUES(?,?,?,?,?,?,?)", ((path, *r) for r in records))
-            db.executemany(
-                "INSERT INTO excerpts VALUES(?,?,?)",
-                ((path, i, line) for i, line in enumerate(source.split("\n"), 1) if line.strip()),
-            )
-        flows = []
-        profile = None
-        if Path(path).name in (
-            "application.yml",
-            "application.yaml",
-            "application.properties",
-        ) or PROFILE_FILE.fullmatch(Path(path).name):
-            profile = db.execute("SELECT value FROM metadata WHERE key='spring_profile'").fetchone()[0]
         options = {"profile": profile} if profile else {}
         edges = extract(path, source, regions, ports, flows, **options)
-        db.executemany("INSERT INTO flows VALUES(?,?,?,?,?)", ((path, *f) for f in flows))
         if profile and edges and not deployment.manifest(path):
-            db.executemany("INSERT INTO spring_settings VALUES(?,?,?,?,?)", ((path, *edge) for edge in edges))
-            edges = []
+            settings, edges = edges, []
         edges.extend(extra)
         ports.extend(
             (dst, "http_route", src, n)
             for src, rel, dst, n in edges
             if rel == "handles" and dst.startswith("route:")
         )
-        if regions:
-            db.executemany("INSERT INTO regions VALUES(?,?,?,?,?)", ((path, *r) for r in regions))
     except (ValueError, SyntaxError, RecursionError, ImportError) as exc:
+        flows = []
         edges, ports, error = [], [], type(exc).__name__
         if isinstance(exc, SyntaxError):
             error += f" at line {exc.lineno or '?'}: {exc.msg[:180]}"
@@ -613,6 +641,35 @@ def store_file(db, path, data, digest, extra=(), *, gaps=None):
             error += f": missing parser {exc.name or 'dependency'}"
         elif isinstance(exc, json.JSONDecodeError):
             error += f" at line {exc.lineno}: {exc.msg[:180]}"
+    return ParsedFile(source, regions, ports, flows, records, settings, edges, error)
+
+
+def store_file(db, path, data, digest, extra=(), *, gaps=None):
+    profile = None
+    if Path(path).name in (
+        "application.yml",
+        "application.yaml",
+        "application.properties",
+    ) or PROFILE_FILE.fullmatch(Path(path).name):
+        profile = db.execute("SELECT value FROM metadata WHERE key='spring_profile'").fetchone()[0]
+    store_parsed(db, path, digest, parse_file(path, data, extra, profile), gaps)
+
+
+def store_parsed(db, path, digest, parsed, gaps=None):
+    clear(db, path)
+    source, regions, ports, flows, records, settings, edges, error = parsed
+    if source is not None and path.endswith(".incident.jsonl") and not error:
+        db.executemany("INSERT INTO incidents VALUES(?,?,?,?,?,?,?)", ((path, *r) for r in records))
+        db.executemany(
+            "INSERT INTO excerpts VALUES(?,?,?)",
+            ((path, i, line) for i, line in enumerate(source.split("\n"), 1) if line.strip()),
+        )
+    if flows:
+        db.executemany("INSERT INTO flows VALUES(?,?,?,?,?)", ((path, *f) for f in flows))
+    if settings:
+        db.executemany("INSERT INTO spring_settings VALUES(?,?,?,?,?)", ((path, *edge) for edge in settings))
+    if regions and not error:
+        db.executemany("INSERT INTO regions VALUES(?,?,?,?,?)", ((path, *r) for r in regions))
     if source is not None:
         context.add(db, path, source, regions)
     db.execute("INSERT INTO files VALUES(?,?,?)", (path, digest, error))

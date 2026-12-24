@@ -1,7 +1,7 @@
 """Optional Tree-sitter extractors. Match syntax, without executing builds."""
 
-from functools import lru_cache
 from pathlib import Path
+from threading import local
 
 from depvoyage.contracts import operation
 from depvoyage.extractors import VERBS, destination
@@ -20,8 +20,18 @@ REGION_TYPES = {
 }
 
 
-@lru_cache(maxsize=5)
+_parsers = local()
+
+
 def parser(language):
+    # Independent workspaces can parse on different dashboard threads.
+    cache = _parsers.__dict__
+    if language not in cache:
+        cache[language] = make_parser(language)
+    return cache[language]
+
+
+def make_parser(language):
     from tree_sitter import Language, Parser
 
     if language == "java":

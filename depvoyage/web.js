@@ -320,20 +320,87 @@ function overview(items) {
     )
   );
 }
+const watching = new Map();
+
+function jobControls(id, job) {
+  for (const button of document.querySelectorAll("[data-refresh],[data-remove]")) {
+    if ((button.dataset.refresh || button.dataset.remove) !== id) continue;
+    button.disabled = !!job;
+    if (button.dataset.repo === undefined) continue;
+    const repo = button.dataset.repo;
+    const counts = job?.counts?.[repo];
+    let text = "Reindex";
+    if (job && (!job.targets?.length || job.targets.includes(repo))) {
+      if (!counts || (!counts[0] && counts[1])) text = "Queued";
+      else if (counts[0] < counts[1]) text = counts.join(" / ");
+      else text = "Staged";
+    }
+    button.textContent = text;
+  }
+}
+
+async function watchJob(id, openAfter = null, startArgs = null) {
+  if (watching.has(id)) return;
+  const box = document.createElement("div");
+  box.className = "job";
+  $("#jobs").append(box);
+  const pending = { targets: startArgs?.repos || [] };
+  watching.set(id, pending);
+  jobControls(id, pending);
+  try {
+    if (startArgs) await api("start", startArgs, "", id);
+    while (true) {
+      const job = await api("job", {}, "", id);
+      if (job.state !== "running") {
+        if (job.state !== "completed") throw Error(job.phase || "Refresh status unavailable.");
+        if (openAfter === serial) await select(id);
+        else if (page === "repos" || (page === "home" && key === id)) await render(page);
+        break;
+      }
+      watching.set(id, job);
+      jobControls(id, job);
+      const counts = job.total && ["Applying changes", "Parsing"].includes(job.phase)
+        ? ` · ${job.done} / ${job.total}` : "";
+      const name = job.root.split("/").pop();
+      const target = job.targets.length ? " / " + job.targets.join(", ") : "";
+      box.innerHTML = `<div class="row"><div><b>${esc(name + target)}</b> · ${esc(job.phase + counts)}</div>
+        <button data-cancel="${id}" data-job="${job.id}" ${job.cancelling || job.phase === "Committing" ? "disabled" : ""}>${job.cancelling ? "Cancelling…" : "Cancel"}</button></div>
+        <progress aria-label="Indexing progress" ${counts ? `value="${job.done}" max="${job.total}"` : ""}></progress>`;
+      await new Promise((resolve) => setTimeout(resolve, 750));
+    }
+  } catch (err) {
+    fail(err);
+  } finally {
+    box.remove();
+    watching.delete(id);
+    jobControls(id, null);
+  }
+}
+
+function followJobs() {
+  for (const [id, job] of watching) jobControls(id, job);
+  if (info.job?.state === "running") watchJob(key);
+  for (const [id, details] of Object.entries(info.workspaces || {})) {
+    if (details.job?.state === "running") watchJob(id);
+  }
+}
+
 function checkoutList(id) {
-  const { unavailable, repositories, indexed } = info.workspaces[id];
+  const { unavailable, repositories, indexed, times } = info.workspaces[id];
   if (unavailable) return note("Index unavailable. Try reindexing this workspace.", "warn");
   if (!repositories) return "<p>Reindex this workspace to see its Git repositories.</p>";
   const entries = Object.entries(repositories);
-  const stamp = indexed ? "<p>Last indexed " + esc(new Date(indexed).toLocaleString()) + "</p>" : "";
+  const stamp = indexed ? "<p>Last full refresh " + esc(new Date(indexed).toLocaleString()) + "</p>" : "";
   if (!entries.length) return stamp + "<p>No Git checkouts in the indexed selection. See Overview for indexed folders.</p>";
   return stamp + `<details open><summary>${entries.length} Git ${entries.length === 1 ? "repository" : "repositories"}</summary>
     <div class="checkouts">${entries.map(([path, { files, errors }]) => {
       const status = errors
         ? badge(errors + (errors === 1 ? " error" : " errors"), "bad")
         : files ? badge("Indexed", "good") : badge("No supported files");
-      return `<div class="row list"><b>${esc(path === "." ? label(id) + " (root)" : path)}</b>
-        <span>${esc(files)} ${files === 1 ? "file" : "files"}　${status}</span></div>`;
+      return `<div class="row list"><div><b>${esc(path === "." ? label(id) + " (root)" : path)}</b>
+        ${times?.[path] ? `<p>Last indexed ${esc(new Date(times[path]).toLocaleString())}</p>` : ""}</div>
+        <span>${esc(files)} ${files === 1 ? "file" : "files"}　${status}
+          <button data-refresh="${id}" data-repo="${esc(path)}" aria-label="Reindex ${esc(path)}">Reindex</button></span></div>`;
     }).join("")}</div></details>`;
 }
 function workspaces() {
@@ -349,7 +416,7 @@ function workspaces() {
       Object.entries(info.repos)
         .map(
           ([id, path]) =>
-            `<div class="list"><div class="row"><div><b>${esc(label(id))}</b><p>${esc(path)}</p></div><div><button data-open="${id}">Open</button> <button data-refresh="${id}">Reindex</button> <button data-remove="${id}">Remove</button></div></div>${checkoutList(id)}</div>`,
+            `<div class="list"><div class="row"><div><b>${esc(label(id))}</b><p>${esc(path)}</p></div><div><button data-open="${id}">Open</button> <button data-refresh="${id}">Reindex all</button> <button data-remove="${id}">Remove</button></div></div>${checkoutList(id)}</div>`,
         )
         .join("") ||
         "<p>Start with the commerce demo or add your first local folder above.</p>",
@@ -530,6 +597,7 @@ async function render(id = "home", filter = "") {
       : "") +
     body +
     '<div id="results"></div>';
+  followJobs();
   wireGraph();
   if (id === "search") $("form input").focus();
 }
@@ -577,14 +645,15 @@ document.onclick = async (e) => {
       if (d.remove === key) await select("demo");
       else await render("repos");
     }
+    if (d.cancel) {
+      b.disabled = true;
+      await api("cancel", {}, d.job, d.cancel);
+      b.textContent = "Cancelling…";
+    }
     if (d.refresh) {
       b.disabled = true;
-      b.textContent = "Indexing…";
-      await api("refresh", {}, "", d.refresh);
-      if (token === serial) {
-        if (page === "repos") await render("repos");
-        else await select(d.refresh);
-      }
+      const args = d.repo === undefined ? {} : { repos: [d.repo] };
+      watchJob(d.refresh, null, args);
     }
     if (d.copy) {
       await navigator.clipboard.writeText(d.copy);
@@ -667,8 +736,8 @@ document.onsubmit = async (e) => {
   $("#results").innerHTML = "";
   try {
     if (id === "add") {
-      const r = await api("add", {}, a.path);
-      if (token === serial) await select(r.key);
+      const r = await api("start_add", {}, a.path);
+      await watchJob(r.key, token);
     }
     if (["graphify", "repowise"].includes(id)) {
       const result = await api(

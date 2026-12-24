@@ -12,7 +12,7 @@ from contextlib import closing
 from pathlib import Path
 from time import monotonic, sleep
 
-from depvoyage import engine, folders
+from depvoyage import engine, folders, jobs
 from depvoyage.json_util import unique
 from depvoyage.progress import IndexProgress
 
@@ -387,7 +387,16 @@ def register(actions):
                 "--yes", action="store_true", help="Skip prompts, install parsers only with --parsers install"
             )
             cmd.add_argument("--parsers", choices=["ask", "install", "skip"], default="ask")
+        if name == "refresh":
+            cmd.add_argument(
+                "--repo",
+                action="append",
+                help="Refresh an indexed checkout by relative path (repeatable, . for root)",
+            )
         if name in ("init", "refresh"):
+            cmd.add_argument(
+                "--parallel", type=int, metavar="N", help="Parsing workers (1–16, automatic by default)"
+            )
             cmd.add_argument("--watch", action="store_true", help="Refresh every 60 seconds until Ctrl+C")
         if name == "web":
             cmd.add_argument("--port", type=int, default=8765)
@@ -416,6 +425,7 @@ def run(args):
         if args.root and not key:
             raise ValueError("Run depvoyage init for this directory first.")
         return web.start(args, key)
+    options = {"repos": getattr(args, "repo", None) or [], "parallel": getattr(args, "parallel", None)}
     if args.action == "init":
         print(f"Indexing {root} with searchable source stored in {workspace.home}", flush=True)
         selection = folders.choose(root, args, workspace.selection(key) if key else None)
@@ -426,14 +436,19 @@ def run(args):
         workspace.progress = IndexProgress(root)
         parsers(root, args, selection, workspace.progress)
         started = monotonic()
-        key = workspace.add(root, selection)["key"]
+        key = workspace.add(root, selection, args.parallel)["key"]
         duration = monotonic() - started
     if not key:
         raise ValueError(f"No dashboard index for {root}. Run depvoyage init.")
     path = workspace.home / (key + ".sqlite")
     if args.action == "refresh":
         workspace.progress = IndexProgress(root)
-        workspace.run("refresh", key)
+        try:
+            workspace.run("refresh", key, args=options)
+        except jobs.Busy as exc:
+            if not args.watch:
+                raise
+            print("Skipped refresh:", exc, flush=True)
     if not path.is_file():
         raise ValueError("Index missing. Run depvoyage refresh.")
     config = server(path)
@@ -481,7 +496,11 @@ def run(args):
             while True:
                 sleep(60)
                 workspace.progress = IndexProgress(root)
-                workspace.run("refresh", key)
+                try:
+                    workspace.run("refresh", key, args=options)
+                except jobs.Busy as exc:
+                    print("Skipped refresh:", exc, flush=True)
+                    continue
                 print("Refreshed", root, flush=True)
         except KeyboardInterrupt:
             pass

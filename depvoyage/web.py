@@ -3,6 +3,7 @@
 import argparse
 import fcntl
 import json
+import logging
 import os
 import secrets
 import sqlite3
@@ -13,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from depvoyage import engine, folders, graph, onboarding
+from depvoyage import engine, folders, graph, jobs, onboarding
 
 HERE = Path(__file__).parent
 
@@ -90,7 +91,6 @@ class Workspace:
             raise ValueError("Use a private dashboard directory (mode 700)")
         self.catalog = self.home / "repos.json"
         self.repos = json.loads(self.catalog.read_text()) if self.catalog.exists() else {}
-        self.lock = threading.Lock()
         if not demo:
             return
         with TemporaryDirectory() as tmp:
@@ -103,11 +103,12 @@ class Workspace:
             with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
                 metadata = dict(
                     db.execute(
-                        "SELECT key,value FROM metadata WHERE key IN ('refreshed_at','checkout_stats')"
+                        "SELECT key,value FROM metadata WHERE key IN ('refreshed_at','checkout_stats','checkout_times','full_refresh')"
                     )
                 )
                 return {
-                    "indexed": metadata.get("refreshed_at"),
+                    "indexed": metadata.get("full_refresh", metadata.get("refreshed_at")),
+                    "times": json.loads(metadata.get("checkout_times", "{}")),
                     "repositories": json.loads(metadata.get("checkout_stats", "null")),
                 }
         except (sqlite3.Error, ValueError):
@@ -118,46 +119,118 @@ class Workspace:
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
             return folders.saved(db)
 
-    def index(self, key, root, selection=None):
+    def index(self, key, root, selection=None, job=None):
         if not root.is_dir() or root == root.parent:
             raise ValueError("Choose an existing project directory.")
         path = self.home / (key + ".sqlite")
         if selection is None:
             selection = (self.selection(key) or {}) if path.exists() else {}
-        with closing(sqlite3.connect(path)) as db:
-            return engine.index(db, root, code=True, progress=self.progress, folder_selection=selection)
+        with jobs.writer(path) as db:
+            if job:
+                db.set_progress_handler(job.interrupted, 10000)
+            return engine.index(
+                db, root, code=True, progress=self.progress, folder_selection=selection, job=job
+            )
 
     def run(self, action, key="demo", value="", args=None):
-        return self._run(action, key, value, args)
+        if args is not None and not isinstance(args, dict):
+            raise ValueError("Invalid request arguments.")
+        try:
+            return self._run(action, key, value, args or {})
+        except sqlite3.OperationalError as exc:
+            if jobs.busy(exc):
+                raise jobs.Busy("Workspace index is busy. Retry after the current update.") from exc
+            raise
 
-    def add(self, root, selection):
-        return self._run("add", value=str(root), selection=selection)
+    def add(self, root, selection, parallel=None):
+        return self.change("add", None, str(root), {"parallel": parallel}, selection)
 
-    def _run(self, action, key="demo", value="", args=None, selection=None):
-        if action in ("add", "remove", "refresh"):
-            with self.lock, (self.home / "catalog.lock").open("a") as lock:
-                fcntl.flock(lock, fcntl.LOCK_EX)
-                repos = json.loads(self.catalog.read_text()) if self.catalog.exists() else {}
-                if action == "add":
-                    root = Path(value).expanduser()
-                    if not root.is_absolute():
-                        raise ValueError("Enter the full path, for example ~/projects/shop.")
-                    root = root.resolve()
-                    key = next((k for k, v in repos.items() if v == str(root)), secrets.token_hex(12))
-                    repos[key] = str(root)
-                if key not in repos:
-                    raise ValueError("Select a local repository.")
-                if action == "remove":
-                    del repos[key]
-                else:
-                    self.index(key, Path(repos[key]), selection)
-                temp = self.catalog.with_suffix(".tmp")
-                temp.write_text(json.dumps(repos))
-                temp.replace(self.catalog)
-                self.repos = repos
+    def catalog_entries(self):
+        return json.loads(self.catalog.read_text()) if self.catalog.exists() else {}
+
+    def publish(self, key, root):
+        # Never wait for a workspace lock or parse files while holding this lock.
+        with (self.home / "catalog.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            repos = self.catalog_entries()
+            if root is None:
+                del repos[key]
+            else:
+                repos[key] = str(root)
+            temp = self.catalog.with_suffix(".tmp")
+            temp.write_text(json.dumps(repos))
+            temp.replace(self.catalog)
+            self.repos = repos
+
+    def change(self, action, key, value, args, selection=None):
+        adding = action in ("add", "start_add")
+        if adding:
+            root = Path(value).expanduser()
+            if not root.is_absolute():
+                raise ValueError("Enter the full path, for example ~/projects/shop.")
+            root = onboarding.root_for(root)
+            if args.get("repos"):
+                raise ValueError("Select repositories only when refreshing an existing workspace.")
+        else:
+            repos = self.catalog_entries()
+            if key not in repos:
+                raise ValueError("Select a local workspace.")
+            root = Path(repos[key])
+        lock = jobs.acquire(self.home, root)
+        try:
+            repos = self.catalog_entries()
+            if adding:
+                key = next((k for k, v in repos.items() if v == str(root)), secrets.token_hex(12))
+            elif repos.get(key) != str(root):
+                raise ValueError("Workspace removed. Reload the dashboard.")
+            if action == "remove":
+                self.publish(key, None)
+                lock.close()
                 return {"key": key}
-        if action == "summary" and self.catalog.exists():
-            self.repos = json.loads(self.catalog.read_text())
+            job = jobs.Job(self.home, root, key, args)
+            background = action in ("start", "start_add")
+
+            def execute():
+                with lock:
+                    try:
+                        self.index(key, root, selection, job)
+                        if adding:
+                            self.publish(key, root)
+                    except (Exception, KeyboardInterrupt) as exc:
+                        if isinstance(exc, (jobs.Cancelled, KeyboardInterrupt)) or job.stopped:
+                            error = jobs.Cancelled("Refresh cancelled. The previous index is unchanged.")
+                        elif isinstance(exc, sqlite3.Error) and jobs.busy(exc):
+                            error = jobs.Busy("Workspace index is busy. Retry after the current update.")
+                        else:
+                            error = exc
+                        job.update(str(error), "cancelled" if isinstance(error, jobs.Cancelled) else "failed")
+                        if not background:
+                            if isinstance(exc, KeyboardInterrupt):
+                                raise
+                            raise error
+                        if not isinstance(error, jobs.Cancelled):
+                            logging.exception("Workspace refresh failed")
+                    else:
+                        job.update("Index updated", "completed")
+
+            if background:
+                threading.Thread(target=execute, name="refresh-" + key, daemon=False).start()
+            else:
+                execute()
+            return {"key": key, "id": job.data["id"]}
+        except BaseException:
+            lock.close()
+            raise
+
+    def _run(self, action, key, value, args):
+        if action in ("add", "remove", "refresh", "start", "start_add"):
+            return self.change(action, key, value, args)
+        if action == "job":
+            return jobs.status(self.home, key)
+        if action == "cancel":
+            return jobs.cancel(self.home, key, value)
+        if action in ("summary", "import"):
+            self.repos = self.catalog_entries()
         if key != "demo" and key not in self.repos:
             raise ValueError("Workspace unavailable. Switch workspaces.")
         path = self.home / (key + ".sqlite")
@@ -167,14 +240,19 @@ class Workspace:
             artifact = Path(value).expanduser()
             if not artifact.is_absolute() or not artifact.is_file():
                 raise ValueError("Provide a full path to a local JSON export.")
-            with self.lock, closing(sqlite3.connect(path)) as db:
+            with jobs.acquire(self.home, self.repos[key]), jobs.writer(path) as db:
                 return ingest(db, args["provider"], artifact, attest=args.get("attest") is True)
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
             db.execute("BEGIN")
             if action == "summary":
                 result = dict(summary(db, path), repos=self.repos)
-                if isinstance(args, dict) and args.get("workspaces"):
-                    result["workspaces"] = {k: self.workspace_details(k) for k in result["repos"]}
+                if key != "demo":
+                    result["job"] = jobs.status(self.home, key)
+                if args.get("workspaces"):
+                    result["workspaces"] = {
+                        k: dict(self.workspace_details(k), job=jobs.status(self.home, k))
+                        for k in result["repos"]
+                    }
                 return result
             if action in ("links", "api"):
                 clause = ""

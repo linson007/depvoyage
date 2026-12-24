@@ -80,15 +80,26 @@ async function check() {
       fs.writeFileSync(path.join(workspace, repo, "main.py"), "pass");
     }
     fs.cpSync(path.join(root, "example"), path.join(workspace, "examples"), { recursive: true });
+    // Exercise automatic process-pool parsing in a background dashboard job.
+    for (let i = 0; i < 128; i++) {
+      fs.writeFileSync(path.join(workspace, "examples", "fixture" + i + ".py"), "pass");
+    }
     await page.fill("form input", workspace);
     await click("form button");
     await click("[data-refresh]");
     await page.waitForSelector(".canvas");
     await route("repos");
+    await page.locator('[data-repo="api"]:enabled').waitFor();
     assert.deepEqual(await page.locator(".checkouts b").allTextContents(), repos);
     fs.writeFileSync(path.join(workspace, "api", "extra.py"), "pass");
-    await click("[data-refresh]");
+    fs.writeFileSync(path.join(workspace, "batch", "extra.py"), "pass");
+    await click('[data-repo="api"]');
     await page.locator(".checkouts").getByText(/2 files/).waitFor();
+    assert.equal(await page.locator(".checkouts").getByText(/1 file/).count(), 2);
+    await click("[data-refresh]:not([data-repo])");
+    await page.locator(".checkouts").getByText(/2 files/).nth(1).waitFor();
+    await page.setViewportSize({ width: 390, height: 840 });
+    assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
     page.on("dialog", (d) => d.accept());
     await click("[data-remove]");
     await page.waitForSelector(".canvas");

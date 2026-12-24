@@ -1,5 +1,13 @@
 # Project updates
 
+## v0.7.0 · Background indexing and selective refresh
+
+[Refresh individual repositories](README.md#refresh-individual-repositories) with `depvoyage refresh --repo api --repo consumer` or choose **Reindex** beside a checkout in **Manage → Workspaces**. Track progress, cancel a refresh before commit, and browse the last committed index while processing continues.
+
+Separate workspaces can refresh concurrently. Each workspace stages changes with parallel parsing, then updates affected links in one transaction. Pass `--parallel 4` to choose the worker count. Managed indexes now use SQLite WAL, so keep the dashboard directory on a local disk.
+
+After upgrading, restart dashboard, watch and MCP processes and run `depvoyage refresh` once from each workspace root.
+
 ## v0.6.0 · Workspace repositories in the dashboard
 
 Open **Manage → Workspaces** to see the Git repositories in each shared index, their file counts and errors, and the last workspace refresh time. Nested checkouts count their own files. After upgrading, restart the dashboard and click **Reindex** once for each existing workspace to populate the list. Your saved folder selection stays in place.

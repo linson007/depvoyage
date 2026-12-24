@@ -511,3 +511,28 @@ input[type="checkbox"] {
   width: auto;
   accent-color: var(--accent);
 }
+.job {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 18px;
+  margin-bottom: 16px;
+  overflow-wrap: anywhere;
+}
+.job progress {
+  display: block;
+  margin-top: 8px;
+  height: 6px;
+  width: 100%;
+  accent-color: var(--accent);
+}
+.job button,
+.checkouts button {
+  font-size: 13px;
+  padding: 5px 10px;
+  margin-left: 10px;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.65;
+}

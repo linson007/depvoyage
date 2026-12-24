@@ -96,6 +96,25 @@ The private index remembers your choice for future `init`, `refresh`, watch and 
 depvoyage init ~/projects --yes --repos-only --client codex
 ```
 
+## Refresh individual repositories
+
+Run commands from the workspace root, or pass the parent directory to `refresh`. Names are the relative Git checkout paths shown under **Manage → Workspaces**. Use `.` for a checkout at the workspace root.
+
+```sh
+depvoyage refresh --repo api
+depvoyage refresh --repo api --repo consumer --parallel 4
+depvoyage refresh --parallel 4
+depvoyage refresh --repo batch --watch
+```
+
+A selective refresh applies additions, edits and deletions to the selected checkouts. Nested checkouts stay independent. Other repositories keep their last committed content, even if their working trees have changed. Affected link types are recalculated across the shared index. Refresh all repositories after changing checkout layout, updating parsers or editing loose workspace files. Skipped input totals are from the last full scan.
+
+In the dashboard, choose **Reindex** beside a repository or **Reindex all** on a workspace. You can browse the previous index while the job runs, follow its progress and cancel before commit. Cancellation is cooperative and may wait for an active file or database operation. Use Ctrl+C in the CLI. A cancelled or failed refresh preserves the previous committed index. Individual parse errors are recorded in a successful refresh and replace that file’s previous facts.
+
+**Concurrency and storage** You can refresh separate workspaces at the same time. One job at a time updates each workspace, including CLI and dashboard jobs. Watch mode skips a busy cycle. Parsing uses one worker for small scans and up to four for 128 or more files by default. Choose 1–16 workers with `--parallel` on `init` or `refresh`. Allow temporary disk space for the changed source, extracted facts and SQLite journal.
+
+Keep the private dashboard directory on a local disk. Managed indexes use SQLite WAL for concurrent readers. After upgrading, restart old dashboard and watch processes. If a reader blocks the first journal conversion, close it and run `depvoyage refresh` once. Keep the database and SQLite sidecar files together. Long-running readers can delay journal cleanup.
+
 ## Open the local dashboard
 
 After [installing DepVoyage](#install-it-yourself), run this command from your project folder. You can explore the built-in Commerce demo without indexing a repository.
