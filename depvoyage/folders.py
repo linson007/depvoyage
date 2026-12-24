@@ -76,7 +76,7 @@ def choose(root, args, previous):
     return {"only": sorted(choices)}
 
 
-def pick(labels, checked):
+def pick(labels, checked, *, title="Select what to index", optional=False, notes=()):
     if sys.stdout.isatty() and os.environ.get("TERM") not in (None, "", "dumb"):
         try:
             import curses
@@ -84,15 +84,20 @@ def pick(labels, checked):
             pass
         else:
             try:
-                return curses.wrapper(menu, labels, checked.copy())
+                return curses.wrapper(menu, labels, checked.copy(), title, optional, notes)
             except curses.error:
                 pass
-    print("Select what to index")
+    print(title)
+    for note in notes:
+        print(note)
     options = {str(i): name for i, name in enumerate(labels, 1)}
     for number, (name, label) in enumerate(labels.items(), 1):
         print(f"{number}. [{'x' if name in checked else ' '}] {label}")
     while True:
-        reply = input("Enter to accept, a for all, or list numbers to include (e.g. 1,3): ").strip()
+        hint = "Enter or S to skip" if optional else "Enter to accept"
+        reply = input(f"{hint}, A for all, or list numbers to include (e.g. 1,3): ").strip()
+        if optional and reply.lower() == "s":
+            return set()
         if not reply:
             return checked
         if reply.lower() == "a":
@@ -102,23 +107,27 @@ def pick(labels, checked):
             return {options[n] for n in numbers}
 
 
-def menu(screen, labels, checked):
+def menu(screen, labels, checked, title, optional, notes):
     import curses
 
     names = list(labels)
     cursor = 0
     while True:
         height, width = screen.getmaxyx()
-        if height < 5 or width < 24:
+        if height < 5 + len(notes) or width < 24:
             raise curses.error()
         screen.erase()
-        screen.addnstr(0, 0, f"Select what to index ({len(checked)}/{len(names)})", width - 1)
-        start = max(0, cursor - height + 4)
-        for row, name in enumerate(names[start : start + height - 3], 1):
+        screen.addnstr(0, 0, f"{title} ({len(checked)}/{len(names)})", width - 1)
+        for row, note in enumerate(notes, 1):
+            screen.addnstr(row, 0, note, width - 1)
+        visible = height - 3 - len(notes)
+        start = max(0, cursor - visible + 1)
+        for row, name in enumerate(names[start : start + visible], 1 + len(notes)):
             line = f"[{'x' if name in checked else ' '}] {labels[name]}"
             screen.addnstr(row, 0, line, width - 1, curses.A_REVERSE if name == names[cursor] else 0)
         screen.addnstr(height - 2, 0, "Up/down move   Space toggle   A all   N none", width - 1)
-        screen.addnstr(height - 1, 0, "Enter continue   Q cancel", width - 1)
+        footer = "Enter continue   S skip" if optional else "Enter continue   Q cancel"
+        screen.addnstr(height - 1, 0, footer, width - 1)
         key = screen.getch()
         if key in (curses.KEY_UP, ord("k")):
             cursor = (cursor - 1) % len(names)
@@ -130,7 +139,9 @@ def menu(screen, labels, checked):
             checked.update(names)
         elif key in (ord("n"), ord("N")):
             checked.clear()
+        elif optional and key in (ord("s"), ord("S"), ord("q"), ord("Q"), 27):
+            return set()
         elif key in (ord("q"), ord("Q"), 27):
             raise ValueError("Folder selection cancelled.")
-        elif key in (10, 13, curses.KEY_ENTER) and checked:
+        elif key in (10, 13, curses.KEY_ENTER) and (checked or optional):
             return checked

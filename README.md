@@ -30,7 +30,7 @@ depvoyage init
 depvoyage web
 ```
 
-If you see a [folder picker](#choose-what-to-index), confirm what to include before choosing your agent. If the command is missing, run `uv tool update-shell` and open a new shell. For a local build, [install from this checkout](#install-from-this-checkout). Python 3.9+ with SQLite FTS5 works for the core CLI. For Java, Kotlin, Go, JavaScript, TypeScript or YAML, replace the first command with `uv tool install --python 3.13 'depvoyage[languages]'` to include the parsers.
+If you see a [folder picker](#choose-what-to-index), confirm what to include before [choosing your assistants](#connect-a-coding-agent). If the command is missing, run `uv tool update-shell` and open a new shell. For a local build, [install from this checkout](#install-from-this-checkout). Python 3.9+ with SQLite FTS5 works for the core CLI. For Java, Kotlin, Go, JavaScript, TypeScript or YAML, replace the first command with `uv tool install --python 3.13 'depvoyage[languages]'` to include the parsers.
 
 ### Ask your first question
 
@@ -73,7 +73,7 @@ Select what to index (2/4)
 
 Move with the arrow keys and press **Space** to toggle a row. **A** selects all, **N** clears the list, **Enter** confirms and **Q** cancels. Basic terminals offer a numbered prompt. Each selected folder includes its subfolders. If there are no immediate checkouts, everything starts selected. Inside a Git checkout, the first run uses the full project without opening the picker.
 
-The CLI prints `Scanning repository api` while detecting languages and `Indexing repository api` while processing files. Check the final file count and parse errors. Skipped folders do not trigger parser installation prompts.
+The CLI scans for languages, then reports progress for each Git checkout. For example, `Processed repository api [1/2] · 340 files · 2.1s` means the first checkout has been processed. The percentage tracks completed repositories. A large checkout can take longer than several small ones. Nested checkout files count toward the innermost repository. Loose files contribute to the workspace total. Check the final file count and parse errors. Skipped folders do not trigger parser installation prompts.
 
 #### Change a saved selection
 
@@ -276,7 +276,26 @@ The [operations guide](architecture/OPERATIONS.md) covers deployment revision ch
 
 ## Connect a coding agent
 
-For a managed project, run one of `depvoyage connect claude`, `depvoyage connect codex` or `depvoyage connect cursor`. These write `.mcp.json`, `.codex/config.toml` or `.cursor/mcp.json` respectively. Existing conflicting entries are preserved. Keep machine-specific paths out of version control. Use Python 3.11+ to merge existing TOML. Other clients can use `depvoyage connect --print`. Reload and approve the server in your client. The agent launches `serve` over stdio.
+From v0.5.0, `depvoyage init` offers an optional assistant picker. Run `depvoyage connect` from the same project root to reopen it. Use the arrow keys to move, **Space** to toggle assistants and **Enter** to review the files before saving. **S** skips setup. Basic terminals accept a list of numbers. No assistant is preselected.
+
+Detected assistants appear first. Detection checks command names, local settings directories and common macOS app locations. You can still select an undetected assistant. Each selected assistant gets read access to the entire index, including every selected repository. In a multi-repository workspace, the settings live in the parent folder.
+
+| Assistant | Project settings |
+| --- | --- |
+| Claude Code | `.mcp.json` |
+| Codex | `.codex/config.toml` |
+| Cursor | `.cursor/mcp.json` |
+
+Run `depvoyage connect --status` to inspect entries without changing files. **Configured** means the project settings match the current index. Reload your assistant, approve the MCP server if prompted and ask it to call `index_status` to verify access. When any entry matches, the next `init` skips the assistant picker. Conflicting entries stay untouched. Keep machine-specific paths out of Git. Merging existing TOML requires Python 3.11 or later.
+
+For scripts, explicit names apply the changes without a confirmation prompt.
+
+| Goal | Command |
+| --- | --- |
+| Set up two assistants during indexing | `depvoyage init --yes --client claude --client codex` |
+| Configure multiple assistants later | `depvoyage connect claude cursor` |
+| Skip assistant setup | `depvoyage init --client none` |
+| Print JSON for another MCP client | `depvoyage connect --print` |
 
 For the standalone demo, set the paths in your MCP client's configuration to the interpreter, script and indexed database. Use a separate database for each source root.
 

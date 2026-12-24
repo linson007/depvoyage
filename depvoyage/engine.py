@@ -59,13 +59,16 @@ SKIP = {
 }
 
 
-def sources(root, skipped=None, skip=SKIP, *, on_repo=None, only=None):
+def sources(root, skipped=None, skip=SKIP, *, on_repo=None, only=None, progress=None):
     def fail(error):
         raise error
 
     for directory, dirs, names in os.walk(root, onerror=fail):
-        if on_repo and (".git" in dirs or ".git" in names) and Path(directory) != root:
+        checkout = ".git" in dirs or ".git" in names
+        if on_repo and checkout:
             on_repo(Path(directory).relative_to(root))
+        if progress:
+            progress.directory(Path(directory).relative_to(root), checkout)
         if skipped is not None:
             for name in skip.intersection(dirs):
                 skipped["folders"][name] = skipped["folders"].get(name, 0) + 1
@@ -102,7 +105,7 @@ def index(
     exclude=(),
     fast=False,
     checkouts=(),
-    on_repo=None,
+    progress=None,
     folder_selection=None,
 ):
     only = None
@@ -313,7 +316,7 @@ def index(
                 fast,
                 refresh_suffixes,
                 populate_code,
-                on_repo=on_repo,
+                progress=progress,
                 only=only,
             )
 
@@ -377,7 +380,7 @@ def refresh_files(
     refresh_suffixes=(),
     populate_code=False,
     *,
-    on_repo=None,
+    progress=None,
     only=None,
 ):
     stats = dict(db.execute("SELECT path,signature FROM file_stats")) if fast else {}
@@ -386,10 +389,12 @@ def refresh_files(
     units = {}
     dirty = set()
     skipped = {"folders": {}, "unsupported_files": 0}
-    for file in sources(root, skipped, skip, on_repo=on_repo, only=only):
+    for file in sources(root, skipped, skip, progress=progress, only=only):
         path = str(file.relative_to(root))
         if not file.is_file() or file.is_symlink() or root not in file.resolve().parents:
             continue
+        if progress:
+            progress.file()
         try:
             cached = (
                 fast
@@ -438,6 +443,8 @@ def refresh_files(
             changed += 1
         if cached:
             db.execute("INSERT OR REPLACE INTO file_stats VALUES(?,?)", (path, signature))
+    if progress:
+        progress.finish()
     db.execute("INSERT OR REPLACE INTO metadata VALUES('skipped',?)", (json.dumps(skipped, sort_keys=True),))
     for path in old:
         if source_suffix(path) in compilers:

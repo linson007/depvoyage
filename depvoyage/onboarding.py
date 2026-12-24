@@ -8,12 +8,13 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
-import time
 from contextlib import closing
 from pathlib import Path
+from time import monotonic, sleep
 
 from depvoyage import engine, folders
 from depvoyage.json_util import unique
+from depvoyage.progress import IndexProgress
 
 CLIENTS = {"claude": ".mcp.json", "cursor": ".cursor/mcp.json", "codex": ".codex/config.toml"}
 LANGUAGES = {
@@ -60,12 +61,9 @@ def missing(languages):
             yield name
 
 
-def parsers(root, args, selection):
-    def scanning(repo):
-        print(f"Scanning repository {repo}", flush=True)
-
+def parsers(root, args, selection, progress):
     skip = engine.SKIP.union(selection.get("exclude", ()))
-    paths = engine.sources(root, skip=skip, on_repo=scanning, only=folders.selected(root, selection))
+    paths = engine.sources(root, skip=skip, on_repo=progress.scanning, only=folders.selected(root, selection))
     languages = {LANGUAGES[p.suffix] for p in paths if p.suffix in LANGUAGES}
     print("Detected", ", ".join(sorted(languages)) or "no recognized language extensions")
     needed = list(missing(languages))
@@ -84,7 +82,7 @@ def parsers(root, args, selection):
         return
     if sys.prefix == sys.base_prefix:
         raise ValueError("Use an isolated tool or virtual environment for parser installation.")
-    from importlib.metadata import requires, PackageNotFoundError
+    from importlib.metadata import PackageNotFoundError, requires
 
     try:
         deps = [r.split(";")[0] for r in requires("depvoyage") or [] if 'extra == "languages"' in r]
@@ -187,6 +185,87 @@ def configure(root, client, config, *, check_only=False):
     return path
 
 
+CLIENT_NAMES = {"claude": "Claude Code", "codex": "Codex", "cursor": "Cursor"}
+
+
+def detected(client):
+    if shutil.which(client) or (Path.home() / f".{client}").is_dir():
+        return True
+    app = {"codex": "Codex.app", "cursor": "Cursor.app"}.get(client)
+    return bool(
+        app and any((base / app).is_dir() for base in (Path("/Applications"), Path.home() / "Applications"))
+    )
+
+
+def client_states(root, config):
+    states = {}
+    for name in CLIENT_NAMES:
+        try:
+            path = configure(root, name, config, check_only=True)
+        except (OSError, ValueError) as exc:
+            states[name] = f"Conflict · {exc}"
+        else:
+            states[name] = "Configured" if path else "Detected" if detected(name) else "Not detected"
+    return states
+
+
+def show_clients(root, states):
+    print(f"AI assistants for {root}")
+    for name, state in states.items():
+        print(f"  {CLIENT_NAMES[name]:12} {state}  ({CLIENTS[name]})")
+    if "Configured" in states.values():
+        print("Configured means the project entry matches. Verify index_status in your assistant.")
+    if any(state.startswith("Conflict") for state in states.values()):
+        print("Conflicting files were left unchanged. Compare with depvoyage connect --print.")
+
+
+def manage_clients(root, config, args):
+    states = client_states(root, config)
+    clients = list(dict.fromkeys(args.client or []))
+    interactive = (
+        not clients
+        and sys.stdin.isatty()
+        and (args.action == "connect" or (not args.yes and "Configured" not in states.values()))
+    )
+    if interactive:
+        labels = {
+            name: f"{CLIENT_NAMES[name]:12} {state}"
+            for state in ("Detected", "Not detected")
+            for name in states
+            if states[name] == state
+        }
+        notes = ["Selected assistants can search all indexed files. Review changes before saving."]
+        for name, state in states.items():
+            if name not in labels:
+                notes.append(f"    {CLIENT_NAMES[name]:12} {state.split(' · ')[0]} (unchanged)")
+        labels["manual"] = "Other MCP client   Show configuration only"
+        selected = folders.pick(labels, set(), title="Connect AI assistants", optional=True, notes=notes)
+        if "manual" in selected:
+            print(json.dumps({"mcpServers": {"depvoyage": config}}, indent=2))
+        clients = [name for name in CLIENT_NAMES if name in selected]
+    pending = [name for name in clients if name != "none" and states[name] != "Configured"]
+    for name in pending:
+        if states[name].startswith("Conflict"):
+            raise ValueError(f"{CLIENT_NAMES[name]}: {states[name]}")
+    if pending:
+        print("Selected assistants can read the entire indexed workspace.")
+        for name in pending:
+            print(f"  {CLIENT_NAMES[name]} → {root / CLIENTS[name]}")
+        if interactive:
+            print("Existing entries will be preserved. Keep these machine-specific paths out of Git.")
+            if input("Write these project settings? [Y/n] ").strip().lower() not in ("", "y", "yes"):
+                pending = []
+                print("Skipped assistant setup.")
+        for name in pending:
+            configure(root, name, config)
+            states[name] = "Configured"
+    if pending:
+        print("Reload your assistants and approve the MCP server if prompted.")
+    if args.action == "connect" and not clients and not interactive:
+        print("Specify one or more assistants, e.g. depvoyage connect claude codex.")
+    return states
+
+
 def check_clients(root, config):
     found = False
     healthy = True
@@ -254,20 +333,30 @@ def register(actions):
         ("init", "Index a project and set up a coding agent"),
         ("refresh", "Update a dashboard index"),
         ("doctor", "Check index health and MCP"),
-        ("connect", "Configure a project MCP client"),
+        ("connect", "Choose AI assistants or check project settings"),
         ("web", "Open the local dashboard"),
     ):
         cmd = actions.add_parser(name, help=help_text)
         cmd.add_argument("--home", type=Path, default=Path.home() / ".depvoyage/dashboard")
         if name == "connect":
-            group = cmd.add_mutually_exclusive_group(required=True)
-            group.add_argument("client", nargs="?", choices=CLIENTS)
-            group.add_argument("--print", action="store_true")
+            cmd.add_argument(
+                "client", nargs="*", metavar="CLIENT", help="claude, codex or cursor (multiple allowed)"
+            )
+            group = cmd.add_mutually_exclusive_group()
+            group.add_argument("--print", action="store_true", help="Print manual MCP configuration as JSON")
+            group.add_argument(
+                "--status", action="store_true", help="Check project settings without writing files"
+            )
             cmd.add_argument("--root", type=Path)
         else:
             cmd.add_argument("root", nargs="?", type=Path)
         if name == "init":
-            cmd.add_argument("--client", choices=[*CLIENTS, "none"])
+            cmd.add_argument(
+                "--client",
+                choices=[*CLIENTS, "none"],
+                action="append",
+                help="Configure an assistant (repeatable) or skip with none",
+            )
             scope = cmd.add_mutually_exclusive_group()
             scope.add_argument(
                 "--all-folders",
@@ -312,12 +401,16 @@ def run(args):
 
     from depvoyage import web
 
+    if args.action == "connect":
+        if args.client and (args.print or args.status):
+            raise ValueError("Use --print or --status without client names.")
+        if set(args.client) - CLIENTS.keys():
+            raise ValueError("Choose claude, codex or cursor.")
+    if args.action == "init" and args.client and "none" in args.client and len(args.client) > 1:
+        raise ValueError("Use --client none on its own.")
     root = root_for(args.root)
 
-    def indexing(repo):
-        print(f"Indexing repository {repo}", flush=True)
-
-    workspace = web.Workspace(args.home, demo=False, on_repo=indexing)
+    workspace = web.Workspace(args.home, demo=False)
     key = next((k for k, v in workspace.repos.items() if v == str(root)), None)
     if args.action == "web":
         if args.root and not key:
@@ -330,12 +423,16 @@ def run(args):
             print("Including", ", ".join(repr(name) for name in selection["only"]), flush=True)
         if "exclude" in selection:
             print("Excluding", ", ".join(repr(name) for name in selection["exclude"]), flush=True)
-        parsers(root, args, selection)
+        workspace.progress = IndexProgress(root)
+        parsers(root, args, selection, workspace.progress)
+        started = monotonic()
         key = workspace.add(root, selection)["key"]
+        duration = monotonic() - started
     if not key:
         raise ValueError(f"No dashboard index for {root}. Run depvoyage init.")
     path = workspace.home / (key + ".sqlite")
     if args.action == "refresh":
+        workspace.progress = IndexProgress(root)
         workspace.run("refresh", key)
     if not path.is_file():
         raise ValueError("Index missing. Run depvoyage refresh.")
@@ -343,23 +440,24 @@ def run(args):
     if args.action == "connect" and args.print:
         print(json.dumps({"mcpServers": {"depvoyage": config}}, indent=2))
         return
+    if args.action == "connect" and args.status:
+        return show_clients(root, client_states(root, config))
     status = probe(config)
-    print(f"MCP index_status OK · Files {status['files']} · Parse errors {status['parse_errors']}")
-    print("Last refresh", status["last_completed_refresh"], "Skipped", status["skipped"])
+    if args.action == "init":
+        print(f"Indexing complete · Files {status['files']} · Parse errors {status['parse_errors']}")
+        states = manage_clients(root, config, args)
+        print("\nWorkspace summary")
+        print(
+            f"  Repositories {workspace.progress.count} · Files {status['files']} · Parse errors {status['parse_errors']} · Indexed in {duration:.1f}s"
+        )
+        show_clients(root, states)
+    else:
+        print(f"MCP index_status OK · Files {status['files']} · Parse errors {status['parse_errors']}")
+        print("Last refresh", status["last_completed_refresh"], "Skipped", status["skipped"])
     for error in status["error_samples"][:3]:
         print(error)
-    if args.action in ("init", "connect"):
-        client = args.client
-        if client is None and not args.yes and sys.stdin.isatty():
-            client = input("Connect project MCP (claude/codex/cursor, Enter to skip)? ").strip()
-            if client and client not in CLIENTS:
-                raise ValueError("Unknown client. Run depvoyage connect --help.")
-        if client and client != "none":
-            print(
-                "Configured", configure(root, client, config), "· Reload your agent and approve the server."
-            )
-        else:
-            print("Connect with depvoyage connect {claude,codex,cursor} or depvoyage connect --print")
+    if args.action == "connect":
+        show_clients(root, manage_clients(root, config, args))
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
         for question, _ in suggestions(db):
             print("Try", repr(question))
@@ -370,12 +468,19 @@ def run(args):
         if args.action == "doctor":
             raise SystemExit(1)
     if args.action == "init":
-        print("Open the dashboard with depvoyage web")
+        if status["files"] and not status["parse_errors"]:
+            print("DepVoyage is ready!")
+        print("  depvoyage web              Open dashboard")
+        print("  depvoyage refresh          Refresh index")
+        print("  depvoyage refresh --watch  Watch for changes")
+        print("  depvoyage connect          Manage assistants")
+        print("  depvoyage doctor           Check project health")
     if getattr(args, "watch", False):
         print("Refreshing every 60 seconds. Press Ctrl+C to stop.", flush=True)
         try:
             while True:
-                time.sleep(60)
+                sleep(60)
+                workspace.progress = IndexProgress(root)
                 workspace.run("refresh", key)
                 print("Refreshed", root, flush=True)
         except KeyboardInterrupt:

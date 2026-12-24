@@ -82,8 +82,8 @@ def summary(db, path):
 
 
 class Workspace:
-    def __init__(self, home, demo=True, *, on_repo=None):
-        self.on_repo = on_repo
+    def __init__(self, home, demo=True, *, progress=None):
+        self.progress = progress
         self.home = home.resolve()
         self.home.mkdir(mode=0o700, parents=True, exist_ok=True)
         if self.home.stat().st_mode & 0o077 or self.home.stat().st_uid != os.geteuid():
@@ -109,7 +109,7 @@ class Workspace:
         if selection is None:
             selection = (self.selection(key) or {}) if path.exists() else {}
         with closing(sqlite3.connect(path)) as db:
-            return engine.index(db, root, code=True, on_repo=self.on_repo, folder_selection=selection)
+            return engine.index(db, root, code=True, progress=self.progress, folder_selection=selection)
 
     def run(self, action, key="demo", value="", args=None):
         return self._run(action, key, value, args)

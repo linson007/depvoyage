@@ -1,5 +1,9 @@
 # Project updates
 
+## v0.5.0 · Assistant setup and indexing progress
+
+[Choose several assistants](README.md#connect-a-coding-agent) with the keyboard, preview project settings and check existing entries with `depvoyage connect --status`. When a matching entry exists, `init` skips the assistant prompt. Repository progress includes file counts, elapsed time and the percentage of checkouts processed. The workspace summary shows coverage and next steps.
+
 ## v0.4.1 · Upgrade from the CLI
 
 Coming from v0.4.0 or earlier? Run `uv tool upgrade depvoyage` once to get the new commands. Check the result with `depvoyage --version`.

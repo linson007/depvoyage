@@ -34,6 +34,8 @@ With pipx and Python 3.13 available, use `pipx install --python python3.13 'depv
 
 ## Run one command for your client
 
+On v0.5.0 and later, run `depvoyage connect --status` to inspect an initialized project. If the user requests multiple assistants, repeat `--client` during setup or run `depvoyage connect claude codex` with the requested names. Interactive users can run `depvoyage connect` to choose assistants and review the settings before saving. Each assistant can read the entire index.
+
 - Claude Code uses `depvoyage init --yes --client claude`.
 - Codex uses `depvoyage init --yes --client codex`.
 - Cursor uses `depvoyage init --yes --client cursor`.

@@ -74,7 +74,7 @@ class SetupTests(unittest.TestCase):
         self.source.write_text("pass\n")
         self.assertIn("Files 2", self.cli("refresh"))
         self.source.unlink()
-        with patch("depvoyage.onboarding.time.sleep", side_effect=[None, KeyboardInterrupt]):
+        with patch("depvoyage.onboarding.sleep", side_effect=[None, KeyboardInterrupt]):
             self.assertIn("Refreshed", self.cli("refresh", "--watch"))
         workspace = web.Workspace(self.home, demo=False)
         (key,) = workspace.repos
@@ -100,8 +100,75 @@ class SetupTests(unittest.TestCase):
         for result in (output, self.cli("refresh")):
             self.assertEqual(
                 [line for line in result.splitlines() if line.startswith("Indexing repository ")],
-                ["Indexing repository api", "Indexing repository apps/ui"],
+                ["Indexing repository api [1/2]", "Indexing repository apps/ui [2/2]"]
+                if result == output
+                else ["Indexing repository api", "Indexing repository apps/ui"],
             )
+
+    def test_interactive_assistants_and_repeat_init(self):
+        (self.root / ".git").mkdir()
+        with (
+            patch.object(sys.stdin, "isatty", return_value=True),
+            patch.object(onboarding, "detected", side_effect=lambda name: name == "cursor"),
+            patch("builtins.input", side_effect=["1,2", ""]) as prompt,
+        ):
+            output = self.cli("init")
+            self.assertIn("1. [ ] Cursor", output)
+            self.assertIn("entire indexed workspace", output)
+            self.assertIn("Workspace summary", output)
+            self.assertIn("Repositories 1", output)
+            self.assertIn("DepVoyage is ready", output)
+            self.assertIn("depvoyage connect", output)
+            for client in ("claude", "cursor"):
+                self.assertTrue((self.root / onboarding.CLIENTS[client]).is_file())
+            self.assertFalse((self.root / ".codex/config.toml").exists())
+            self.assertIn("Configured", self.cli("init"))
+            self.assertEqual(prompt.call_count, 2)
+
+    def test_interactive_skip_decline_and_manual(self):
+        self.cli("init", "--yes")
+        with patch.object(sys.stdin, "isatty", return_value=True):
+            with patch("builtins.input", return_value="s"):
+                self.cli("connect")
+            with patch("builtins.input", side_effect=["1,2", "n"]):
+                self.assertIn("Skipped assistant setup", self.cli("connect"))
+            with patch("builtins.input", return_value="4"):
+                self.assertIn('"mcpServers"', self.cli("connect"))
+        self.assertFalse(any((self.root / path).exists() for path in onboarding.CLIENTS.values()))
+
+    def test_multi_client_flags_and_status(self):
+        self.cli("init", "--yes", "--client", "claude", "--client", "cursor")
+        with patch.object(onboarding, "probe", side_effect=AssertionError):
+            self.assertEqual(self.cli("connect", "--status").count("Configured  ("), 2)
+        self.cli("connect", "codex", "cursor", "codex")
+        self.assertEqual(self.cli("connect", "--status").count("Configured  ("), 3)
+
+    def test_client_conflict_prevents_partial_setup(self):
+        self.cli("init", "--yes")
+        path = self.root / ".mcp.json"
+        content = '{"mcpServers":{"depvoyage":{"command":"existing"}}}'
+        path.write_text(content)
+        self.assertIn("Conflict", self.cli("connect", "--status"))
+        for names in (("cursor", "claude"), ("cursor", "--status"), ("unknown",)):
+            with self.assertRaises(SystemExit), patch("sys.stderr", io.StringIO()):
+                self.cli("connect", *names)
+        self.assertFalse((self.root / ".cursor").exists())
+        self.assertEqual(path.read_text(), content)
+
+    def test_nested_progress_and_exclusions(self):
+        (self.root / ".git").mkdir()
+        for name in ("nested", "excluded"):
+            (self.root / name / ".git").mkdir(parents=True)
+            (self.root / name / "a.py").write_text("pass")
+        (self.root / "z").mkdir()
+        (self.root / "z/b.py").write_text("pass")
+        output = self.cli("init", "--exclude", "excluded", "--yes")
+        self.assertIn("Processed repository nested [2/2] · 1 file", output)
+        self.assertIn("Processed repository my shop [1/2] · 2 files", output)
+        self.assertIn("100% of repositories complete", output)
+        self.assertIn("Repositories 2 · Files 3", output)
+        self.assertNotIn("repository excluded", output)
+        self.assertNotIn("\033", output)
 
     def indexed_paths(self):
         with closing(sqlite3.connect(next(self.home.glob("*.sqlite")))) as db:
@@ -127,7 +194,7 @@ class SetupTests(unittest.TestCase):
         ):
             self.cli("init", "--reconfigure", "--client", "none")
         self.assertEqual(self.indexed_paths(), {"docs/notes.md", "routes.py"})
-        with patch("depvoyage.onboarding.time.sleep", side_effect=[None, KeyboardInterrupt]):
+        with patch("depvoyage.onboarding.sleep", side_effect=[None, KeyboardInterrupt]):
             self.cli("refresh", "--watch")
         self.assertEqual(self.indexed_paths(), {"docs/notes.md", "routes.py"})
 
