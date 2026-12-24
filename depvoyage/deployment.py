@@ -45,6 +45,15 @@ def read(path, source, ports):
             return {}
         return {k: scalar(v) for k, v in items.items()}
 
+    def variable(name, value, workload, line):
+        """Keep service URLs and topics only. Never retain another environment value."""
+        from depvoyage.extractors import destination, setting
+
+        kind = setting(name) if re.fullmatch(r"[A-Za-z_]\w*", name) else None
+        target = destination(path, kind, value) if kind and "$" not in value else None
+        if target:
+            ports.append((json.dumps([name, workload]), "svc_env", target, line))
+
     try:
         docs = list(yaml.compose_all(source, Loader=yaml.BaseLoader))
     except yaml.YAMLError as exc:
@@ -55,6 +64,15 @@ def read(path, source, ports):
         if PurePosixPath(path).name in COMPOSE:
             for key, value in mapping(data.get("services")).items():
                 service = mapping(value)
+                environment = service.get("environment")
+                entries = list(mapping(environment).items())
+                for item in sequence(environment):
+                    name, sep, value = scalar(item).partition("=")
+                    if sep:
+                        entries.append((name, item))
+                for name, item in entries:
+                    value = scalar(item).partition("=")[2] if isinstance(environment, yaml.SequenceNode) else scalar(item)
+                    variable(name, value, key, item.start_mark.line + 1)
                 host = scalar(service.get("hostname"))
                 if host == key and NAME.fullmatch(host):
                     ports.append((host, "deploy_host", host, service["hostname"].start_mark.line + 1))
@@ -102,6 +120,10 @@ def read(path, source, ports):
                 for container in sequence(mapping(template.get("spec")).get("containers")):
                     for entry in sequence(mapping(container).get("env")):
                         env = mapping(entry)
+                        if "value" in env and "valueFrom" not in env:
+                            variable(
+                                scalar(env.get("name")), scalar(env["value"]), name, env["value"].start_mark.line + 1
+                            )
                         if not scalar(env.get("name")).endswith(("_ADDR", "_ADDRESS")) or "valueFrom" in env:
                             continue
                         addr = re.fullmatch(

@@ -1,0 +1,132 @@
+{{- $name := include "depvoyage.name" . -}}
+{{- $keys := "" -}}
+{{- if .Values.query.jwksUrl -}}{{- $keys = printf " --url '%s'" .Values.query.jwksUrl -}}{{- end -}}
+# Each replica owns its graph and audit log. Replicas share only the store.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}-query
+  labels: {{- include "depvoyage.labels" . | nindent 4 }}
+spec:
+  serviceName: {{ $name }}-query
+  replicas: {{ .Values.query.replicas }}
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels: {{- include "depvoyage.labels" . | nindent 6 }}
+      app.kubernetes.io/component: query
+  template:
+    metadata:
+      labels: {{- include "depvoyage.labels" . | nindent 8 }}
+        app.kubernetes.io/component: query
+    spec:
+      {{- include "depvoyage.pod" . | nindent 6 }}
+      initContainers:
+        - name: settings
+          {{- include "depvoyage.container" . | nindent 10 }}
+          command:
+            - sh
+            - -c
+            # A volume driver can widen modes when it applies the group. Narrow them again.
+            - umask 077; mkdir -p /state/private && chmod -R go-rwx /state/private
+              && python -m depvoyage.jwks --source /secrets/issuer.json --policy /state/private/issuer.json{{ $keys }}
+          volumeMounts: &settings
+            - {name: secrets, mountPath: /secrets, readOnly: true}
+            - {name: state, mountPath: /state}
+            - {name: tmp, mountPath: /tmp}
+        # Start from the previous graph if the store is unavailable.
+        - name: graph
+          {{- include "depvoyage.container" . | nindent 10 }}
+          command:
+            - sh
+            - -c
+            - python -m depvoyage.hub sync --db /state/private/graph.sqlite || test -s /state/private/graph.sqlite
+          env: {{- include "depvoyage.store" . | nindent 12 }}
+          volumeMounts: &state
+            - {name: state, mountPath: /state}
+            - {name: tmp, mountPath: /tmp}
+      containers:
+        - name: gateway
+          {{- include "depvoyage.container" . | nindent 10 }}
+          args:
+            - depvoyage.http_gateway
+            - --token-grants-only
+            - --db=/state/private/graph.sqlite
+            - --audit=/state/private/requests.audit.jsonl
+            - --federation=/state/private/issuer.json
+            - --origin={{ required "Set query.origin" .Values.query.origin }}
+            - --issuer={{ required "Set query.issuer" .Values.query.issuer }}
+            - --host=0.0.0.0
+            - --port=8177
+            - --concurrency={{ .Values.query.concurrency }}
+            - --metrics-host=0.0.0.0
+            - --metrics-port=9177
+          ports:
+            - {name: http, containerPort: 8177}
+            - {name: metrics, containerPort: 9177}
+          readinessProbe:
+            tcpSocket: {port: http}
+          livenessProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 30
+          resources: {{- toYaml .Values.query.resources | nindent 12 }}
+          volumeMounts: *state
+        - name: sync
+          {{- include "depvoyage.container" . | nindent 10 }}
+          args: [depvoyage.hub, sync, --db, /state/private/graph.sqlite, --interval, {{ .Values.query.syncSeconds | quote }}]
+          env: {{- include "depvoyage.store" . | nindent 12 }}
+          resources: {{- toYaml .Values.query.resources | nindent 12 }}
+          volumeMounts: *state
+        # Applies changed grants and revocations, then refreshes signing keys.
+        - name: access
+          {{- include "depvoyage.container" . | nindent 10 }}
+          args:
+            - depvoyage.jwks
+            - --source=/secrets/issuer.json
+            - --policy=/state/private/issuer.json
+            - --interval={{ .Values.query.keySeconds }}
+            {{- with .Values.query.jwksUrl }}
+            - --url={{ . }}
+            {{- end }}
+          resources:
+            requests: {cpu: 10m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          volumeMounts: *settings
+        {{- if .Values.query.auditToStdout }}
+        - name: audit
+          {{- include "depvoyage.container" . | nindent 10 }}
+          args:
+            - depvoyage.audit_export
+            - --audit=/state/private/requests.audit.jsonl
+            - --cursor=/state/private/audit.cursor
+            - --interval=5
+          resources:
+            requests: {cpu: 10m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          volumeMounts: *state
+        {{- end }}
+      volumes:
+        - name: secrets
+          secret: {secretName: {{ .Values.query.secretName }}}
+        - name: tmp
+          emptyDir: {}
+  volumeClaimTemplates:
+    - metadata: {name: state}
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with .Values.query.storageClassName }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests: {storage: {{ .Values.query.storage }}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-query
+  labels: {{- include "depvoyage.labels" . | nindent 4 }}
+spec:
+  selector: {{- include "depvoyage.labels" . | nindent 4 }}
+    app.kubernetes.io/component: query
+  ports:
+    - {name: http, port: 80, targetPort: http}
+    - {name: metrics, port: 9177, targetPort: metrics}

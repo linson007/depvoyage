@@ -1,5 +1,19 @@
 # Project updates
 
+## Unreleased · Shared service graph and index format 33
+
+Many repositories can now feed [one shared graph](architecture/ENTERPRISE.md). Each build publishes signed facts for its own repository, and query hosts apply only what changed.
+
+- **Linking** Calls match on route templates, configured URLs, constants, gateway routes and declared service names. Kafka topics can be separated by cluster.
+- **Impact** `impact_summary`, `list_services` and `package_usage` report totals by service or team, with owners from CODEOWNERS and Backstage.
+- **Failures** One bad file or repository no longer blocks publication. The change gate looks at the services a change reaches. Use `--strict` for the earlier behavior.
+- **Access** Grants accept nested folders and identity provider groups. Signing keys can refresh automatically.
+- **Operations** Prometheus metrics, audit export, a container file and a Helm chart are available.
+- **Formats** GraphQL, AsyncAPI, SQL, Helm and Gradle version catalogs are indexed.
+- **Pull requests** `depvoyage-pr` lists affected services, owners and evidence.
+
+Rebuild every index and replica once for format 33. `python -m depvoyage.publish_index` now prints a JSON report and exits 0 after leaving out a bad repository. Add `--strict` if a pipeline relies on rejection. Links that previously joined two services with the same application name now stay unresolved until you declare which one owns the name.
+
 ## v0.9.0 · Unsupported files by extension
 
 Open **Index health → Skipped inputs** to see the total unsupported file count and the most common extensions first. The JSON report adds `unsupported_files_by_extension` alongside `unsupported_files`. Counts group the last extension case-insensitively and list files without an extension separately. Skipped folders are counted separately and their contents are excluded.

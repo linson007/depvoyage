@@ -1,5 +1,6 @@
 """Join Spring WebClient defaults to service names and controller mappings."""
 
+import json
 import re
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -13,7 +14,7 @@ def application(path, source, profile=None):
     """Read scalar paths in default and simple on-profile YAML documents only."""
     import yaml
 
-    from depvoyage.extractors import config, destination
+    from depvoyage.extractors import config, configured, destination, setting
 
     def flatten(node, prefix="", depth=0):
         if depth > 16 or not isinstance(node, yaml.MappingNode):
@@ -48,10 +49,10 @@ def application(path, source, profile=None):
             yield "spring:" + path, "application_name", "service:" + value, line
         elif profile and key == "spring.application.name":
             yield "spring:" + path, "unresolved_application", f"unresolved:{path}:{line}", line
-        match = re.fullmatch(r"[\w.-]+[._](topic|url)", key, re.IGNORECASE)
-        if match and (target := destination(path, match[1].lower(), value)):
+        kind = setting(key) if re.fullmatch(r"[\w.-]+", key) else None
+        if kind and (target := destination(path, kind, configured(value))):
             yield config(path, key), "resolves_to", target, line
-        elif match and profile:
+        elif kind and profile:
             yield config(path, key), "resolves_to", f"unresolved:{path}:{line}", line
 
 
@@ -134,13 +135,29 @@ def resolve(db):
         apps.setdefault(module, set()).add(dst.removeprefix("service:"))
     if not apps:
         return
+    # Two modules with one application name need an operator declaration.
+    declared = {}
+    for (symbol,) in db.execute("SELECT symbol FROM bindings WHERE role='svc_declared'"):
+        row = json.loads(symbol)
+        for name in (row["name"].lower(), *row.get("hosts", ())):
+            declared.setdefault(name, set()).add(row["path"])
+    claimed = {}
+    for module, names in apps.items():
+        for name in names:
+            claimed.setdefault(name, set()).add(module)
+
+    def owns(host, module):
+        if host in declared:
+            return len(declared[host]) == 1 and module.startswith(next(iter(declared[host])))
+        return len(claimed[host]) == 1
+
     edges = []
     for path, src, dst, line in db.execute(
         "SELECT path,src,dst,line FROM edges WHERE rel='handles' AND (dst LIKE 'route:%' OR dst LIKE 'scoped-route:%')"
     ):
         module, sep, _ = path.rpartition("src/main/java/")
         hosts = apps.get(module, set())
-        if not sep or len(hosts) != 1:
+        if not sep or len(hosts) != 1 or not owns(next(iter(hosts)), module):
             continue
         verb, _, route = dst.partition(":")[2].partition(" ")
         if dst.startswith("scoped-route:"):

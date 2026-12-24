@@ -59,6 +59,21 @@ export function home({ repo, esc }, count, latest, comparison) {
       <span>View full screenshot ${outward}</span>
     </a>
   </section>
+  <section class="wrap quick" id="teams" aria-labelledby="teams-title">
+    <div>
+      <div class="eyebrow">For many teams</div>
+      <h2 id="teams-title">See which services a pull request affects.</h2>
+      <p>Each repository publishes its own dependency facts. DepVoyage combines them into one graph, so a pull request can list the services to check, who owns them and the line that shows each link.</p>
+      <p>Run it on your own infrastructure. Readers see only the folders they have access to.</p>
+      <a href="enterprise.html">Set up a shared graph ${arrow}</a><a href="enterprise.html#report-on-pull-requests">Report on pull requests ${arrow}</a>
+    </div>
+    <div class="terminal"><div class="terminalbar">Example report</div><pre><code>2 other services may depend on this change.
+
+removed route  GET /orders/{id}
+
+cart    shop/cart       cart/run.py:2
+search  No owner found  search/run.py:2</code></pre></div>
+  </section>
   <section class="wrap integrations" id="integrations" aria-labelledby="compare-title">
     <div class="eyebrow">Already using Graphify or Repowise?</div>
     <h2 id="compare-title">You’ve mapped your code. Now map the consequences.</h2>

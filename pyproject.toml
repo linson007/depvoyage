@@ -26,6 +26,8 @@ depvoyage = "depvoyage.engine:main"
 depvoyage-gateway = "depvoyage.gateway:main"
 depvoyage-sync = "depvoyage.sync:main"
 depvoyage-web = "depvoyage.web:main"
+depvoyage-hub = "depvoyage.hub:main"
+depvoyage-pr = "depvoyage.pr_report:main"
 
 [tool.setuptools]
 packages = ["depvoyage", "depvoyage.providers"]
@@ -38,6 +40,7 @@ version = {attr = "depvoyage.__version__"}
 languages = {file = ["requirements/languages.txt"]}
 identity = {file = ["requirements/identity.txt"]}
 http = {file = ["requirements/identity.txt", "requirements/http.txt"]}
+hub = {file = ["requirements/languages.txt", "requirements/identity.txt", "requirements/http.txt", "requirements/postgres.txt"]}
 providers = {file = ["requirements/providers.txt"]}
 scip = {file = ["requirements/scip.txt"]}
 regex = {file = ["requirements/regex.txt"]}

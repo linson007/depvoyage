@@ -37,6 +37,7 @@ const groups = {
   },
   "Deploy & operate": {
     "GATEWAY.md": "Shared gateway",
+    ENTERPRISE: "Shared service graph",
     IDENTITY: "Identity & access",
     OPERATIONS: "Operations",
     READINESS: "Production readiness",

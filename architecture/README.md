@@ -13,6 +13,7 @@ Already using Graphify or Repowise and still piecing together changes or failure
 | Follow a compiler-resolved call | [Compiler analysis](COMPILER.md) |
 | Explore nested code decisions | [Directional slices](SLICES.md) |
 | Start with business language | [Local semantic discovery](DISCOVERY.md) |
+| Run one graph for many teams | [Shared service graph](ENTERPRISE.md) |
 | Connect an identity provider | [Federated access](IDENTITY.md) |
 | Reproduce a public cross-repository result | [PetClinic benchmark](EVALUATION.md) |
 | See progress and remaining work | [Engineering roadmap](ROADMAP.md) |

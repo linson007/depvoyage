@@ -55,7 +55,30 @@ The supported profile follows [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068.
 
 Only configured public keys are consulted. Obtain the JWKS through your trusted administrative process. Each call reloads the policy. There is no introspection or online revocation check. The default maximum lifetime is 3,600 seconds. Set `max_token_seconds` to a positive integer on the issuer policy to change it. Use `revoked_jti` with an array of token IDs for immediate offline denial. Remove expired IDs during regular policy maintenance. The verifier checks an optional integer `nbf` with no clock tolerance. Keep clocks synchronized. Subject grants accept the same [tool restrictions](../GATEWAY.md#limit-tools-and-check-service-health) as UID grants.
 
+## Grant access by group
+
+List folders for each group instead of each person. A caller receives the union of their groups. An entry under `subjects` replaces the group grants for that person, so an empty list blocks them.
+
+```json
+{
+  "subjects": {"former-contractor": []},
+  "groups": {
+    "claim": "groups",
+    "grants": {
+      "commerce-orders": ["orders", "platform/services/orders"],
+      "support": {"folders": ["orders"], "tools": ["index_status", "impact_summary"]}
+    }
+  }
+}
+```
+
+A group with a tool list limits the caller to tools allowed by all of their groups. Tokens that replace a long group list with a link are refused. Configure the provider to send only the relevant groups.
+
+Some providers use different claim names. Add a `token` object to accept them. For example, `{"typ":["JWT"],"scope_claim":"scp","client_claim":"azp","id_claim":"uti"}`. Accepting the plain `JWT` type makes the audience check more important, so use an audience reserved for this API.
+
 ## Signing key rotation
+
+To follow your provider automatically, run `python3 -m depvoyage.jwks --policy /protected/issuer.json --url https://id.example/keys --interval 300`. It replaces only the key set and keeps the previous keys if the response is unusable. Add `--source` to copy grants from a mounted administrator file at the same time. To rotate by hand, follow these steps.
 
 1. Assign the successor a distinct `kid`. Stage the complete policy in the same protected directory with both public RSA keys (at least 2048 bits each). Preserve ownership, permissions, issuer, audience and grants. If supplied, `key_ops` must be an array containing `"verify"`. Replace the policy by atomic rename.
 2. While both keys are trusted, check a scoped read with each token through the relay. Confirm the same expected folders for the same subject and UID. Switch issuance to the successor once both checks pass.
@@ -66,4 +89,4 @@ Audit records identify the Unix account and tool outcome. They omit tokens, subj
 
 ## Validation boundary
 
-[Integration tests](../tests/test_identity.py) generate temporary keys and exercise the socket relay, intersection of grants, key replacement, expired and malformed tokens, wrong audience and issuer, missing scopes and unknown subjects. Run `.venv/bin/python -m unittest -v tests.test_identity.Federation.test_issuer_rollover` for the offline rehearsal. The in-process simulated issuer signs tokens and supplies public keys through temporary policy files. The test calls gateway authorization directly and checks overlap, retirement of an unexpired token, failed updates, recovery and audit outcomes. It bypasses socket transport and does not exercise provider issuance or propagation delays. Validate against a staging tenant before rollout. Public Internet transport, provider discovery, automatic JWKS refresh and hosted SSO are outside this local gateway mode.
+[Integration tests](../tests/test_identity.py) generate temporary keys and exercise the socket relay, intersection of grants, key replacement, expired and malformed tokens, wrong audience and issuer, missing scopes and unknown subjects. Run `.venv/bin/python -m unittest -v tests.test_identity.Federation.test_issuer_rollover` for the offline rehearsal. The in-process simulated issuer signs tokens and supplies public keys through temporary policy files. The test calls gateway authorization directly and checks overlap, retirement of an unexpired token, failed updates, recovery and audit outcomes. It bypasses socket transport and does not exercise provider issuance or propagation delays. Validate against a staging tenant before rollout. Public Internet transport, provider discovery and hosted SSO are outside this local gateway mode.

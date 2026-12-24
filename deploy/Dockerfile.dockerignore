@@ -1,0 +1,9 @@
+*
+!pyproject.toml
+!README.md
+!LICENSE
+!requirements
+!depvoyage
+**/__pycache__
+**/node_modules
+**/*.sqlite*

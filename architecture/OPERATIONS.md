@@ -57,9 +57,11 @@ python3 -m depvoyage --db /private/part-b.sqlite index /srv/group-b --git
 python3 -m depvoyage.publish_index --output /private/replica.sqlite /private/part-a.sqlite /private/part-b.sqlite
 ```
 
-Transfer only trusted, complete SQLite snapshots using your existing secure distribution process. Use the online backup API for an active writer. A raw database copy can omit WAL transactions. The publisher reads a transaction per shard, checks compatibility, preserves the oldest refresh timestamp and runs SQLite integrity checks before atomic replacement. Overlapping prefixes, parse errors, generated runtime snapshots and populated provider links are rejected. Use single-host sync for generated live telemetry. Static incident fixtures under ordinary repository grants are supported.
+Transfer only trusted, complete SQLite snapshots using your existing secure distribution process. Use the online backup API for an active writer. A raw database copy can omit WAL transactions. The publisher reads a transaction per shard, checks compatibility, preserves the oldest refresh timestamp and runs SQLite integrity checks before atomic replacement. A repository with a damaged or incompatible shard is left out, and the last good copy from the current replica is kept. The command prints a JSON report of what it left out. Files that failed to parse stay listed in `parse_errors`. Pass `--strict` to reject the whole publication instead. Overlapping prefixes, generated runtime snapshots and populated provider links are always rejected. Use single-host sync for generated live telemetry. Static incident fixtures under ordinary repository grants are supported.
 
 Use a private local directory and one publisher per destination. Keep the replica read-only. Existing readers can finish on the old file and new connections see the new snapshot. Re-publish the last trusted shard set to roll back. A failed build leaves the previous replica in place. Independent workers do not share one transaction across hosts. No scheduler, network replication or automatic leader election is included.
+
+To publish from many builds without collecting databases, use the [shared service graph](ENTERPRISE.md).
 
 ## Remote MCP access
 
@@ -79,7 +81,7 @@ python3 -m depvoyage.impact_gate --db "$lab/db" "Allow partial order cancellatio
   --conditions paid --conditions before_dispatch
 ```
 
-The example exits 1 because the warehouse blocks this change. The gate exits 2 for unresolved or missing coverage and 0 when all reached endpoints have declared support without review flags. Treat any execution error as a hold. Run against a current, complete and trusted operator index. Never expose privileged evidence or untrusted output in public CI logs. A passing policy check cannot guarantee that the proposed change is safe.
+The example exits 1 because the warehouse blocks this change. The gate exits 2 for unresolved or missing coverage and 0 when all reached endpoints have declared support without review flags. Parse errors hold the gate when they are in a service the change reaches. Add `--path orders/api.py` for each changed file, or `--strict` to hold on any parse error. Treat any execution error as a hold. Run against a current, complete and trusted operator index. Never expose privileged evidence or untrusted output in public CI logs. A passing policy check cannot guarantee that the proposed change is safe.
 
 ## Refresh independent deployment groups
 

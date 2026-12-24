@@ -1,0 +1,399 @@
+"""Count every reachable dependent, then page through services and teams."""
+
+import re
+from collections import defaultdict
+
+from depvoyage.services import Catalog
+
+# For each relation, record which side depends on the other.
+SOURCE_DEPENDS = {
+    "calls",
+    "py_calls",
+    "py_receiver",
+    "imports_symbol",
+    "ts_calls",
+    "java_calls",
+    "go_calls",
+    "http_client",
+    "http_handler",
+    "spring_handler",
+    "go_http_handler",
+    "grpc_calls",
+    "grpc_handler",
+    "grpc_go_handler",
+    "feign_calls",
+    "webclient_calls",
+    "consumes",
+    "observed_call",
+    "declared_call",
+    "depends_on",
+    "requests_version",
+    "provided_by",
+    "accepts_body",
+    "defines_operation",
+    "declares_field",
+    "includes_schema",
+    "ts_http",
+    "reads_table",
+    "uses_operation",
+    "resolves_field",
+    "implements",
+    "resolves_to",
+}
+TARGET_DEPENDS = {
+    "handles",
+    "publishes",
+    "declares_rpc",
+    "maps_to",
+    "writes_table",
+    "resolves_to",
+    "defines_table",
+}
+# These rows describe the provider, so they never add an affected service.
+PROVIDER = {
+    "http_handler",
+    "spring_handler",
+    "go_http_handler",
+    "grpc_handler",
+    "grpc_go_handler",
+    "provided_by",
+    "declares_field",
+    "includes_schema",
+    "accepts_body",
+    "defines_operation",
+    "resolves_field",
+    "implements",
+    "resolves_to",
+}
+EDGE_LIMIT = 100000
+SEEDS = 20000
+
+
+def source_depends(rel):
+    return rel in SOURCE_DEPENDS or rel.startswith("calls_")
+
+
+def batches(items, size=400):
+    items = list(items)
+    for i in range(0, len(items), size):
+        yield items[i : i + size]
+
+
+def adjacent(db, nodes):
+    """Yield (affected node, cause, evidence) for one breadth-first level."""
+    for batch in batches(nodes):
+        marks = ",".join("?" * len(batch))
+        for path, src, rel, dst, line in db.execute(
+            f"SELECT path,src,rel,dst,line FROM edges WHERE dst IN ({marks})", batch
+        ):
+            if source_depends(rel):
+                yield src, dst, (path, line, src, rel, dst)
+        for path, src, rel, dst, line in db.execute(
+            f"SELECT path,src,rel,dst,line FROM edges WHERE src IN ({marks})", batch
+        ):
+            if rel in TARGET_DEPENDS:
+                yield dst, src, (path, line, src, rel, dst)
+        for src, rel, dst, path, line in db.execute(
+            f"""SELECT r.node,r.role,d.node,r.path,r.line FROM bindings d JOIN bindings r ON r.symbol=d.symbol
+                WHERE d.node IN ({marks}) AND r.role IN ('py_calls','py_receiver','imports_symbol')
+                AND (d.role IN ('definition','alias_definition') OR (d.role='package_definition'
+                  AND substr(d.path,1,instr(d.path,'/')) != substr(r.path,1,instr(r.path,'/'))))""",
+            batch,
+        ):
+            yield src, dst, (path, line, src, rel, dst)
+
+
+def path_nodes(db, paths):
+    """Start from every fact whose declaration belongs to these files."""
+    found = set()
+    for batch in batches(paths):
+        marks = ",".join("?" * len(batch))
+        for path, src, rel, dst in db.execute(
+            f"SELECT path,src,rel,dst FROM edges WHERE path IN ({marks})", batch
+        ):
+            if src.startswith(("value:", "condition:", "raise:", "unresolved:")):
+                continue
+            if rel in PROVIDER and rel not in ("implements", "resolves_to", "provided_by"):
+                found.update((src, dst))
+            elif path in src or rel in TARGET_DEPENDS:
+                found.add(src)
+            if rel == "provided_by":
+                found.add(dst)
+        found.update(
+            node
+            for (node,) in db.execute(
+                f"SELECT node FROM bindings WHERE path IN ({marks}) AND role IN ('definition','class_definition')",
+                batch,
+            )
+        )
+    return found
+
+
+def traverse(db, seeds, depth, catalog):
+    """Visit all dependents within depth. Track service crossings, not raw hops."""
+    seen = {node: None for node in seeds}
+    frontier = list(seeds)
+    rows = {}
+    reasons = set()
+    for level in range(1, depth + 1):
+        following = []
+        for node, _, evidence in adjacent(db, frontier):
+            if evidence not in rows:
+                if len(rows) >= EDGE_LIMIT:
+                    reasons.add("edge_limit")
+                    break
+                rows[evidence] = level
+            if node not in seen:
+                seen[node] = level
+                following.append(node)
+        frontier = following
+        if not frontier or reasons:
+            break
+    else:
+        if any(node not in seen for node, _, _ in adjacent(db, frontier)):
+            reasons.add("depth_limit")
+    return seen, rows, sorted(reasons)
+
+
+def summarize(db, seeds, depth=8, group_by="service", offset=0, limit=50, origin=()):
+    catalog = Catalog(db)
+    seen, rows, reasons = traverse(db, seeds, depth, catalog)
+    origin = set(origin)
+    if not origin:
+        # The file that declares a starting node is the source of the change.
+        for batch in batches(seeds):
+            marks = ",".join("?" * len(batch))
+            for path, src, rel, dst in db.execute(
+                f"SELECT path,src,rel,dst FROM edges WHERE src IN ({marks})", batch
+            ):
+                if rel in TARGET_DEPENDS or path in src:
+                    origin.add(path)
+    home = {catalog.root(path) for path in origin}
+    affected = {}
+    for (path, line, src, rel, dst), level in rows.items():
+        if rel in PROVIDER or rel in TARGET_DEPENDS or path.startswith("@"):
+            continue
+        root = catalog.root(path)
+        entry = affected.get(root)
+        if entry is None:
+            owners, source = catalog.owners(path)
+            entry = affected[root] = {
+                "service": catalog.service(path),
+                "root": root,
+                "owners": set(owners),
+                "owner_source": source,
+                "hops": level,
+                "files": set(),
+                "relations": set(),
+                "facts": [],
+            }
+        elif path not in entry["files"]:
+            owners, source = catalog.owners(path)
+            entry["owners"].update(owners)
+            entry["owner_source"] = entry["owner_source"] or source
+        entry["hops"] = min(entry["hops"], level)
+        entry["files"].add(path)
+        entry["relations"].add(rel)
+        entry["facts"].append((level, path, line, src, rel, dst))
+    external = [entry for root, entry in affected.items() if root not in home]
+    teams = sorted({owner for entry in external for owner in entry["owners"]})
+    totals = {
+        "services": len(external),
+        "teams": len(teams),
+        "files": len({path for entry in external for path in entry["files"]}),
+        "unowned_services": sum(not entry["owners"] for entry in external),
+        "own_service_files": len(
+            {path for root, entry in affected.items() if root in home for path in entry["files"]}
+        ),
+    }
+
+    def cite(entry, count=3):
+        result = []
+        for _, path, line, src, rel, dst in sorted(entry["facts"])[:count]:
+            digest = db.execute("SELECT digest FROM files WHERE path=?", (path,)).fetchone()
+            result.append(
+                {
+                    "path": path,
+                    "line": line,
+                    "digest": digest[0] if digest else None,
+                    "source": src,
+                    "relation": rel,
+                    "target": dst,
+                }
+            )
+        return result
+
+    if group_by == "team":
+        by_team = defaultdict(list)
+        for entry in external:
+            for owner in entry["owners"] or {"(no owner found)"}:
+                by_team[owner].append(entry)
+        ordered = sorted(by_team.items(), key=lambda kv: (-len(kv[1]), kv[0]))
+        groups = [
+            {
+                "team": team,
+                "service_count": len(entries),
+                "services": sorted(entry["service"] for entry in entries)[:50],
+                "files": len({path for entry in entries for path in entry["files"]}),
+                "evidence": cite(min(entries, key=lambda e: (e["hops"], e["root"])), 2),
+            }
+            for team, entries in ordered[offset : offset + limit]
+        ]
+        count = len(ordered)
+    else:
+        ordered = sorted(external, key=lambda e: (e["hops"], -len(e["files"]), e["service"], e["root"]))
+        groups = [
+            {
+                "service": entry["service"],
+                "root": entry["root"],
+                "owners": sorted(entry["owners"]),
+                "owner_source": entry["owner_source"],
+                "hops": entry["hops"],
+                "files": len(entry["files"]),
+                "relations": sorted(entry["relations"]),
+                "evidence": cite(entry),
+            }
+            for entry in ordered[offset : offset + limit]
+        ]
+        count = len(ordered)
+    errors = defaultdict(int)
+    for (path,) in db.execute("SELECT path FROM files WHERE error IS NOT NULL"):
+        errors[catalog.root(path)] += 1
+    return {
+        "totals": totals,
+        "group_by": group_by,
+        "groups": groups,
+        "next_offset": offset + limit if offset + limit < count else None,
+        "complete": not reasons,
+        "search_incomplete": reasons,
+        "parse_errors": {
+            "in_scope": sum(n for root, n in errors.items() if root in home or root in affected),
+            "elsewhere": sum(n for root, n in errors.items() if root not in home and root not in affected),
+        },
+        "scope": "Candidate dependents. Totals count every match before paging. Missing links do not establish safety.",
+    }
+
+
+def impact_summary(
+    db, node=None, nodes=None, path=None, service=None, depth=8, group_by="service", offset=0, limit=50
+):
+    """Accept one starting point so totals describe a single change."""
+    if sum(value is not None for value in (node, nodes, path, service)) != 1:
+        raise ValueError("Choose exactly one of node, nodes, path or service")
+    origin = ()
+    if node or nodes is not None:
+        seeds = sorted(set(nodes or [node]))
+        known = any(
+            db.execute("SELECT 1 FROM edges WHERE src=? OR dst=? LIMIT 1", (n, n)).fetchone()
+            or db.execute("SELECT 1 FROM bindings WHERE node=? LIMIT 1", (n,)).fetchone()
+            for n in seeds
+        )
+    else:
+        if path:
+            origin = [path]
+            known = db.execute("SELECT 1 FROM files WHERE path=?", (path,)).fetchone()
+        else:
+            catalog = Catalog(db)
+            origin = [
+                p for (p,) in db.execute("SELECT DISTINCT path FROM edges") if catalog.service(p) == service
+            ]
+            if len({catalog.root(p) for p in origin}) > 1:
+                raise ValueError(
+                    "Several folders use this service name. Choose a path or declare the services."
+                )
+            known = origin
+        seeds = sorted(path_nodes(db, origin))[:SEEDS]
+    result = summarize(db, seeds, depth, group_by, offset, limit, origin)
+    result["status"] = "ok" if known else "unknown_start"
+    result["seeds"] = len(seeds)
+    return result
+
+
+def package_usage(db, package, offset=0, limit=50):
+    """Group declared version ranges by service. Lock files can select another version."""
+    if not re.fullmatch(r"(?:pypi|maven|gomod):[^@\s]+|npm:@?[^@\s]+", package):
+        raise ValueError("Use a package node such as npm:@shop/sdk")
+    catalog = Catalog(db)
+    versions = {}
+    for path, dst in db.execute(
+        "SELECT path,dst FROM edges WHERE rel='requests_version' AND dst>=? AND dst<?",
+        (package + "@", package + "A"),
+    ):
+        versions.setdefault(path, set()).add(dst[len(package) + 1 :])
+    rows = {}
+    for path, line in db.execute(
+        "SELECT path,min(line) FROM edges WHERE rel='depends_on' AND dst=? GROUP BY path", (package,)
+    ):
+        owners, _ = catalog.owners(path)
+        for version in sorted(versions.get(path, {None}), key=str):
+            rows[path, version] = {
+                "service": catalog.service(path),
+                "version": version,
+                "owners": owners,
+                "path": path,
+                "line": line,
+            }
+    ordered = sorted(rows.values(), key=lambda row: (str(row["version"]), row["service"], row["path"]))
+    counts = defaultdict(set)
+    for row in ordered:
+        counts[row["version"] or "(unspecified)"].add(catalog.root(row["path"]))
+    providers = db.execute(
+        "SELECT path FROM edges WHERE src=? AND rel='provided_by' ORDER BY path LIMIT 5", (package,)
+    )
+    return {
+        "package": package,
+        "total": len(ordered),
+        "services_by_version": {version: len(roots) for version, roots in sorted(counts.items())},
+        "provided_by": [path for (path,) in providers],
+        "usage": ordered[offset : offset + limit],
+        "next_offset": offset + limit if offset + limit < len(ordered) else None,
+        "scope": "Direct declarations in visible manifests. Transitive and locked versions are not evaluated.",
+    }
+
+
+def list_services(db, query=None, offset=0, limit=50):
+    """Show inferred identity and conflicts so an operator can correct the registry."""
+    catalog = Catalog(db)
+    rows = {}
+    for (path,) in db.execute("SELECT path FROM files WHERE path NOT GLOB '@*'"):
+        root = catalog.root(path)
+        row = rows.setdefault(
+            root,
+            {"service": catalog.service(path), "root": root, "files": 0, "owners": set(), "source": None},
+        )
+        row["files"] += 1
+        if row["files"] <= 200:
+            owners, source = catalog.owners(path)
+            row["owners"].update(owners)
+            row["source"] = row["source"] or source
+    names = defaultdict(set)
+    for row in rows.values():
+        names[row["service"].lower()].add(row["root"])
+    selected = sorted(
+        (row for row in rows.values() if not query or query.lower() in row["service"].lower()),
+        key=lambda row: (row["service"], row["root"]),
+    )
+    page = []
+    for row in selected[offset : offset + limit]:
+        entry = catalog.declared_paths.get(row["root"], {})
+        page.append(
+            {
+                "service": row["service"],
+                "root": row["root"],
+                "files": row["files"],
+                "owners": sorted(row["owners"])[:20],
+                "owner_source": row["source"],
+                "declared": bool(entry),
+                "hosts": entry.get("hosts", []),
+                "kafka_cluster": entry.get("kafka_cluster"),
+                "environment": entry.get("environment"),
+            }
+        )
+    return {
+        "services": page,
+        "total": len(selected),
+        "unowned": sum(not row["owners"] for row in selected),
+        "ambiguous_names": sorted(n for n, roots in names.items() if len(roots) > 1)[:50],
+        "next_offset": offset + limit if offset + limit < len(selected) else None,
+        "scope": "Visible files only. Declare ambiguous services in depvoyage.services.json.",
+    }

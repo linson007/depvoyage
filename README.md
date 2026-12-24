@@ -212,7 +212,7 @@ Select the screenshot to view it at full size. The **Overview** shows a sample o
 
 **Combined result** The agent sees 19 relationships supported by 26 citations. The warehouse rule blocks a partial release. Three carrier endpoints still need confirmation. These are results for the [fictional five-repository lab](architecture/PROVIDERS.md#what-changes-with-each-input).
 
-DepVoyage also runs independently. The native engine indexes local sources in SQLite and exposes 29 read-only MCP tools. No LLM or hosted database is required.
+DepVoyage also runs independently. The native engine indexes local sources in SQLite and exposes 32 read-only MCP tools. No LLM or hosted database is required. For many teams and repositories, see the [shared service graph](architecture/ENTERPRISE.md).
 
 **Status** Local developer preview. DepVoyage finds candidate relationships. Review the cited evidence before treating a dependency as real.
 
@@ -420,6 +420,9 @@ Try this request against the demo.
 | `discover` | intent | [Semantic matches from locally embedded labels](architecture/DISCOVERY.md) |
 | `analyze_impact` | intent, optional depth | Ranked starting nodes and nearby evidence |
 | `expand_node` | node, optional direction and depth | Local neighborhood or directional slice |
+| `impact_summary` | node, nodes, path or service, optional depth, group_by, offset and limit | [Total affected services and teams](architecture/ENTERPRISE.md#ask-who-is-affected), with evidence and paging |
+| `list_services` | optional query, offset and limit | Services with their folders, hosts and owners |
+| `package_usage` | package, optional offset and limit | Repositories that depend on a package and the versions they request |
 | `find_path` | node, end, optional direction and depth | One shortest path within traversal limits |
 | `python_impact` | indexed path, symbol | [Review callers and explicit imports](architecture/COMPILER.md#python-symbol-impact) |
 | `field_impact` | field node, optional depth | [JSON request operations and candidate writers](architecture/EVALUATION.md#historical-replay--making-a-visit-date-required) |
@@ -493,7 +496,7 @@ Use trusted local checkouts and a separate database per access boundary. Anyone 
 python3 -m depvoyage --db demo.sqlite --allow warehouse --allow orders serve
 ```
 
-Repeat `--allow` to restrict returned evidence to exact top-level directories. Omission allows all indexed paths. The filter applies to search, traversal, errors and evidence retrieval. Allowed files can still name other systems. The process owner controls the arguments. This filter provides no authentication or isolation from a user who can open the database directly.
+Repeat `--allow` to restrict returned evidence to exact folders, such as `orders` or `platform/services/orders`. Omission allows all indexed paths. The filter applies to search, traversal, errors and evidence retrieval. Allowed files can still name other systems. The process owner controls the arguments. This filter provides no authentication or isolation from a user who can open the database directly.
 
 ## What the graph represents
 
@@ -510,13 +513,13 @@ Repeat `--exclude` to skip directory names anywhere in the tree. Use `--include`
 
 Direct dependency edges cover literal requirements, PEP 621 project dependencies, npm runtime, optional and peer declarations, Go requirements and common Gradle coordinates alongside Maven. JSON and TOML citations identify the manifest as a whole. Versions, build logic, transitive dependencies and environment markers need manual review. Python 3.9 and 3.10 need `tomli` for pyproject files. See [accuracy and limitations](architecture/ACCURACY.md).
 
-**Index upgrade** Run your usual index command once after upgrading to format 32. It rebuilds earlier indexes. Rebuild and republish replicas from matching shards. Install [language dependencies](CONTRIBUTING.md#run-locally) for Go, Java, JavaScript registration parsing and YAML.
+**Index upgrade** Run your usual index command once after upgrading to format 33. It rebuilds earlier indexes. Rebuild and republish replicas from matching shards. Install [language dependencies](CONTRIBUTING.md#run-locally) for Go, Java, JavaScript registration parsing and YAML.
 
 - **Python** follows recognized routes, HTTP calls, topic publishers and subscribers, [imported functions](architecture/COMPILER.md#python-imports-and-argument-flow) and [local values and branch guards](architecture/SLICES.md#python-local-values).
 - **Java** recognizes common Spring mapping annotations, KafkaListener, kafkaTemplate.send and selected restTemplate methods. **TypeScript** recognizes consumer.subscribe and producer.send with literal topic objects, fetch and axios verbs. **Go** recognizes http.Get, Post and PostForm. These syntax patterns do not resolve receiver types or overloads.
 - **Additional syntax patterns** include Python requests sessions and request methods, self.client, literal APIRouter prefixes, Flask blueprint routes, KafkaProducer and AIOKafkaConsumer. Python joins cover checkout/src layouts, explicit checkout.module.function imports and one level of function re-exports through __init__.py. Dynamic receivers, wildcard exports, mount prefixes and shadowed variables can produce missing or spurious matches.
 - **Messaging and clients** include RabbitListener, StreamBridge, named KafkaTemplate variables, restTemplate.exchange, axios objects in JS, MJS, TS and TSX, Go HandleFunc, NewRequest and selected kafka-go literals. Kotlin supports selected literal Spring annotations, client calls and publishers. These are syntax candidates. No Kotlin build or compiler runs.
-- **HTTP joins** require a matching literal method, path and service host matching a top-level folder or root file stem. A Go handler without a method accepts any supported verb. Duplicate route declarations receive file-qualified identities. Check for aliases, ports, proxy rewrites and dynamic path parameters. Spring mappings include a single literal server.servlet.context-path in the module configuration.
+- **HTTP joins** require a matching method, route template and service host. Hosts resolve through the [service registry](architecture/ENTERPRISE.md#name-your-services), application names, folders and Kubernetes services. An ambiguous host stays unresolved. A Go handler without a method accepts any supported verb. Duplicate route declarations receive file-qualified identities. Check for aliases, ports, proxy rewrites and dynamic path parameters. Spring mappings include a single literal server.servlet.context-path in the module configuration.
 - **Coverage** includes parse failures, unsupported file counts and excluded folder names in unrestricted filesystem indexes. Git and restricted results omit aggregate skip counts. The index excludes build, dist and venv at every depth. Python impact reports unknown paths and symbols separately from parsing failures.
 - **gRPC** links Go clients to registered Go methods and selected JavaScript `addService` handlers through the fully qualified service and method. It uses checked-in `*_grpc.pb.go` constants and a root or nested `go.mod`. Protobuf service declarations add contract evidence. Dynamic dispatch and generated files missing from the checkout can leave gaps.
 - **Spring Feign** recognizes literal service names and optional paths on `@FeignClient` interfaces with supported verb mappings. A configured URL or dynamic host stays unresolved. A matching Spring service name and controller in the conventional Java layout can supply the handler. Bare verb annotations inherit the class route. Use `--springdoc` for [revision-bound generated contracts](architecture/CONTEXT.md#run-compatibility-checks-in-ci).

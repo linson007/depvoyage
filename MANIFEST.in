@@ -17,6 +17,8 @@ include example/partners/guide.md
 include example/shipping/carrier.py
 include examples/cancellation.incident.jsonl
 include examples/catalog/backstage.json
+recursive-include examples/ci *.yml
+recursive-include deploy *
 include examples/catalog/confluence.json
 include examples/catalog/jira.json
 include examples/catalog/mapping.json

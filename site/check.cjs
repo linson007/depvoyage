@@ -96,6 +96,10 @@ const { chromium } = require("playwright-core"),
     await page.waitForURL("**/docs.html#choose-what-to-index");
     assert.match(await page.locator("#change-a-saved-selection ~ .table table").first().innerText(), /--reconfigure/);
     await page.goto(base);
+    await page.click('#teams a[href="enterprise.html"]');
+    await page.waitForURL("**/enterprise.html");
+    assert.equal(await page.locator("h1").textContent(), "One service graph for many teams");
+    await page.goto(base);
     await page.click(".carrier");
     assert.match(await page.textContent(".caption"), /Shipping/);
     for (const [button, mode, count] of [

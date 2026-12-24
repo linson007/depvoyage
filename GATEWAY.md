@@ -44,7 +44,7 @@ Ask for the impact of order cancellation. Only evidence originating under `fulfi
 
 - Run the gateway and indexer as a dedicated service account. Keep code, Python environment, policy, database, audit file and parent directories protected from client writes. Keep the database and log private to the service account (0600). Exclude all service state from the indexed inputs. Avoid sharing an OS account across users.
 - Put the socket in a separate service-owned directory with group traversal permission and no group or public writes. Use the intended client group for the socket (0660). Check group ownership after startup. Grant clients read access to a trusted copy of the relay code. Do not grant database or checkout access through that group.
-- Map numeric UIDs to **exact top-level folders**. With a parent of Git checkouts, each folder represents one checkout. A single Git root uses directories inside that checkout. Root-level files are invisible. Example policy for two accounts follows.
+- Map numeric UIDs to **exact folders**. With a parent of Git checkouts, each top-level folder represents one checkout. Use a longer path such as `platform/services/orders` to share part of a monorepo. A single Git root uses directories inside that checkout. Root-level files are invisible. Example policy for two accounts follows.
 
 ```json
 {"users":{"1001":["orders","warehouse"],"1002":["shipping"]}}
@@ -63,7 +63,9 @@ python3 -m depvoyage.http_gateway --db "$DB" --policy "$UID_POLICY" --audit "$AU
   --federation "$ISSUER_POLICY" --origin https://context.example --issuer https://id.example --port 8177
 ```
 
-The service binds to 127.0.0.1. Terminate TLS at a trusted reverse proxy, preserve the public Host, enforce body, rate and timeout limits, and disable logging of authorization headers and request bodies. Expose POST `/mcp` and GET `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-protected-resource`. Any Origin header must exactly match the configured origin. The external authorization server handles client registration, interactive sign-in and token issuance. Use a short-lived access token in the Authorization bearer header. Never place credentials in URLs.
+When the issuer policy alone should decide access, replace `--policy` with `--token-grants-only`. Every request still needs a valid token.
+
+The service binds to 127.0.0.1 unless you pass `--host`. It accepts 32 concurrent connections. Change that with `--concurrency`. Terminate TLS at a trusted reverse proxy, preserve the public Host, enforce body, rate and timeout limits, and disable logging of authorization headers and request bodies. Expose POST `/mcp` and GET `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-protected-resource`. Any Origin header must exactly match the configured origin. The external authorization server handles client registration, interactive sign-in and token issuance. Use a short-lived access token in the Authorization bearer header. Never place credentials in URLs.
 
 This stateless [MCP HTTP transport](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports) accepts JSON requests with Accept listing both application/json and text/event-stream. It supports version 2025-06-18, JSON responses and 202 for accepted notifications. GET streams are disabled. [Resource discovery](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization) points to the configured issuer. Verify user revocation, key rollover and audit availability with the actual proxy and identity provider before rollout.
 
@@ -77,4 +79,6 @@ A UID or federated subject may keep its existing folder array for all tools or u
 
 Both folder lists and tool lists intersect when federation is enabled. Clients see only allowed tools. Request `GET /health` with the same bearer token and `index_status` permission for visible file and parse error counts, mode and last completed refresh. Expose that path only through the same protected proxy. Monitor the timestamp separately because a successful read can serve a stale snapshot.
 
-Use one writer per audit path. Each record is flushed to disk. At 64 MiB the gateway renames the segment with a timestamp and starts a new private file. Archive or delete completed segments under your retention policy and monitor free space. Rotation alone does not cap total disk use.
+Pass `--metrics-port 9177` for Prometheus request counts, latency and index age. The endpoint has no sign-in, so keep it on a private network. Use the [audit exporter](architecture/ENTERPRISE.md#operate-it) to send records to your log platform.
+
+Use one writer per audit path. Each record is flushed to disk before its result is returned. Concurrent requests can share one flush. At 64 MiB the gateway renames the segment with a timestamp and starts a new private file. Archive or delete completed segments under your retention policy and monitor free space. Rotation alone does not cap total disk use.

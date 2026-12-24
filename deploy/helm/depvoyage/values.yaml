@@ -1,0 +1,41 @@
+image:
+  repository: ""  # Your registry. Build it from deploy/Dockerfile.
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# An existing Secret with a PostgreSQL URL under the key "url".
+store:
+  secretName: depvoyage-store
+
+ingest:
+  replicas: 2
+  # An existing Secret with policy.json and any webhook secret files it names.
+  # Name webhook files as /settings/<key> inside policy.json.
+  secretName: depvoyage-publishers
+  resources:
+    requests: {cpu: 100m, memory: 512Mi}
+    limits: {memory: 2Gi}
+
+query:
+  replicas: 2
+  # An existing Secret with issuer.json. See architecture/IDENTITY.md.
+  secretName: depvoyage-issuer
+  origin: ""  # https://context.example
+  issuer: ""  # https://id.example
+  jwksUrl: ""  # Leave empty to use only the keys inside issuer.json.
+  concurrency: 32
+  syncSeconds: 15
+  keySeconds: 300
+  storage: 20Gi
+  storageClassName: ""  # Use local or block storage. SQLite needs working file locks.
+  auditToStdout: true
+  resources:
+    requests: {cpu: 500m, memory: 1Gi}
+    limits: {memory: 4Gi}
+
+networkPolicy:
+  enabled: true
+  # Peers allowed to reach the query and ingest ports, such as your ingress namespace.
+  ingressFrom: []
+  metricsFrom: []

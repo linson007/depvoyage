@@ -59,7 +59,7 @@ Use `python3 -m unittest tests.test_py_links -v` to check aliases, parameter sha
 
 ## Python symbol impact
 
-Reindex with format 32 before using the new bindings. Supply an exact path relative to the index root and a function, class or method name. For example, in a checkout containing `shop/client.py` and `shop/api.py`, run the following commands.
+Reindex with format 33 before using the new bindings. Supply an exact path relative to the index root and a function, class or method name. For example, in a checkout containing `shop/client.py` and `shop/api.py`, run the following commands.
 
 ```sh
 depvoyage --db index.sqlite python_impact shop/client.py Client

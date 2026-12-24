@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from depvoyage import deployment, flow
+from depvoyage import schemas, services, values
 from depvoyage.contracts import openapi
 from depvoyage.java_context import maven
 from depvoyage.packages import MANIFESTS, dependencies
@@ -49,11 +50,27 @@ class Extract(ast.NodeVisitor):
 
     visit_AsyncFunctionDef = visit_ClassDef = visit_FunctionDef
 
+    def topic(self, node, relation, value):
+        if value is None:
+            arg = next((k.value for k in node.keywords if k.arg == "topic"), node.args[0] if node.args else None)
+            # A lone publish argument is the message.
+            if relation == "publishes" and node.func.attr == "publish" and len(node.args) < 2:
+                arg = next((k.value for k in node.keywords if k.arg == "topic"), None)
+            value = self.values.evaluate(arg)
+        return topic_target(self.path, self.scope, relation, value, node.lineno, self.ports)
+
+    def url(self, node, owner, verb, arg):
+        value = self.values.evaluate(arg)
+        base = self.bases.get(owner)
+        if base is not None and value and value.startswith("/"):
+            value = (self.values.evaluate(base) or values.UNKNOWN).rstrip("/") + value
+        return http_target(self.path, self.scope, verb.upper(), value, node.lineno, self.ports)
+
     def integration(self, node):
         constructor = ast.unparse(node.func).split(".")[-1]
         if constructor in ("KafkaConsumer", "AIOKafkaConsumer") and node.args:
-            return "consumes", destination(
-                self.path, "topic", literal(node, "topic")
+            return "consumes", self.topic(
+                node, "consumes", literal(node, "topic")
             ) or f"unresolved:{self.scope}:{node.lineno}"
         if not isinstance(node.func, ast.Attribute):
             return
@@ -69,26 +86,23 @@ class Extract(ast.NodeVisitor):
                 and not any(k.arg == "topic" for k in node.keywords)
             ):
                 value = None
-            target = destination(self.path, "topic", value)
             relation = "publishes" if method == "publish" else "consumes"
+            target = self.topic(node, relation, value)
         elif method in ("send", "send_and_wait") and owner in self.producers:
             relation = "publishes"
-            target = destination(self.path, "topic", literal(node, "topic"))
+            target = self.topic(node, relation, literal(node, "topic"))
         elif method == "request" and owner in self.clients:
             verb = (literal(node, "method") or "").lower()
             arg = next(
                 (k.value for k in node.keywords if k.arg == "url"),
                 node.args[1] if len(node.args) > 1 else None,
             )
-            target = destination(
-                self.path,
-                "url",
-                arg.value if isinstance(arg, ast.Constant) and isinstance(arg.value, str) else None,
-            )
             relation = "calls_" + (verb if verb in VERBS else "http")
+            target = self.url(node, owner, verb, arg)
         elif method in VERBS and owner in self.clients:
-            target = destination(self.path, "url", literal(node, "url"))
             relation = "calls_" + method
+            arg = next((k.value for k in node.keywords if k.arg == "url"), node.args[0] if node.args else None)
+            target = self.url(node, owner, method, arg)
         elif method in VERBS | {"route", "api_route"} and owner in self.routers:
             route = literal(node, "path")
             prefix = self.routers[owner]
@@ -135,6 +149,23 @@ def config(path, name):
     return f"config:{parent}/{name}"
 
 
+def setting(name):
+    """Classify a configuration key by its last word."""
+    word = re.sub(r"([a-z0-9])([A-Z])", r"\1.\2", name)
+    parts = re.split(r"[._-]", word)
+    if len(parts) < 2:
+        return None
+    return {"topic": "topic", "url": "url", "uri": "url", "endpoint": "url"}.get(parts[-1].lower())
+
+
+def configured(value):
+    """Use a visible non-local default. Runtime overrides remain unknown."""
+    text, default = values.settle(value)
+    if default and values.REFERENCE.fullmatch(text) and values.remote(default):
+        return default
+    return text
+
+
 def destination(path, kind, value):
     if not value:
         return None
@@ -149,7 +180,10 @@ def destination(path, kind, value):
 class PythonGraph(Extract):
     """Syntactic dependencies. Use reaching definitions for supported local reassignments."""
 
-    def __init__(self, path, tree, versions, unreachable, loops, nested_locals):
+    def __init__(self, path, tree, versions, unreachable, loops, nested_locals, ports=None):
+        self.values = PythonValues(tree)
+        self.ports = ports
+        self.bases = {}
         self.nested_locals = nested_locals
         self.loops = loops
         self.unreachable = unreachable
@@ -174,6 +208,7 @@ class PythonGraph(Extract):
             ctor = ast.unparse(call.func)
             if ctor in ("requests.Session", "requests.session", "httpx.Client", "httpx.AsyncClient"):
                 self.clients.add(name)
+                self.bases[name] = next((kw.value for kw in call.keywords if kw.arg == "base_url"), None)
             if ctor.split(".")[-1] in ("KafkaProducer", "AIOKafkaProducer"):
                 self.producers.add(name)
             if ctor.split(".")[-1] in ("APIRouter", "Blueprint", "FastAPI", "Flask"):
@@ -333,6 +368,140 @@ class PythonGraph(Extract):
             self.edges.append((guard, control, target, node.lineno))
 
 
+class PythonValues(ast.NodeVisitor):
+    """Evaluate literal, f-string and environment expressions with one visible write."""
+
+    def __init__(self, tree):
+        self.writes = {}
+        self.scopes = {}
+        self.scope = None
+        self.visit(tree)
+
+    def write(self, name, value):
+        self.writes.setdefault((self.scope, name), []).append(value)
+
+    def visit(self, node):
+        self.scopes[node] = self.scope
+        super().visit(node)
+
+    def visit_FunctionDef(self, node):
+        previous, self.scope = self.scope, (node, self.scope)
+        for arg in ast.walk(node.args):
+            if isinstance(arg, ast.arg):
+                self.write(arg.arg, None)
+        self.generic_visit(node)
+        self.scope = previous
+
+    visit_AsyncFunctionDef = visit_Lambda = visit_FunctionDef
+
+    def visit_Name(self, node):
+        if isinstance(node.ctx, ast.Store):
+            self.write(node.id, None)
+
+    def visit_Assign(self, node):
+        if len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            self.write(node.targets[0].id, node.value)
+            self.visit(node.value)
+        else:
+            self.generic_visit(node)
+
+    def visit_AnnAssign(self, node):
+        if isinstance(node.target, ast.Name) and node.value:
+            self.write(node.target.id, node.value)
+            self.visit(node.value)
+        else:
+            self.generic_visit(node)
+
+    def evaluate(self, node, scope=None, depth=0):
+        if node is None or depth > 8:
+            return None
+        if isinstance(node, ast.Constant):
+            return node.value if isinstance(node.value, str) else None
+        scope = self.scopes.get(node, scope)
+
+        def inner(child):
+            return self.evaluate(child, scope, depth + 1)
+
+        if isinstance(node, ast.JoinedStr):
+            return "".join(
+                inner(part.value if isinstance(part, ast.FormattedValue) else part) or values.UNKNOWN
+                for part in node.values
+            )
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            left, right = inner(node.left), inner(node.right)
+            return (left or values.UNKNOWN) + (right or values.UNKNOWN) if left or right else None
+        if isinstance(node, ast.Name):
+            while True:
+                if (scope, node.id) in self.writes:
+                    found = self.writes[scope, node.id]
+                    return self.evaluate(found[0], scope, depth + 1) if len(found) == 1 else None
+                if scope is None:
+                    return values.Values.external(node.id)
+                scope = scope[1]
+        if isinstance(node, ast.Attribute):
+            name = ast.unparse(node)
+            return values.Values.external(name) if re.fullmatch(r"[\w.]+", name) else None
+        key = default = None
+        if isinstance(node, ast.Subscript) and ast.unparse(node.value) == "os.environ":
+            key = node.slice
+        elif isinstance(node, ast.Call):
+            name = ast.unparse(node.func)
+            if name in ("os.getenv", "os.environ.get") and node.args:
+                key, default = node.args[0], node.args[1] if len(node.args) > 1 else None
+            elif isinstance(node.func, ast.Attribute) and node.func.attr == "rstrip":
+                return inner(node.func.value)
+        if isinstance(key, ast.Constant) and isinstance(key.value, str) and re.fullmatch(r"[\w.-]+", key.value):
+            fallback = inner(default)
+            return "${" + key.value + (":" + fallback if fallback and "{" not in fallback else "") + "}"
+        return None
+
+    def exported(self, path):
+        stem = Path(path).stem
+        for (scope, name), found in self.writes.items():
+            if scope is None and len(found) == 1 and found[0] is not None and values.NAMED.search(stem + " " + name):
+                value = self.evaluate(found[0])
+                if value and values.UNKNOWN not in value:
+                    yield stem + "." + name, value, found[0].lineno
+
+
+def constants(path, rows, ports):
+    """Retain only topic names and URLs. Drop other literal values."""
+    for name, value, line in rows:
+        value = configured(value)
+        if target := endpoint(value):
+            ports.append((name, "svc_const", target, line))
+        elif re.search(r"topic|queue|channel|event", name, re.I) and re.fullmatch(r"[\w.-]{1,249}", value):
+            ports.append((name, "svc_const", "topic:" + value, line))
+
+
+def http_target(path, scope, verb, value, line, ports):
+    """Return a visible target and record configured bases for a later join."""
+    if value is None:
+        return None
+    value, default = values.settle(value)
+    match = re.match(r"\$\{(" + values.KEY + r")\}", value)
+    if not match:
+        host = value.split("/")[2] if value.count("/") > 1 else value
+        return None if values.UNKNOWN in host else endpoint(re.sub(r"[?#].*", "", value))
+    if ports is not None:
+        suffix = re.sub(r"[?#].*", "", value[match.end() :])
+        if default is not None and not values.remote(default):
+            default = None
+        ports.append((json.dumps([verb, match[1], suffix, default]), "svc_url", scope, line))
+    return None if match.end() < len(value) or match[1].startswith("@") else config(path, match[1])
+
+
+def topic_target(path, scope, relation, value, line, ports):
+    if value is None:
+        return None
+    value, default = values.settle(value)
+    match = re.fullmatch(r"\$\{(" + values.KEY + r")\}", value)
+    if match and ports is not None and (default or match[1].startswith("@")):
+        ports.append((json.dumps([relation, match[1], default]), "svc_topic", scope, line))
+        return None
+    return destination(path, "topic", value) if values.UNKNOWN not in value else None
+
+
 def python(path, source, regions=None, ports=None, flows=None):
     tree = ast.parse(source)
     if flows is not None:
@@ -353,8 +522,10 @@ def python(path, source, regions=None, ports=None, flows=None):
         )
     if regions is not None:
         regions.extend(python_regions(tree))
-    visitor = PythonGraph(path, tree, versions, unreachable, loops, nested_locals)
+    visitor = PythonGraph(path, tree, versions, unreachable, loops, nested_locals, ports)
     visitor.visit(tree)
+    if ports is not None:
+        constants(path, visitor.values.exported(path), ports)
     return list(dict.fromkeys(visitor.edges))
 
 
@@ -384,9 +555,10 @@ def properties(path, source, profile=None):
         )
         if timeout:
             yield config(path, timeout[1]), "timeout_value", "duration:" + timeout[2], n
-        match = re.fullmatch(r"\s*([\w.-]+[._](topic|url))\s*=\s*(\S+)\s*", line, re.IGNORECASE)
-        if match:
-            target = destination(path, match[2].lower(), match[3])
+        match = re.fullmatch(r"\s*([\w.-]+)\s*=\s*(\S+)\s*", line)
+        kind = setting(match[1]) if match else None
+        if kind:
+            target = destination(path, kind, configured(match[2]))
             if target or profile:
                 yield config(path, match[1]), "resolves_to", target or f"unresolved:{path}:{n}", n
 
@@ -477,12 +649,15 @@ def kotlin(path, source):
     return parse(path, source)
 
 
-def javascript(path, source):
+JAVASCRIPT = ("fetch", "axios", "producer.send", "consumer.subscribe", "express", "Router", "fastify", "TOPIC", "Topic", "gql")
+
+
+def javascript(path, source, ports=None):
     from depvoyage.grpc_links import javascript as registrations
 
     yield from registrations(path, source)
-    if any(name in source for name in ("fetch", "axios", "producer.send", "consumer.subscribe")):
-        yield from compiled(path, source)
+    if any(name in source for name in JAVASCRIPT):
+        yield from compiled(path, source, ports=ports)
 
 
 def proto(path, source):
@@ -564,9 +739,17 @@ REGISTRY = {
     "go.mod": go_module,
     "application.yml": spring_application,
     "application.yaml": spring_application,
+    "bootstrap.yml": spring_application,
+    "bootstrap.yaml": spring_application,
     ".js": javascript,
     ".mjs": javascript,
+    ".cjs": javascript,
+    ".jsx": javascript,
     ".tsx": compiled,
+    ".graphql": schemas.graphql,
+    ".graphqls": schemas.graphql,
+    ".gql": schemas.graphql,
+    ".sql": schemas.sql,
     ".kt": kotlin,
     ".proto": proto,
     "openapi.yml": openapi,
@@ -580,6 +763,9 @@ REGISTRY = {
     ".depvoyage.jsonl": manifest,
     ".incident.jsonl": lambda path, source: (),  # Indexed separately from static edges.
     "application.properties": properties,
+    services.FILE: services.declarations,
+    "CODEOWNERS": services.codeowners,
+    **dict.fromkeys(services.CATALOG, services.backstage),
 }
 
 
@@ -591,7 +777,9 @@ def handler(path):
         return deployment.read
     if path.endswith((".yml", ".yaml", ".properties")) and PROFILE_FILE.fullmatch(Path(path).name):
         return properties if path.endswith(".properties") else spring_application
-    return next(
+    if HELM.search("/" + path):
+        return schemas.helm
+    named = next(
         (
             fn
             for suffix, fn in REGISTRY.items()
@@ -599,6 +787,27 @@ def handler(path):
         ),
         None,
     )
+    if named is None and path.endswith((".yaml", ".yml", ".json")):
+        if "asyncapi" in Path(path).name.lower():
+            return schemas.asyncapi
+        if SPECIFICATION.search("/" + path.lower()):
+            return specification
+    return named
+
+
+HELM = re.compile(r"/(?:values[\w.-]*\.ya?ml|(?:charts?|helm)/(?:[^/]+/)*templates/[^/]+\.ya?ml)$")
+SPECIFICATION = re.compile(
+    r"/[^/]*(?:openapi|swagger)[^/]*$|/(?:openapi|swagger|api-specs?|specs|apis|contracts)/(?:[^/]+/)*[^/]+$"
+)
+
+
+def specification(path, source):
+    """Identify a contract by its declared format, not its folder."""
+    if re.search(r"""^\s*["']?asyncapi["']?\s*:""", source, re.M):
+        return schemas.asyncapi(path, source)
+    if re.search(r"""^\s*\{?\s*["']?openapi["']?\s*:""", source, re.M):
+        return openapi(path, source)
+    return []
 
 
 def supported(path):
@@ -622,4 +831,8 @@ def extract(path, source, regions=None, ports=None, flows=None, *, profile=None)
         module(path, source, ports)
     if fn is compiled:
         return list(fn(path, source, regions, flows, ports))
+    if fn is javascript:
+        return list(fn(path, source, ports))
+    if fn in (services.declarations, services.codeowners, services.backstage, schemas.helm):
+        return fn(path, source, ports if ports is not None else [])
     return list(fn(path, source))

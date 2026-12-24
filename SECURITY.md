@@ -13,6 +13,8 @@ The project is in developer preview. Security fixes target the main branch. Ther
 
 - Treat the SQLite index, replicas, backups, reports and MCP output as sensitive as the source they contain. Restrict file access and define retention before indexing.
 - Local CLI access assumes a trusted operator. A reader who can open the database directly can bypass gateway restrictions. Use the [gateway](GATEWAY.md) and [identity guide](architecture/IDENTITY.md) for shared access.
+- The [shared graph](architecture/ENTERPRISE.md) trusts each publishing key for the repositories listed beside it. A stolen key can publish false facts for those repositories. Restrict keys to protected branches and remove a compromised key from the policy. Bundles omit source text unless you pass `--excerpts`, but they contain paths, routes, topics and service names.
+- A pull request report names services from other repositories. Post it only where every reader may know they exist.
 - Isolate indexing from serving. Run optional tools with limited privileges and only use trusted helper binaries, models and configurations.
 - Treat indexed documents and code as untrusted input to agents. Review citations before acting on recommendations. Keep write credentials away from read-only query processes.
 

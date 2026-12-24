@@ -262,13 +262,22 @@ def resolve(db):
             package = str(PurePosixPath(modules[base]) / file.parent.relative_to(base))
             service, method = symbol.split("/")
             wires[scope(file), package, service.split(".")[-1]][method].add("grpc:" + symbol)
+    # Teams often publish generated stubs from a separate checkout. Its full Go
+    # package path identifies the contract when only one checkout declares it.
+    shared = defaultdict(list)
+    for (owner, package, service), found in wires.items():
+        shared[package, service].append(found)
     edges = set()
     for path, symbol, role, node, line in rows:
         if role not in ("rpc_client", "rpc_register"):
             continue
         file = PurePosixPath(path)
         package, service, *requested = json.loads(symbol)
-        for method, targets in wires[scope(file), package, service].items():
+        found = wires.get((scope(file), package, service))
+        if found is None:
+            published = shared.get((package, service), ())
+            found = published[0] if len(published) == 1 else {}
+        for method, targets in found.items():
             if len(targets) != 1:
                 continue
             rpc = next(iter(targets))

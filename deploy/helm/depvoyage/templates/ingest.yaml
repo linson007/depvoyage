@@ -1,0 +1,57 @@
+{{- $name := include "depvoyage.name" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-ingest
+  labels: {{- include "depvoyage.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.ingest.replicas }}
+  selector:
+    matchLabels: {{- include "depvoyage.labels" . | nindent 6 }}
+      app.kubernetes.io/component: ingest
+  template:
+    metadata:
+      labels: {{- include "depvoyage.labels" . | nindent 8 }}
+        app.kubernetes.io/component: ingest
+    spec:
+      {{- include "depvoyage.pod" . | nindent 6 }}
+      initContainers:
+        # Mounted secrets belong to root. The service only trusts files it owns.
+        - name: settings
+          {{- include "depvoyage.container" . | nindent 10 }}
+          command: [sh, -c, "umask 077 && cp -L /secrets/* /settings/ && chmod 600 /settings/*"]
+          volumeMounts:
+            - {name: secrets, mountPath: /secrets, readOnly: true}
+            - {name: settings, mountPath: /settings}
+      containers:
+        - name: ingest
+          {{- include "depvoyage.container" . | nindent 10 }}
+          args: [depvoyage.hub, serve, --policy, /settings/policy.json, --host, 0.0.0.0, --port, "8178"]
+          env: {{- include "depvoyage.store" . | nindent 12 }}
+          ports: [{name: http, containerPort: 8178}]
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 30
+          resources: {{- toYaml .Values.ingest.resources | nindent 12 }}
+          volumeMounts:
+            - {name: settings, mountPath: /settings, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: secrets
+          secret: {secretName: {{ .Values.ingest.secretName }}}
+        - name: settings
+          emptyDir: {medium: Memory}
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-ingest
+  labels: {{- include "depvoyage.labels" . | nindent 4 }}
+spec:
+  selector: {{- include "depvoyage.labels" . | nindent 4 }}
+    app.kubernetes.io/component: ingest
+  ports: [{name: http, port: 80, targetPort: http}]

@@ -46,11 +46,17 @@ def families(roles, relations):
             result.add("python")
         if role == "http_route":
             result.update(("http", "spring"))
+        if role.startswith("svc_") or role == "deploy_selector":
+            result.update(("http", "topics"))
     for rel in relations:
         if rel.startswith("calls_") or rel in ("handles", "context_path"):
             result.add("http")
         if rel in ("handles", "context_path", "application_name"):
             result.add("spring")
+        if rel in ("application_name", "resolves_to", "feign_calls", "webclient_calls"):
+            result.add("http")
+        if rel in ("publishes", "consumes", "resolves_to", "reads_table", "writes_table", "defines_table"):
+            result.add("topics")
     return result
 
 

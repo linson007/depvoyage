@@ -154,7 +154,7 @@ class GraphTests(unittest.TestCase):
         )
         prefix = ["alias", "implements", "handles", "publishes", "resolves_to", "consumes"]
         for path, suffix in [(warehouse, ["calls", "calls_post"]),
-                             (shipping, ["calls_http", "observed_call", "calls_get"])]:
+                             (shipping, ["calls_post", "observed_call", "calls_get"])]:
             self.assertTrue(path["path_found"])
             self.assertEqual([e["relation"] for e in path["evidence"]], prefix + suffix)
         observation = shipping["evidence"][-2]

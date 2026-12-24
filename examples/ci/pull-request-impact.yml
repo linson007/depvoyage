@@ -1,0 +1,49 @@
+# Comment on pull requests with affected services and owners.
+# Use in private repositories. The comment names services from other repositories.
+name: Dependency impact
+on:
+  pull_request:
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  impact:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          path: head/${{ github.event.repository.name }}
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.12"
+      # Add @COMMIT to pin the version your hub runs.
+      - run: python -m pip install "depvoyage[hub] @ git+https://github.com/linson007/depvoyage"
+      - name: Index both revisions
+        env:
+          REPOSITORY: ${{ github.event.repository.name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          start=$(git -C "head/$REPOSITORY" merge-base HEAD "$BASE")
+          git clone --quiet --no-checkout "head/$REPOSITORY" "base/$REPOSITORY"
+          git -C "base/$REPOSITORY" checkout --quiet --detach "$start"
+          depvoyage --db base.sqlite index base --git
+          depvoyage --db head.sqlite index head --git
+      - name: Report impact
+        env:
+          CLIENT_ID: ${{ vars.DEPVOYAGE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.DEPVOYAGE_CLIENT_SECRET }}
+          TOKEN_URL: ${{ vars.DEPVOYAGE_TOKEN_URL }}
+          HUB_URL: ${{ vars.DEPVOYAGE_MCP_URL }}
+          GITHUB_TOKEN: ${{ github.token }}
+          TARGET: ${{ github.repository }}#${{ github.event.pull_request.number }}
+        run: |
+          DEPVOYAGE_TOKEN=$(printf 'user = "%s:%s"' "$CLIENT_ID" "$CLIENT_SECRET" | curl -fsS --proto '=https' \
+            --config - -d grant_type=client_credentials -d scope=depvoyage:read "$TOKEN_URL" \
+            | python -c 'import json, sys; print(json.load(sys.stdin)["access_token"])')
+          echo "::add-mask::$DEPVOYAGE_TOKEN"
+          export DEPVOYAGE_TOKEN
+          depvoyage-pr base.sqlite head.sqlite --hub-url "$HUB_URL" --post "$TARGET"

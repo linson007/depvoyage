@@ -10,7 +10,7 @@ from importlib import import_module
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from depvoyage import gateway
+from depvoyage import gateway, metrics
 
 VERSION = "2025-06-18"
 DISCOVERY = "/.well-known/oauth-protected-resource"
@@ -176,11 +176,20 @@ class Application:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for option in ("db", "policy", "audit", "federation"):
+    for option in ("db", "audit", "federation"):
         parser.add_argument("--" + option, type=Path, required=True)
+    ceiling = parser.add_mutually_exclusive_group(required=True)
+    ceiling.add_argument("--policy", type=Path, help="Folder ceiling for the service account")
+    ceiling.add_argument(
+        "--token-grants-only", action="store_true", help="Let the issuer policy alone decide access"
+    )
     parser.add_argument("--origin", required=True)
     parser.add_argument("--issuer", required=True)
     parser.add_argument("--port", default=8177, type=int)
+    parser.add_argument("--host", default="127.0.0.1", help="Bind address. Keep TLS and rate limits in front")
+    parser.add_argument("--concurrency", default=32, type=int, choices=range(1, 257), metavar="1-256")
+    parser.add_argument("--metrics-port", type=int, help="Expose Prometheus metrics on a separate port")
+    parser.add_argument("--metrics-host", default="127.0.0.1")
     args = parser.parse_args()
     try:
         import uvicorn
@@ -189,14 +198,16 @@ def main():
     except ImportError:
         parser.error("Install the http extra before starting the server")
     app = Application(args.db, args.policy, args.audit, args.federation, args.origin, args.issuer)
+    if args.metrics_port:
+        metrics.serve(args.db.resolve(), args.metrics_port, args.metrics_host)
     uvicorn.run(
         app,
-        host="127.0.0.1",
+        host=args.host,
         port=args.port,
         lifespan="off",
         proxy_headers=False,
         access_log=False,
-        limit_concurrency=32,
+        limit_concurrency=args.concurrency,
         ws="none",
     )
 

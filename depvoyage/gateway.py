@@ -18,12 +18,15 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
-from depvoyage import engine, graph
+from depvoyage import engine, graph, metrics
 from depvoyage.json_util import unique
 
 MAX_REQUEST = 65536
 AUDIT_BYTES = 64 * 1024 * 1024
 AUDIT_LOCK = threading.Lock()
+SYNC_LOCK = threading.Lock()
+_written: dict = {}
+_synced: dict = {}
 
 
 def peer_uid(conn):
@@ -78,7 +81,9 @@ def validated(folders):
         not isinstance(folders, list)
         or not folders
         or any(
-            not isinstance(folder, str) or not folder.strip() or folder in (".", "..", "*") or "/" in folder
+            not isinstance(folder, str)
+            or not folder.strip()
+            or any(part in ("", ".", "..", "*") for part in folder.split("/"))
             for folder in folders
         )
     ):
@@ -86,8 +91,28 @@ def validated(folders):
     return folders
 
 
+def narrow(allowed, subject):
+    """Intersect folder trees. The deeper grant wins when one contains the other."""
+    return sorted(
+        {
+            a if a == b or a.startswith(b + "/") else b
+            for a in allowed
+            for b in subject
+            if a == b or a.startswith(b + "/") or b.startswith(a + "/")
+        }
+    )
+
+
 def failure(request, message):
     return {"jsonrpc": "2.0", "id": request.get("id"), "error": {"code": -32001, "message": message}}
+
+
+def flush(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def audit(path, uid, request, outcome, elapsed, principal=None):
@@ -106,19 +131,33 @@ def audit(path, uid, request, outcome, elapsed, principal=None):
         "outcome": outcome,
     }
     data = (json.dumps(event) + "\n").encode()
+    key = str(path)
     with AUDIT_LOCK:
         if path.exists():
             info = path.lstat()
             check_file(info, private=True)
             if info.st_size + len(data) > AUDIT_BYTES:
                 # Keep completed segments for the operator's retention policy.
+                flush(path)
+                _synced[key] = _written.get(key, 0)
                 path.rename(path.with_name(f"{path.name}.{time.time_ns()}"))
         fd = os.open(path, os.O_APPEND | os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, "ab", buffering=0) as handle:
             check_file(os.fstat(fd), private=True)
             if handle.write(data) != len(data):
                 raise OSError("Incomplete audit entry")
-            os.fsync(fd)
+        _written[key] = ticket = _written.get(key, 0) + 1
+    # Every caller waits for its own record. One disk flush can cover several callers.
+    with SYNC_LOCK:
+        if _synced.get(key, 0) < ticket:
+            with AUDIT_LOCK:
+                covered = _written[key]
+                fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+            _synced[key] = max(covered, _synced.get(key, 0))
 
 
 def authorized(
@@ -127,7 +166,13 @@ def authorized(
     started = time.monotonic()
     principal = {}
     try:
-        allowed, tools = grants(policy, uid)
+        if policy is None:
+            # The operator chose token grants alone. A token is then mandatory.
+            if federation is None:
+                raise PermissionError("Token grants require an issuer policy")
+            allowed, tools = None, set(graph.FUNCTIONS)
+        else:
+            allowed, tools = grants(policy, uid)
         if federation is not None:
             from depvoyage import identity
 
@@ -143,7 +188,7 @@ def authorized(
                 )
             )
             tools.intersection_update(subject_tools)
-            allowed = validated(sorted(set(allowed).intersection(subject)))
+            allowed = validated(subject if allowed is None else narrow(allowed, subject))
         elif token is not None or resource is not None:
             raise PermissionError("Federation is disabled")
         if request.get("method") == "tools/call" and request.get("params", {}).get("name") not in tools:
@@ -169,6 +214,10 @@ def authorized(
         except Exception:
             response = failure(request, "Index unavailable")
             outcome = "error"
+    params = request.get("params")
+    name = params.get("name") if isinstance(params, dict) else None
+    known = isinstance(name, str) and name in graph.FUNCTIONS
+    metrics.record(name if known else None, outcome, time.monotonic() - started)
     if request.get("method") == "tools/call" or outcome != "ok":
         try:
             audit(log, uid, request, outcome, time.monotonic() - started, principal)
@@ -328,6 +377,7 @@ def main():
     serve.add_argument("--policy", type=Path, required=True)
     serve.add_argument("--audit", type=Path, required=True)
     serve.add_argument("--issuer-policy", type=Path, help="Require access tokens from this issuer policy")
+    serve.add_argument("--metrics-port", type=int, help="Expose Prometheus metrics on this loopback port")
     client = commands.add_parser("relay")
     client.add_argument("--socket", type=Path, required=True)
     client.add_argument("--token-file", type=Path)
@@ -344,6 +394,8 @@ def main():
             from depvoyage import identity  # noqa: F401
         except ImportError:
             parser.error("Install requirements/identity.txt first")
+    if args.metrics_port:
+        metrics.serve(args.db.resolve(), args.metrics_port)
     with Gateway(
         args.socket, args.db, args.policy, args.audit, args.issuer_policy, workers=args.workers
     ) as server:

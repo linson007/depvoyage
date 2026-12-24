@@ -6,7 +6,14 @@ from pathlib import Path
 
 from depvoyage.json_util import unique
 
-MANIFESTS = {"package.json", "pyproject.toml", "requirements.txt", "build.gradle", "build.gradle.kts"}
+MANIFESTS = {
+    "package.json",
+    "pyproject.toml",
+    "requirements.txt",
+    "build.gradle",
+    "build.gradle.kts",
+    "libs.versions.toml",
+}
 
 
 def python_package(spec):
@@ -15,6 +22,22 @@ def python_package(spec):
         if match:
             return "pypi:" + re.sub(r"[-_.]+", "-", match[1].lower())
     return None
+
+
+VERSION = re.compile(r"[\w.*^~<>=!|, +-]{1,80}")
+
+
+def requested(owner, package, version, line):
+    """Keep a declared range as written. It may differ from the locked version."""
+    if isinstance(version, str):
+        version = re.sub(r"\s+", " ", version.strip())
+        if version and VERSION.fullmatch(version):
+            yield owner, "requests_version", package + "@" + version, line
+
+
+def python_version(spec):
+    match = re.match(r"\s*[A-Za-z0-9][\w.-]*\s*(?:\[[^\]]*\])?\s*([<>=~!][^;#@]*)", spec)
+    return match[1] if match else None
 
 
 def dependencies(path, source):
@@ -37,6 +60,30 @@ def dependencies(path, source):
                         yield package, "provided_by", owner, 1
                     else:
                         yield owner, "depends_on", package, 1
+                        yield from requested(owner, package, entries[item], 1)
+        version = data.get("version")
+        if isinstance(data.get("name"), str) and isinstance(version, str) and VERSION.fullmatch(version):
+            if re.fullmatch(r"(?:@[\w.-]+/)?[\w.-]+", data["name"]):
+                yield owner, "provides_version", "npm:" + data["name"] + "@" + version, 1
+        return
+    if name == "libs.versions.toml":
+        try:
+            import tomllib
+        except ImportError:
+            import tomli as tomllib  # type: ignore[import-not-found]
+        document = tomllib.loads(source)
+        versions = document.get("versions", {})
+        for item in document.get("libraries", {}).values():
+            if isinstance(item, str):
+                module, _, version = item.rpartition(":")
+            else:
+                module = item.get("module", f"{item.get('group')}:{item.get('name')}")
+                version = item.get("version")
+                if isinstance(version, dict):
+                    version = versions.get(version.get("ref"))
+            if isinstance(module, str) and re.fullmatch(r"[\w.-]+:[\w.-]+", module):
+                yield owner, "depends_on", "maven:" + module, 1
+                yield from requested(owner, "maven:" + module, version, 1)
         return
     if name == "pyproject.toml":
         try:
@@ -53,6 +100,7 @@ def dependencies(path, source):
             package = python_package(spec)
             if package:
                 yield owner, "depends_on", package, 1
+                yield from requested(owner, package, python_version(spec), 1)
         return
     block = False
     for line, text in enumerate(source.splitlines(), 1):
@@ -61,18 +109,23 @@ def dependencies(path, source):
             package = python_package(text)
             if package:
                 yield owner, "depends_on", package, line
+                yield from requested(owner, package, python_version(text), line)
         elif name == "go.mod":
             text = text.partition("//")[0].strip()
             if text in ("require (", ")"):
                 block = text != ")"
                 continue
-            match = re.fullmatch(r"([\w./~-]+)\s+v[\w.+-]+", text if block else text.removeprefix("require "))
+            match = re.fullmatch(
+                r"([\w./~-]+)\s+(v[\w.+-]+)", text if block else text.removeprefix("require ")
+            )
             if match and (block or text.startswith("require ")):
                 yield owner, "depends_on", "gomod:" + match[1], line
+                yield from requested(owner, "gomod:" + match[1], match[2], line)
         else:
             match = re.match(
-                r"""(?:implementation|api|runtimeOnly)\s*\(?\s*["']([\w.-]+:[\w.-]+)(?::[\w.+-]+)?["']""",
+                r"""(?:implementation|api|runtimeOnly)\s*\(?\s*["']([\w.-]+:[\w.-]+)(?::([\w.+-]+))?["']""",
                 text,
             )
             if match:
                 yield owner, "depends_on", "maven:" + match[1], line
+                yield from requested(owner, "maven:" + match[1], match[2], line)

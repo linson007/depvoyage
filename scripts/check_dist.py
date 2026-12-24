@@ -26,6 +26,9 @@ def check(directory):
             "demo/warehouse/release.py",
             "examples/catalog/mapping.json",
             "requirements/identity.txt",
+            "requirements/postgres.txt",
+            "examples/ci/publish-facts.yml",
+            "deploy/helm/depvoyage/templates/query.yaml",
             "SECURITY.md",
             "CONTRIBUTING.md",
         ):
@@ -76,7 +79,15 @@ for asset in ('web.html', 'web.css', 'web.js', 'sample.jsonl', 'sample.incident.
     assert files('depvoyage').joinpath(asset).is_file(), asset
 """,
         )
-        for cmd in ("depvoyage", "depvoyage-web", "depvoyage-sync", "depvoyage-gateway"):
+        commands = (
+            "depvoyage",
+            "depvoyage-web",
+            "depvoyage-sync",
+            "depvoyage-gateway",
+            "depvoyage-hub",
+            "depvoyage-pr",
+        )
+        for cmd in commands:
             run(cmd, "--help")
         run("python", "-I", "-m", "depvoyage.providers", "--help")
         fixture = root / "example"

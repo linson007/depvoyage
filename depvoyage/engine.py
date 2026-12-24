@@ -29,15 +29,19 @@ from depvoyage import (
     py_links,
     incidents,
     java_analysis,
+    schemas,
     semantic,
+    services,
     snapshots,
     spring_links,
     springdoc,
     ts_analysis,
 )
-from depvoyage.extractors import PROFILE_FILE, extract, supported
+from depvoyage.extractors import PROFILE_FILE, extract, handler, supported
 
-INDEX_FORMAT = "32"
+INDEX_FORMAT = "33"
+# A build manifest marks a separately deployed or published module.
+MODULES = MANIFESTS | {"go.mod", "pom.xml"}
 RUNTIME = "@runtime/observations.depvoyage.jsonl"
 INCIDENTS = "@incidents/runtime.incident.jsonl"
 SKIP = {
@@ -58,6 +62,18 @@ SKIP = {
     "build",
     "dist",
 }
+
+
+# Joins across files. Replicas and the shared graph run the same list.
+RESOLVERS = (
+    ("topics", services.resolve_topics),
+    ("rpc", grpc_links.resolve),
+    ("http", http_links.resolve),
+    ("python", py_links.resolve_exports),
+    ("spring", spring_links.resolve),
+    ("go", go_http.resolve),
+    ("deployment", deployment.resolve),
+)
 
 
 def skipped_counts():
@@ -164,6 +180,7 @@ def index(
         CREATE INDEX IF NOT EXISTS kit_facts ON bindings(role) WHERE role GLOB 'kit_*';
         CREATE INDEX IF NOT EXISTS kit_hosts ON bindings(role) WHERE role='deploy_host';
         CREATE INDEX IF NOT EXISTS grpc_facts ON bindings(role) WHERE role GLOB 'rpc_*';
+        CREATE INDEX IF NOT EXISTS svc_facts ON bindings(role) WHERE role GLOB 'svc_*';
         CREATE INDEX IF NOT EXISTS binding_file ON bindings(path);
         CREATE INDEX IF NOT EXISTS binding_symbol ON bindings(symbol,role);
         CREATE INDEX IF NOT EXISTS binding_node ON bindings(node,role);
@@ -371,14 +388,7 @@ def index(
         if changed or removed:
             if profile:
                 spring_links.apply_profile(db)
-            for family, resolve in (
-                ("rpc", grpc_links.resolve),
-                ("http", http_links.resolve),
-                ("python", py_links.resolve_exports),
-                ("spring", spring_links.resolve),
-                ("go", go_http.resolve),
-                ("deployment", deployment.resolve),
-            ):
+            for family, resolve in RESOLVERS:
                 if stage is None or family in stage.dirty:
                     if job:
                         job.update("Resolving " + family + " links")
@@ -642,6 +652,8 @@ def parse_file(path, data, extra=(), profile=None):
     regions, ports, flows, records, settings = [], [], [], [], []
     try:
         source = data.decode().replace("\r\n", "\n").replace("\r", "\n")
+        if Path(path).name in MODULES:
+            ports.append((Path(path).name, "svc_module", "", 1))
         if path.endswith(".incident.jsonl"):
             records = list(incidents.records(source))
         options = {"profile": profile} if profile else {}
@@ -702,7 +714,8 @@ def store_parsed(db, path, digest, parsed, gaps=None):
         deployment.manifest(path)
         or path.endswith(".avsc")
         or Path(path).name in MANIFESTS | {"go.mod"}
-        or Path(path).name in ("pom.xml", "application.yml", "application.yaml")
+        or Path(path).name in ("pom.xml", "application.yml", "application.yaml", "bootstrap.yml", "bootstrap.yaml")
+        or handler(path) is schemas.helm
     ):
         # Configuration and schema lines may contain unrelated private values.
         lines = ["[deployment metadata omitted]"] * len(lines)
