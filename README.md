@@ -22,15 +22,15 @@ For an unpublished checkout, use its local `setup.md` instead. The agent install
 
 ### Install it yourself
 
-With Git and uv installed, run these commands in **your project**. The source install includes the optional language parsers.
+Install [DepVoyage from PyPI](https://pypi.org/project/depvoyage/) with uv, then initialize **your project**.
 
 ```sh
-uv tool install --python 3.13 'depvoyage[languages] @ git+https://github.com/linson007/depvoyage.git'
+uv tool install depvoyage
 depvoyage init
 depvoyage web
 ```
 
-Choose your agent when prompted. If the command is missing, run `uv tool update-shell` and open a new shell. For a local build, [install from this checkout](#install-from-this-checkout). Python 3.9+ with SQLite FTS5 works for the core CLI. Use Python 3.13 for the language packages.
+Choose your agent when prompted. If the command is missing, run `uv tool update-shell` and open a new shell. For a local build, [install from this checkout](#install-from-this-checkout). Python 3.9+ with SQLite FTS5 works for the core CLI. For Java, Kotlin, Go, JavaScript, TypeScript or YAML, replace the first command with `uv tool install --python 3.13 'depvoyage[languages]'` to include the parsers.
 
 ### Ask your first question
 
