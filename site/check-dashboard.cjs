@@ -1,6 +1,6 @@
 /* Run from a checkout with Chrome and the site's dev dependencies installed. */
 const { chromium } = require("playwright-core");
-const { spawn } = require("node:child_process");
+const { spawn, execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
@@ -79,6 +79,12 @@ async function check() {
       fs.mkdirSync(path.join(workspace, repo, ".git"), { recursive: true });
       fs.writeFileSync(path.join(workspace, repo, "main.py"), "pass");
     }
+    const git = (...args) => execFileSync("git", ["-C", path.join(workspace, "api"),
+      "-c", "user.name=Example", "-c", "user.email=example@example.org", "-c", "commit.gpgsign=false", ...args]);
+    git("init", "-q");
+    git("add", "main.py");
+    git("commit", "-qm", "Initial checkout");
+    git("worktree", "add", "-qb", "feature/orders", "../api-feature");
     fs.cpSync(path.join(root, "example"), path.join(workspace, "examples"), { recursive: true });
     // Exercise automatic process-pool parsing in a background dashboard job.
     for (let i = 0; i < 128; i++) {
@@ -98,6 +104,11 @@ async function check() {
     assert.equal(await page.locator(".checkouts").getByText(/1 file/).count(), 2);
     await click("[data-refresh]:not([data-repo])");
     await page.locator(".checkouts").getByText(/2 files/).nth(1).waitFor();
+    await page.locator(".worktrees").getByText(/feature\/orders/).waitFor();
+    await click('[data-tree="api-feature"]');
+    await page.locator('[data-repo="api-feature"]:enabled').waitFor();
+    assert.equal(await page.locator('[data-tree="api"]').count(), 1);
+    assert.deepEqual(await page.locator(".checkouts b").allTextContents(), repos);
     await page.setViewportSize({ width: 390, height: 840 });
     assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
     page.on("dialog", (d) => d.accept());

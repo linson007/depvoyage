@@ -103,10 +103,11 @@ class Workspace:
             with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
                 metadata = dict(
                     db.execute(
-                        "SELECT key,value FROM metadata WHERE key IN ('refreshed_at','checkout_stats','checkout_times','full_refresh')"
+                        "SELECT key,value FROM metadata WHERE key IN ('refreshed_at','checkout_stats','checkout_times','full_refresh','worktrees')"
                     )
                 )
                 return {
+                    "worktrees": json.loads(metadata.get("worktrees", "{}")),
                     "indexed": metadata.get("full_refresh", metadata.get("refreshed_at")),
                     "times": json.loads(metadata.get("checkout_times", "{}")),
                     "repositories": json.loads(metadata.get("checkout_stats", "null")),
@@ -142,8 +143,14 @@ class Workspace:
                 raise jobs.Busy("Workspace index is busy. Retry after the current update.") from exc
             raise
 
-    def add(self, root, selection, parallel=None):
-        return self.change("add", None, str(root), {"parallel": parallel}, selection)
+    def add(self, root, selection, parallel=None, *, choices=None, reset=False):
+        return self.change(
+            "add",
+            None,
+            str(root),
+            {"parallel": parallel, "choices": choices or [], "reset": reset},
+            selection,
+        )
 
     def catalog_entries(self):
         return json.loads(self.catalog.read_text()) if self.catalog.exists() else {}

@@ -71,6 +71,11 @@ const { chromium } = require("playwright-core"),
     assert.equal(guide.status(), 200);
     assert.match(await guide.text(), /depvoyage init --yes --client codex/);
     assert.match(await guide.text(), /--repos-only/);
+    assert.match(await guide.text(), /depvoyage worktrees list/);
+    await page.click('#setup a[href="docs.html#choose-an-active-worktree"]');
+    await page.waitForURL("**/docs.html#choose-an-active-worktree");
+    assert.match(await page.locator("#choose-an-active-worktree ~ pre code").first().innerText(), /worktrees select api/);
+    await page.goto(base);
     assert.match(await guide.text(), /depvoyage refresh --repo api/);
     await page.click('#dashboard a[href="docs.html#refresh-individual-repositories"]');
     await page.waitForURL("**/docs.html#refresh-individual-repositories");

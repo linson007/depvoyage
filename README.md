@@ -73,7 +73,7 @@ Select what to index (2/4)
 
 Move with the arrow keys and press **Space** to toggle a row. **A** selects all, **N** clears the list, **Enter** confirms and **Q** cancels. Basic terminals offer a numbered prompt. Each selected folder includes its subfolders. If there are no immediate checkouts, everything starts selected. Inside a Git checkout, the first run uses the full project without opening the picker.
 
-The CLI scans for languages, then reports progress for each Git checkout. For example, `Processed repository api [1/2] · 340 files · 2.1s` means the first checkout has been processed. The percentage tracks completed repositories. A large checkout can take longer than several small ones. Nested checkout files count toward the innermost repository. Loose files contribute to the workspace total. Check the final file count and parse errors. Skipped folders do not trigger parser installation prompts.
+The CLI scans for languages, then reports progress for each active Git checkout. For example, `Processed repository api [1/2] · 340 files · 2.1s` means the first checkout has been processed. The percentage tracks completed repositories. A large checkout can take longer than several small ones. Nested checkout files count toward the innermost repository. Loose files contribute to the workspace total. Check the final file count and parse errors. Skipped folders do not trigger parser installation prompts.
 
 #### Change a saved selection
 
@@ -96,9 +96,36 @@ The private index remembers your choice for future `init`, `refresh`, watch and 
 depvoyage init ~/projects --yes --repos-only --client codex
 ```
 
+## Choose an active worktree
+
+In v0.8.0 and later, each managed workspace indexes one working copy per Git repository. For example, if `api` and `api-feature` are linked worktrees alongside `batch` and `consumer`, the shared graph contains three repositories. Independent clones and submodules have separate Git directories and stay separate.
+
+**Upgrading an existing workspace?** Restart the dashboard, watch and MCP processes. Run a full `depvoyage refresh` once from the workspace root before using selective refresh. The first successful full refresh replaces duplicate facts in one transaction. It leaves your source files and Git branches untouched.
+
+```sh
+depvoyage worktrees list
+depvoyage worktrees select api api-feature
+depvoyage refresh --repo api
+depvoyage worktrees select api api
+```
+
+The first argument to `select` is the repository name in the list. The second is a workspace-relative checkout path. An asterisk marks the selected checkout. Under **Manage → Workspaces**, check the branch and commit at the last scan and choose **Use this worktree** to switch. Switching refreshes the whole workspace. Source paths refer to the actual checkout, including uncommitted edits. The selection persists across refreshes and restarts.
+
+- Discovery stays inside the saved folder selection. Initializing a linked checkout directly uses it as the workspace root.
+- DepVoyage prefers the primary checkout regardless of its branch name. If only one checkout is available, it uses that one. With several linked checkouts and no primary, interactive setup asks you to choose. For unattended setup, pass `depvoyage init --yes --worktree api-feature`. Repeat `--worktree` for distinct repositories.
+- If a selected worktree disappears, refresh stops before switching to a different one. Run `depvoyage worktrees list` and select an available path. Use `depvoyage init --reconfigure` to change the saved folder scope.
+
+To compare **committed** versions of one repository, run the following from the workspace root. Use local branch names, `HEAD` or full commit IDs.
+
+```sh
+depvoyage compare api --base main --head feature/payment
+```
+
+This command builds two temporary indexes, prints a JSON review with changed files, candidate changes and parse errors, then discards the indexes. It leaves the active graph unchanged. Uncommitted changes and other repositories are outside the comparison.
+
 ## Refresh individual repositories
 
-Run commands from the workspace root, or pass the parent directory to `refresh`. Names are the relative Git checkout paths shown under **Manage → Workspaces**. Use `.` for a checkout at the workspace root.
+Run commands from the workspace root, or pass the parent directory to `refresh`. Use the repository name shown by `depvoyage worktrees list` or its active checkout path. Use `.` for a checkout at the workspace root.
 
 ```sh
 depvoyage refresh --repo api

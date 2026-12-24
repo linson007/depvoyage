@@ -85,6 +85,19 @@ class Job:
         if not isinstance(targets, list) or any(not isinstance(t, str) or not t for t in targets):
             raise ValueError("Expected a list of indexed repository names.")
         self.targets = set(targets)
+        self.choices = args.get("choices", [])
+        self.switch = args.get("switch")
+        if not isinstance(self.choices, list) or any(not isinstance(v, str) for v in self.choices):
+            raise ValueError("Invalid worktree selection.")
+        if self.switch is not None and (
+            not isinstance(self.switch, list)
+            or len(self.switch) != 2
+            or not all(isinstance(v, str) for v in self.switch)
+        ):
+            raise ValueError("Expected a repository and worktree path.")
+        if self.targets and (self.switch or self.choices):
+            raise ValueError("Switching worktrees requires a full refresh.")
+        self.reset = args.get("reset", False)
         self.parallel = args.get("parallel")
         if self.parallel is not None and (type(self.parallel) is not int or not 1 <= self.parallel <= 16):
             raise ValueError("Choose between 1 and 16 parsing workers.")

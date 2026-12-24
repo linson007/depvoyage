@@ -8,7 +8,7 @@ from collections import deque
 from concurrent.futures import ProcessPoolExecutor
 from tempfile import TemporaryFile
 
-from depvoyage import engine
+from depvoyage import engine, worktrees
 
 
 def owner(path, checkouts):
@@ -66,6 +66,29 @@ class Stage:
         job = self.job
         job.update("Scanning")
         previous = json.loads(metadata.get("checkout_stats", "{}"))
+        saved = {} if job.reset else worktrees.load(db)
+        if job.targets:
+            if previous and not saved:
+                raise ValueError("Run a full refresh once to group existing worktrees.")
+            self.trees = saved
+            job.targets = {saved[name]["active"] if name in saved else name for name in job.targets}
+            for name, group in saved.items():
+                active = group["active"]
+                if active in job.targets:
+                    base = root / active
+                    if base.resolve() != base or not (base / ".git").exists():
+                        raise ValueError(
+                            f"Saved worktree {active!r} is missing. Select another worktree for {name!r}."
+                        )
+                    identity, info = worktrees.describe(base)
+                    if identity != group["id"]:
+                        raise ValueError("Checkout identity changed. Run a full workspace refresh.")
+                    group["members"][active] = info
+        else:
+            self.trees = worktrees.plan(
+                root, skip, only, saved, choices=job.choices, switch=job.switch, check=job.check
+            )
+        self.inactive = worktrees.excluded(self.trees)
         targets = job.targets
         compatible = metadata.get("extractors") == version
         if targets and (not compatible or not targets.issubset(previous)):
@@ -115,11 +138,13 @@ class Stage:
             if checkout:
                 register(relative)
 
-        for name in sorted(targets or ["."]):
+        for name in sorted(targets or worktrees.roots(self.trees)):
             base = root / name
             if targets and (base.resolve() != base or not (base / ".git").exists()):
                 raise ValueError("Git checkout missing or moved. Run a full workspace refresh.")
-            for file in engine.sources(root, self.skipped, skip, only=only, visit=visit, subtree=base):
+            for file in engine.sources(
+                root, self.skipped, skip, only=only, visit=visit, subtree=base, inactive=self.inactive
+            ):
                 if file.is_symlink() or not file.is_file():
                     continue
                 path = str(file.relative_to(root))
@@ -129,6 +154,8 @@ class Stage:
                 if repo not in groups:
                     groups[repo] = deque()
                 groups[repo].append(path)
+        if set(self.checkouts) != {group["active"] for group in self.trees.values()}:
+            raise ValueError("Checkout layout changed during discovery. Retry a full workspace refresh.")
         job.counts = {k: [0, len(v)] for k, v in groups.items() if k is not None}
         job.total = sum(map(len, groups.values()))
         job.update("Parsing")
@@ -215,6 +242,7 @@ class Stage:
                 "INSERT OR REPLACE INTO metadata VALUES(?,?)", (key, json.dumps(value, sort_keys=True))
             )
 
+        save("worktrees", self.trees)
         save("checkout_stats", self.checkouts)
         if not job.targets:
             save("skipped", self.skipped)

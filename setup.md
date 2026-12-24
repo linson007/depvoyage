@@ -18,6 +18,12 @@ For one checkout, use the client command below. For a requested multi-repository
 
 Preserve any saved selection unless the user requests a change. An explicit filter replaces it. If the installed CLI lacks a requested filter, do not silently index a broader folder. For interactive setup, `depvoyage init --reconfigure` opens the picker. The private index keeps the selection across CLI and dashboard refreshes.
 
+## Check linked Git worktrees
+
+On v0.8.0 and later, run `depvoyage worktrees list` from the workspace root. Keep the saved selection unless the user requests a change. Linked worktrees contribute one active checkout per repository. If several linked checkouts are present without the primary checkout, ask which path to use before running `depvoyage init --worktree PATH`. Stay inside the requested folder scope.
+
+To switch an initialized workspace, use `depvoyage worktrees select api api-feature` with the requested repository and checkout path. This refreshes the whole workspace. For a comparison of committed branches alone, use `depvoyage compare api --base main --head feature/payment` with the requested local refs. It leaves the active index unchanged.
+
 ## Refresh a workspace
 
 Run commands from the same workspace root used for setup. For example, if `api`, `batch` and `consumer` are Git checkouts under `depvoyage_testing`, run these commands from `depvoyage_testing`.

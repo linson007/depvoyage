@@ -385,22 +385,43 @@ function followJobs() {
   }
 }
 
+function worktreeRows(id, name, group) {
+  if (!group) return "";
+  const entries = Object.entries(group.members);
+  return `<div class="worktrees">${entries.map(([path, item]) => {
+    const current = path === group.active;
+    const branch = item.branch || (item.commit ? "Detached HEAD" : "Branch unavailable");
+    const revision = item.commit ? ` · <code title="${esc(item.commit)}">${esc(item.commit.slice(0, 10))}</code>` : "";
+    const pathLabel = entries.length > 1 || path !== name ? `<strong>${esc(path)}</strong> · ` : "";
+    const action = current
+      ? (entries.length > 1 ? badge("Active", "good") : "")
+      : `${badge("Excluded")} <button data-refresh="${id}" data-group="${esc(name)}" data-tree="${esc(path)}">Use this worktree</button>`;
+    return `<div class="row"><span>${pathLabel}${esc(branch)}${revision}</span><span>${action}</span></div>`;
+  }).join("")}</div>`;
+}
+
 function checkoutList(id) {
-  const { unavailable, repositories, indexed, times } = info.workspaces[id];
+  const { unavailable, repositories, indexed, times, worktrees } = info.workspaces[id];
   if (unavailable) return note("Index unavailable. Try reindexing this workspace.", "warn");
   if (!repositories) return "<p>Reindex this workspace to see its Git repositories.</p>";
   const entries = Object.entries(repositories);
+  const groups = new Map(Object.entries(worktrees || {}).map(([name, group]) => [group.active, [name, group]]));
   const stamp = indexed ? "<p>Last full refresh " + esc(new Date(indexed).toLocaleString()) + "</p>" : "";
   if (!entries.length) return stamp + "<p>No Git checkouts in the indexed selection. See Overview for indexed folders.</p>";
-  return stamp + `<details open><summary>${entries.length} Git ${entries.length === 1 ? "repository" : "repositories"}</summary>
+  const guide = !groups.size
+    ? "<p>Reindex all to group linked worktrees.</p>"
+    : [...groups.values()].some(([, group]) => Object.keys(group.members).length > 1)
+      ? "<p>Only the active worktree contributes to the graph. Switching refreshes the whole workspace and leaves Git files unchanged.</p>" : "";
+  return stamp + guide + `<details open><summary>${entries.length} Git ${entries.length === 1 ? "repository" : "repositories"}</summary>
     <div class="checkouts">${entries.map(([path, { files, errors }]) => {
+      const [name, group] = groups.get(path) || [path];
       const status = errors
         ? badge(errors + (errors === 1 ? " error" : " errors"), "bad")
         : files ? badge("Indexed", "good") : badge("No supported files");
-      return `<div class="row list"><div><b>${esc(path === "." ? label(id) + " (root)" : path)}</b>
+      return `<div class="row list"><div><b>${esc(name === "." ? label(id) + " (root)" : name)}</b>
         ${times?.[path] ? `<p>Last indexed ${esc(new Date(times[path]).toLocaleString())}</p>` : ""}</div>
         <span>${esc(files)} ${files === 1 ? "file" : "files"}　${status}
-          <button data-refresh="${id}" data-repo="${esc(path)}" aria-label="Reindex ${esc(path)}">Reindex</button></span></div>`;
+          <button data-refresh="${id}" data-repo="${esc(path)}" aria-label="Reindex ${esc(path)}">Reindex</button></span>${worktreeRows(id, name, group)}</div>`;
     }).join("")}</div></details>`;
 }
 function workspaces() {
@@ -652,7 +673,9 @@ document.onclick = async (e) => {
     }
     if (d.refresh) {
       b.disabled = true;
-      const args = d.repo === undefined ? {} : { repos: [d.repo] };
+      const args = d.tree !== undefined
+        ? { switch: [d.group, d.tree] }
+        : d.repo === undefined ? {} : { repos: [d.repo] };
       watchJob(d.refresh, null, args);
     }
     if (d.copy) {

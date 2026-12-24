@@ -12,7 +12,7 @@ from contextlib import closing
 from pathlib import Path
 from time import monotonic, sleep
 
-from depvoyage import engine, folders, jobs
+from depvoyage import engine, folders, jobs, worktrees
 from depvoyage.json_util import unique
 from depvoyage.progress import IndexProgress
 
@@ -61,9 +61,20 @@ def missing(languages):
             yield name
 
 
-def parsers(root, args, selection, progress):
+def parsers(root, args, selection, progress, trees):
     skip = engine.SKIP.union(selection.get("exclude", ()))
-    paths = engine.sources(root, skip=skip, on_repo=progress.scanning, only=folders.selected(root, selection))
+    paths = (
+        file
+        for name in sorted(worktrees.roots(trees))
+        for file in engine.sources(
+            root,
+            skip=skip,
+            on_repo=progress.scanning,
+            only=folders.selected(root, selection),
+            inactive=worktrees.excluded(trees),
+            subtree=root / name,
+        )
+    )
     languages = {LANGUAGES[p.suffix] for p in paths if p.suffix in LANGUAGES}
     print("Detected", ", ".join(sorted(languages)) or "no recognized language extensions")
     needed = list(missing(languages))
@@ -323,6 +334,20 @@ def upgrade():
 
 
 def register(actions):
+    trees = actions.add_parser("worktrees", help="List or select linked Git worktrees")
+    operations = trees.add_subparsers(dest="operation", required=True)
+    listing = operations.add_parser("list")
+    select = operations.add_parser("select")
+    select.add_argument("repository")
+    select.add_argument("worktree")
+    compare = actions.add_parser("compare", help="Review two committed revisions in isolated indexes")
+    compare.add_argument("repository")
+    compare.add_argument("--base", required=True)
+    compare.add_argument("--head", required=True)
+    for command in (listing, select, compare):
+        command.add_argument("--home", type=Path, default=Path.home() / ".depvoyage/dashboard")
+        command.add_argument("--root", type=Path)
+        command.set_defaults(project_command=True)
     actions.add_parser(
         "upgrade",
         aliases=["update"],
@@ -351,6 +376,12 @@ def register(actions):
         else:
             cmd.add_argument("root", nargs="?", type=Path)
         if name == "init":
+            cmd.add_argument(
+                "--worktree",
+                action="append",
+                metavar="PATH",
+                help="Choose an in-scope worktree by relative path (repeatable for distinct repositories)",
+            )
             cmd.add_argument(
                 "--client",
                 choices=[*CLIENTS, "none"],
@@ -425,18 +456,75 @@ def run(args):
         if args.root and not key:
             raise ValueError("Run depvoyage init for this directory first.")
         return web.start(args, key)
+    if args.action in ("worktrees", "compare"):
+        if args.action == "worktrees" and args.operation == "select":
+            if not key:
+                raise ValueError("Initialize the workspace first with depvoyage init --worktree PATH.")
+            workspace.progress = IndexProgress(root)
+            workspace.run("refresh", key, args={"switch": [args.repository, args.worktree]})
+            print(f"Selected {args.worktree} for {args.repository}. Workspace refreshed.")
+            return
+        scope = (workspace.selection(key) or {}) if key else {}
+        saved = workspace.workspace_details(key).get("worktrees", {}) if key else {}
+        trees = worktrees.plan(
+            root,
+            engine.SKIP.union(scope.get("exclude", [])),
+            folders.selected(root, scope),
+            saved,
+            listing=True,
+        )
+        if args.action == "compare":
+            group = trees.get(args.repository)
+            if not group:
+                raise ValueError("Choose a repository from depvoyage worktrees list.")
+            if group["active"] is None:
+                raise ValueError("Select a worktree before comparing revisions.")
+            if group["active"] == "." and "only" in scope:
+                raise ValueError("Comparing the root checkout requires the whole checkout in scope.")
+            report = worktrees.compare(root / group["active"], args.base, args.head, scope.get("exclude", ()))
+            print(json.dumps(report, indent=2))
+            return
+        if not trees:
+            print("No Git checkouts in this scope.")
+        for name, group in trees.items():
+            print(name, "(selection required)" if not group["active"] else "")
+            for member, info in group["members"].items():
+                mark = "*" if member == group["active"] else "-"
+                print(" ", mark, member, info["branch"] or "detached", info["commit"] or "no commit")
+        return
     options = {"repos": getattr(args, "repo", None) or [], "parallel": getattr(args, "parallel", None)}
     if args.action == "init":
         print(f"Indexing {root} with searchable source stored in {workspace.home}", flush=True)
-        selection = folders.choose(root, args, workspace.selection(key) if key else None)
+        previous = workspace.selection(key) if key else None
+        selection = folders.choose(root, args, previous)
         if "only" in selection:
             print("Including", ", ".join(repr(name) for name in selection["only"]), flush=True)
         if "exclude" in selection:
             print("Excluding", ", ".join(repr(name) for name in selection["exclude"]), flush=True)
         workspace.progress = IndexProgress(root)
-        parsers(root, args, selection, workspace.progress)
+        reset = args.reconfigure or selection != previous
+        saved = workspace.workspace_details(key).get("worktrees", {}) if key and not reset else {}
+        trees = worktrees.plan(
+            root,
+            engine.SKIP.union(selection.get("exclude", [])),
+            folders.selected(root, selection),
+            saved,
+            choices=args.worktree or [],
+            interactive=not args.yes and sys.stdin.isatty(),
+        )
+        parsers(root, args, selection, workspace.progress, trees)
         started = monotonic()
-        key = workspace.add(root, selection, args.parallel)["key"]
+        key = workspace.add(
+            root,
+            selection,
+            args.parallel,
+            choices=[
+                g["active"]
+                for g in trees.values()
+                if len(g["members"]) > 1 or not g["members"][g["active"]]["primary"]
+            ],
+            reset=reset,
+        )["key"]
         duration = monotonic() - started
     if not key:
         raise ValueError(f"No dashboard index for {root}. Run depvoyage init.")

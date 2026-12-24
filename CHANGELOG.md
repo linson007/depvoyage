@@ -1,5 +1,11 @@
 # Project updates
 
+## v0.8.0 · One active Git worktree per repository
+
+[Choose an active worktree](README.md#choose-an-active-worktree) in **Manage → Workspaces** or with `depvoyage worktrees select`. Linked checkouts share one entry with branch and commit details. Switching refreshes the workspace atomically and preserves the selected worktree across restarts. Use `depvoyage compare` to review two committed revisions in temporary indexes.
+
+After upgrading, restart the dashboard, watch and MCP processes. Run `depvoyage refresh` once from each workspace root to remove duplicate worktree facts. If several linked checkouts are available without their primary checkout, run `depvoyage init --worktree PATH` to choose one.
+
 ## v0.7.0 · Background indexing and selective refresh
 
 [Refresh individual repositories](README.md#refresh-individual-repositories) with `depvoyage refresh --repo api --repo consumer` or choose **Reindex** beside a checkout in **Manage → Workspaces**. Track progress, cancel a refresh before commit, and browse the last committed index while processing continues.

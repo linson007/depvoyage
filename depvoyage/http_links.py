@@ -48,10 +48,17 @@ def resolve(db):
             store_edge(db, path, owner, "handles", target, line)
 
     # Join through service IDs, keeping client and handler evidence independently scoped.
+    from depvoyage.worktrees import load
+
+    aliases = {group["active"]: name for name, group in load(db).items() if name != group["active"]}
     handlers = set()
     for (verb, route), rows in groups.items():
         for path, owner, line in rows:
             host = path.split("/")[0] if "/" in path else Path(path).stem
+            if aliases:
+                checkout = next((str(p) for p in Path(path).parents if str(p) in aliases), None)
+                if checkout:
+                    host = aliases[checkout].split("/")[0]
             handlers.add((host.lower(), verb, route, owner, path, line))
     clients = defaultdict(list)
     for path, src, rel, dst, line in db.execute(

@@ -61,12 +61,28 @@ SKIP = {
 
 
 def sources(
-    root, skipped=None, skip=SKIP, *, on_repo=None, only=None, progress=None, visit=None, subtree=None
+    root,
+    skipped=None,
+    skip=SKIP,
+    *,
+    on_repo=None,
+    only=None,
+    progress=None,
+    visit=None,
+    subtree=None,
+    inactive=(),
 ):
     def fail(error):
         raise error
 
     for directory, dirs, names in os.walk(subtree or root, onerror=fail):
+        if inactive:
+            relative = str(Path(directory).relative_to(root))
+            if relative in inactive:
+                # A selected linked worktree may live underneath its inactive primary.
+                dirs.clear()
+                continue
+            dirs[:] = [d for d in dirs if str((Path(directory) / d).relative_to(root)) not in inactive]
         checkout = ".git" in dirs or ".git" in names
         if on_repo and checkout:
             on_repo(Path(directory).relative_to(root))
