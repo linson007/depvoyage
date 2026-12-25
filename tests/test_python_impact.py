@@ -37,6 +37,28 @@ class PythonImpact(unittest.TestCase):
     def impact(self, symbol="Client.post"):
         return graph.run(self.db, "python_impact", path="shop/client.py", symbol=symbol)
 
+    def test_explicit_src_import_stays_in_checkout(self):
+        for name in ("shop", "other"):
+            folder = self.root / name / "src"
+            folder.mkdir(parents=True)
+            (folder / "client.py").write_text(CLIENT)
+        self.api.write_text("from src.client import Client\ndef send(): Client().post()\n")
+        self.index()
+
+        def callers(repo, symbol):
+            return graph.run(
+                self.db, "python_impact", path=f"{repo}/src/client.py", symbol=symbol
+            )["referencing_files"]
+
+        for symbol in ("Client", "Client.post"):
+            self.assertEqual(callers("shop", symbol), ["shop/api.py"])
+            self.assertEqual(callers("other", symbol), [])
+        self.assertEqual(self.impact()["files"], [])
+        self.api.write_text("def send(): pass\n")
+        self.index()
+        self.assertEqual(callers("shop", "Client.post"), [])
+        self.assertFalse(self.db.execute("SELECT 1 FROM bindings WHERE role='alias_class'").fetchone())
+
     def test_receiver_evidence(self):
         self.api.write_text("""from .client import Client as C
 from . import client as lib

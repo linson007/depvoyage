@@ -5,6 +5,7 @@ Already using Graphify or Repowise and still piecing together changes or failure
 | If you want to… | Start here |
 | --- | --- |
 | Choose between DepVoyage, Repowise, Graphify and text search | [Product comparison](../README.md#depvoyage-vs-repowise-vs-graphify) |
+| Compare dashboard, CLI and MCP workflows | [Small-team usability review and Repowise comparison](USER_WORKFLOWS.md) |
 | Understand the product in five minutes | [Follow a customer request](#follow-a-customer-request) |
 | Plan a change with optional Graphify and Repowise exports | [Provider adapters, policy registry and dashboard](PROVIDERS.md) |
 | Find a caller or review a pinned change | [Agent context and contract checks](CONTEXT.md) |
@@ -14,6 +15,7 @@ Already using Graphify or Repowise and still piecing together changes or failure
 | Explore nested code decisions | [Directional slices](SLICES.md) |
 | Start with business language | [Local semantic discovery](DISCOVERY.md) |
 | Run one graph for many teams | [Shared service graph](ENTERPRISE.md) |
+| Assess adoption across e-commerce platforms | [Enterprise gaps, measurements and rollout plan](ENTERPRISE_REVIEW.md) |
 | Connect an identity provider | [Federated access](IDENTITY.md) |
 | Reproduce a public cross-repository result | [PetClinic benchmark](EVALUATION.md) |
 | See progress and remaining work | [Engineering roadmap](ROADMAP.md) |

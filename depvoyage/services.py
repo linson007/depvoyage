@@ -149,6 +149,8 @@ class Catalog:
     """Service lookups over one visible snapshot."""
 
     def __init__(self, db):
+        checkout = db.execute("SELECT value FROM metadata WHERE key='root_checkout'").fetchone()
+        self.checkout = checkout[0] if checkout else ""
         self.declared = []
         self.applications = {}
         self.catalog = {}
@@ -179,6 +181,11 @@ class Catalog:
             names[prefix].add(value.removeprefix("service:"))
         self.applications = {p: next(iter(v)) for p, v in names.items() if len(v) == 1}
         self.roots = {p for p in roots | set(self.applications) if p}
+        if self.checkout:
+            # Ordinary source folders belong to the root checkout. Nested Git
+            # checkouts and explicit module boundaries still stand on their own.
+            stats = db.execute("SELECT value FROM metadata WHERE key='checkout_stats'").fetchone()
+            self.roots.update(p + "/" for p in json.loads(stats[0]) if p != ".")
         self.declared_paths = {row["path"]: row for row in self.declared}
         self.cached = {}
         for node, path in db.execute("SELECT node,path FROM bindings WHERE role='deploy_selector'"):
@@ -199,7 +206,7 @@ class Catalog:
             prefix = prefix[:-1].rpartition("/")[0]
             prefix = prefix + "/" if prefix else ""
         if result is None:
-            result = folder.partition("/")[0] + "/" if folder else ""
+            result = folder.partition("/")[0] + "/" if folder and not self.checkout else ""
         self.cached[folder] = result
         return result
 
@@ -224,6 +231,8 @@ class Catalog:
             return next(iter(named))[0]
         if prefix:
             return prefix.rstrip("/").rpartition("/")[2]
+        if self.checkout:
+            return self.checkout
         return "(root)" if "/" in path else PurePosixPath(path).stem
 
     def owners(self, path):

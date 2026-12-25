@@ -1,0 +1,247 @@
+"""Exercise one checkout and a small shared workspace through the public CLI and MCP."""
+
+import importlib.util
+import json
+import os
+import shlex
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from depvoyage import gateway, web
+
+API = 'from src.pricing import total\n@app.get("/orders")\ndef read(): return total()\n'
+CLIENT = 'import requests\ndef fetch(): return requests.get("http://orders/orders")\n'
+
+
+def request(number, name, **arguments):
+    return dict(jsonrpc="2.0", id=number, method="tools/call", params=dict(name=name, arguments=arguments))
+
+
+class TeamWorkflow(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(dir="/tmp")
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.home = self.root / "private"
+        self.shop = self.root / "shop"
+        self.orders = self.shop / "orders"
+        self.repo(self.orders)
+        (self.orders / "src").mkdir()
+        (self.orders / "src/pricing.py").write_text("def total(): return 42\n")
+        (self.orders / "api.py").write_text(API)
+
+    def repo(self, path):
+        path.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", str(path)], check=True)
+
+    def cli(self, *args, ok=True):
+        result = subprocess.run(
+            [sys.executable, "-m", "depvoyage", *args, "--home", self.home],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
+        return result.stdout
+
+    def init(self, path, *args):
+        self.cli("init", path, "--yes", "--client", "none", *args)
+        self.assertIn("Parse errors 0", self.cli("doctor", path))
+
+    def config(self, name):
+        return json.loads(self.cli("connect", "--workspace", name, "--print"))["mcpServers"]["depvoyage"]
+
+    def team(self):
+        for name in ("cart", "support"):
+            folder = self.shop / name
+            self.repo(folder)
+            (folder / "run.py").write_text(CLIENT)
+            (folder / "CODEOWNERS").write_text(f"* @shop/{name}\n")
+        (self.shop / "private.py").write_text("def unrelated(): pass\n")
+        self.init(self.shop, "--repos-only")
+
+    def test_one_checkout(self):
+        self.init(self.orders)
+        services = json.loads(self.cli("list_services", "--workspace", "orders"))["services"]
+        self.assertEqual([(s["service"], s["files"]) for s in services], [("orders", 2)])
+        cfg = self.config("orders")
+        db = Path(cfg["args"][-2])
+        self.assertEqual(db.stat().st_mode & 0o077, 0)
+        db.chmod(0o644)  # Simulate a managed index created by a previous release.
+        calls = [
+            dict(jsonrpc="2.0", id=1, method="initialize", params={}),
+            dict(jsonrpc="2.0", method="notifications/initialized"),
+            request(2, "index_status"),
+            request(3, "impact_summary", path="src/pricing.py"),
+            request(4, "python_impact", path="src/pricing.py", symbol="total"),
+        ]
+        output = subprocess.check_output(
+            [cfg["command"], *cfg["args"]],
+            cwd=self.orders,
+            text=True,
+            timeout=30,
+            input="".join(json.dumps(call) + "\n" for call in calls),
+        )
+        hello, *answers = map(json.loads, output.splitlines())
+        self.assertEqual(hello["result"]["serverInfo"]["name"], "depvoyage")
+        status, impact, symbol = [json.loads(r["result"]["content"][0]["text"]) for r in answers]
+        self.assertEqual(status["files"], 2)
+        self.assertEqual(impact["groups"], [])
+        self.assertEqual(impact["totals"]["own_service_files"], 1)
+        self.assertIn(("api.py", 3), [(e["path"], e["line"]) for e in impact["own_service_evidence"]])
+        self.assertEqual(symbol["referencing_files"], ["api.py"])
+        (self.orders / "api.py").write_text("def broken(\n")
+        self.assertIn("Parse errors 1", self.cli("refresh", self.orders, "--repo", "."))
+        self.assertEqual(db.stat().st_mode & 0o077, 0)
+        self.cli("doctor", self.orders, ok=False)
+        (self.orders / "api.py").write_text(API)
+        self.cli("refresh", self.orders)
+        self.assertIn("Parse errors 0", self.cli("doctor", self.orders))
+
+    def test_leaf_service_and_nested_checkout(self):
+        (self.orders / "api.py").unlink()
+        child = self.orders / "tools" / "audit"
+        self.repo(child)
+        (child / "main.py").write_text("def audit(): pass\n")
+        self.init(self.orders)
+        services = json.loads(self.cli("list_services", "--workspace", "orders"))["services"]
+        self.assertEqual({s["root"] for s in services}, {"", "tools/audit/"})
+        result = json.loads(self.cli("impact_summary", "--workspace", "orders", "--service", "orders"))
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["seeds"], 1)
+
+    def test_team_refresh(self):
+        self.team()
+
+        def impact():
+            return json.loads(
+                self.cli("impact_summary", "--workspace", "shop", "--path", "orders/src/pricing.py")
+            )
+
+        before = impact()
+        self.assertEqual([g["owners"] for g in before["groups"]], [["team:shop/cart"], ["team:shop/support"]])
+        self.assertEqual(json.loads(self.cli("index_status", "--workspace", "shop"))["files"], 6)
+        dashboard = web.Workspace(self.home, demo=False)
+        (key,) = dashboard.repos
+        data = dashboard.run("service_map", key, args={"root": "orders/"})
+        self.assertEqual([s["service"] for s in data["dependents"]], ["cart", "support"])
+        (self.shop / "cart/run.py").unlink()
+        (self.shop / "support/run.py").write_text(CLIENT.replace("/orders/orders", "/orders/new"))
+        self.cli("refresh", self.shop, "--repo", "cart")
+        self.assertEqual([g["service"] for g in impact()["groups"]], ["support"])
+        self.cli("refresh", self.shop, "--repo", "support")
+        self.assertEqual(impact()["groups"], [])
+        (self.orders / "api.py").write_text(API.replace("/orders", "/new"))
+        self.cli("refresh", self.shop, "--repo", "orders")
+        after = impact()
+        self.assertEqual([g["service"] for g in after["groups"]], ["support"])
+        self.home = self.root / "rebuilt"
+        self.init(self.shop, "--repos-only")
+        self.assertEqual(impact(), after)
+
+    def test_dashboard_cli_and_mcp_agree(self):
+        self.team()
+        dashboard = web.Workspace(self.home, demo=False)
+        (key,) = dashboard.repos
+        cfg = self.config("shop")
+        files = json.loads(self.cli("list_files", "--workspace", key, "--folder", "orders"))
+        self.assertEqual(files, dashboard.run("list_files", key, args={"folder": "orders"}))
+        self.assertEqual(files["total"], 2)
+        first, second = files["files"]
+        path = second["path"]
+        detail = dashboard.run("file_review", key, args={"path": path, "digest": second["digest"]})
+        self.assertEqual(detail["source"]["untrusted_lines"][0], "def total(): return 42")
+        self.assertEqual(detail["impact"], json.loads(subprocess.check_output(shlex.split(detail["cli"]))))
+        paths = [path, first["path"], path, "missing.py"]
+        changed = dashboard.run("impact_summary", key, args={"paths": paths})
+        self.assertEqual(changed["totals"]["services"], 2)
+        self.assertFalse(changed["complete"])
+        self.assertEqual(changed["unknown_paths"], ["missing.py"])
+        self.assertEqual(changed["changed_services"], ["orders"])
+        flags = [arg for p in paths for arg in ("--paths", p)]
+        self.assertEqual(changed, json.loads(self.cli("impact_summary", "--workspace", key, *flags)))
+        calls = [
+            request(1, "list_files", folder="orders"),
+            request(2, "impact_summary", paths=paths),
+            request(3, "impact_summary", path=path, limit=10, offset=0),
+        ]
+        output = subprocess.check_output(
+            [cfg["command"], *cfg["args"]],
+            text=True,
+            timeout=30,
+            input="".join(json.dumps(call) + "\n" for call in calls),
+        )
+        replies = [
+            json.loads(json.loads(line)["result"]["content"][0]["text"]) for line in output.splitlines()
+        ]
+        self.assertEqual(replies, [files, changed, detail["impact"]])
+        (self.orders / "src/pricing.py").write_text("def total(): return 45\n")
+        self.cli("refresh", self.shop, "--repo", "orders")
+        with self.assertRaisesRegex(ValueError, "changed"):
+            dashboard.run("file_review", key, args={"path": path, "digest": second["digest"]})
+
+    def test_dashboard_git_scope_survives_cli_refresh(self):
+        (self.shop / "loose.py").write_text("def private(): pass")
+        dashboard = web.Workspace(self.home, demo=False)
+        key = dashboard.run("add", value=str(self.shop), args={"repos_only": True})["key"]
+        self.assertEqual(dashboard.run("list_files", key)["total"], 2)
+        self.repo(self.shop / "cart")
+        (self.shop / "cart/run.py").write_text(CLIENT)
+        self.cli("refresh", self.shop)
+        files = dashboard.run("list_files", key)
+        self.assertEqual(files["total"], 3)
+        self.assertNotIn("loose.py", str(files))
+        self.cli("init", self.shop, "--only", "orders", "--yes", "--client", "none")
+        with self.assertRaisesRegex(ValueError, "already saved"):
+            dashboard.run("add", value=str(self.shop), args={"repos_only": True})
+        self.assertEqual(dashboard.run("list_files", key)["total"], 2)
+
+    @unittest.skipUnless(
+        importlib.util.find_spec("jwt") and importlib.util.find_spec("cryptography"), "identity extra"
+    )
+    def test_ten_readers(self):
+        from benchmarks.benchmark_team import credentials
+
+        self.team()
+        db = Path(self.config("shop")["args"][-2])
+        address, log, policy = [self.root / p for p in ("gateway.sock", "audit", "policy")]
+        folders = ["orders", "cart", "support"]
+        policy.write_text(json.dumps({"users": {str(os.getuid()): folders}}))
+        issuer, tokens = credentials(self.root, 10, folders, 0)
+        grants = json.loads(issuer.read_text())
+        for i in range(10):
+            grants["subjects"][f"user{i}"] = folders if i < 5 else folders[:2]
+        issuer.write_text(json.dumps(grants))
+        barrier = threading.Barrier(10, timeout=20)
+
+        def read(i):
+            call = request(i, "impact_summary", path="orders/src/pricing.py")
+            barrier.wait()
+            with gateway.connect(address) as conn, conn.makefile("rb") as reader:
+                conn.sendall(f"Bearer {tokens[i]}\n{json.dumps(call)}\n".encode())
+                reply = json.loads(reader.readline())
+            self.assertEqual(reply["id"], i)
+            body = reply["result"]["content"][0]["text"]
+            if i >= 5:
+                self.assertNotIn("support", body)
+            return [g["service"] for g in json.loads(body)["groups"]]
+
+        with gateway.Gateway(address, db, policy, log, issuer) as server:
+            thread = threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True)
+            thread.start()
+            try:
+                with ThreadPoolExecutor(10) as pool:
+                    self.assertEqual(
+                        list(pool.map(read, range(10))), [["cart", "support"]] * 5 + [["cart"]] * 5
+                    )
+            finally:
+                server.shutdown()
+                thread.join(5)
+        events = list(map(json.loads, log.read_text().splitlines()))
+        self.assertEqual(len(events), 10)
+        self.assertEqual(len({event["caller_id"] for event in events}), 10)

@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import secrets
+import shlex
 import sqlite3
 import threading
 import webbrowser
@@ -21,6 +22,9 @@ HERE = Path(__file__).parent
 
 def sample(root):
     files = {
+        "orders/CODEOWNERS": "* @shop/orders\n",
+        "shipping/CODEOWNERS": "* @shop/shipping\n",
+        "warehouse/CODEOWNERS": "* @shop/warehouse\n",
         "orders/api.py": """@app.post("/v1/orders/cancel")
 async def cancel_order(order_id):
     await broker.publish({"order_id": order_id}, topic="order.cancelled")
@@ -189,6 +193,12 @@ class Workspace:
             repos = self.catalog_entries()
             if adding:
                 key = next((k for k, v in repos.items() if v == str(root)), secrets.token_hex(12))
+                if args.get("repos_only") is True:
+                    if key in repos and not (self.selection(key) or {}).get("repos_only"):
+                        raise ValueError(
+                            "Workspace already saved. Use init --repos-only to change its scope."
+                        )
+                    selection = {"repos_only": True}
             elif repos.get(key) != str(root):
                 raise ValueError("Workspace removed. Reload the dashboard.")
             if action == "remove":
@@ -262,6 +272,22 @@ class Workspace:
                 return dashboard_views.inventory(db, **args)
             if action == "service_map":
                 return dashboard_views.service_map(db, **args)
+            if action == "file_review":
+                result = dashboard_views.file_review(db, **args)
+                server = onboarding.server(path)
+                result["cli"] = shlex.join(
+                    [
+                        server["command"],
+                        *server["args"][:-1],
+                        "impact_summary",
+                        "--path=" + result["file"]["path"],
+                        "--limit",
+                        "10",
+                        "--offset",
+                        str(args.get("offset", 0)),
+                    ]
+                )
+                return result
             if action == "summary":
                 result = dict(summary(db, path), repos=self.repos, shared=bool(self.shared))
                 if key not in ("demo", "shared"):

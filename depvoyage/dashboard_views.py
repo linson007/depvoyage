@@ -3,8 +3,27 @@
 import json
 from collections import defaultdict
 
-from depvoyage import impact
+from depvoyage import graph, impact
 from depvoyage.services import Catalog
+
+
+def file_review(db, path, offset=0, line=1, digest=None):
+    """Keep impact, ownership, history and the cited source on one read snapshot."""
+    if not isinstance(path, str) or type(line) is not int or not 1 <= line <= 100000000:
+        raise ValueError("Select an indexed file and a positive line number.")
+    row = db.execute("SELECT path,digest,error FROM files WHERE path=?", (path,)).fetchone()
+    if not row or (digest is not None and row[1] != digest):
+        raise ValueError("File unavailable or changed. Refresh the file list.")
+    info = impact.file_info(db, Catalog(db), *row)
+    source = None
+    if info["source_available"]:
+        source = graph.run(db, "file_at", path=path, revision_id=info["digest"], line=line, count=25)
+    return {
+        "file": info,
+        "source": source,
+        "history": graph.run(db, "file_history", path=path, limit=5),
+        "impact": graph.run(db, "impact_summary", path=path, offset=offset, limit=10),
+    }
 
 
 def freshness(db):

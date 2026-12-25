@@ -321,6 +321,9 @@ def summarize(db, seeds, depth=8, group_by="service", offset=0, limit=50, origin
         "totals": totals,
         "group_by": group_by,
         "groups": groups,
+        "own_service_evidence": cite(
+            {"facts": [fact for root in home if root in affected for fact in affected[root]["facts"]]}
+        ),
         "next_offset": offset + limit if offset + limit < count else None,
         "complete": not reasons,
         "search_incomplete": reasons,
@@ -338,11 +341,29 @@ def summarize(db, seeds, depth=8, group_by="service", offset=0, limit=50, origin
 
 
 def impact_summary(
-    db, node=None, nodes=None, path=None, service=None, depth=8, group_by="service", offset=0, limit=50
+    db, node=None, nodes=None, path=None, service=None, depth=8, group_by="service", offset=0, limit=50,
+    paths=None,
 ):
     """Accept one starting point so totals describe a single change."""
-    if sum(value is not None for value in (node, nodes, path, service)) != 1:
-        raise ValueError("Choose exactly one of node, nodes, path or service")
+    if sum(value is not None for value in (node, nodes, path, paths, service)) != 1:
+        raise ValueError("Choose exactly one of node, nodes, path, paths or service")
+    if paths is not None:
+        if not paths:
+            raise ValueError("Provide at least one indexed path")
+        requested = sorted(set(paths))
+        marks = ",".join("?" * len(requested))
+        visible = [p for (p,) in db.execute(
+            f"SELECT path FROM files WHERE path IN ({marks}) ORDER BY path", requested
+        )]
+        result = from_paths(db, visible, depth, group_by, offset, limit)
+        result["unknown_paths"] = sorted(set(requested) - set(visible))
+        if visible and result["unknown_paths"]:
+            result["search_incomplete"].append("unknown_start")
+            result["complete"] = False
+        catalog = Catalog(db)
+        result["changed_services"] = sorted({catalog.service(p) for p in visible})
+        result["changed_owners"] = sorted({owner for p in visible for owner in catalog.owners(p)[0]})
+        return result
     if node or nodes is not None:
         if nodes == []:
             raise ValueError("Provide at least one node")
@@ -365,8 +386,11 @@ def impact_summary(
             known = db.execute("SELECT 1 FROM files WHERE path=?", (path,)).fetchone()
         else:
             catalog = Catalog(db)
+            # A leaf module can contain only definitions. Match the same files
+            # as list_services and the dashboard, even without outgoing edges.
             origin = [
-                p for (p,) in db.execute("SELECT DISTINCT path FROM edges") if catalog.service(p) == service
+                p for (p,) in db.execute("SELECT path FROM files WHERE path NOT GLOB '@*'")
+                if catalog.service(p) == service
             ]
             if len({catalog.root(p) for p in origin}) > 1:
                 raise ValueError(
@@ -439,6 +463,54 @@ def package_usage(db, package, offset=0, limit=50):
         "usage": ordered[offset : offset + limit],
         "next_offset": offset + limit if offset + limit < len(ordered) else None,
         "scope": "Direct declarations in visible manifests. Transitive and locked versions are not evaluated.",
+    }
+
+
+def file_info(db, catalog, path, digest, error):
+    owners, source = catalog.owners(path)
+    return {
+        "path": path,
+        "service": catalog.service(path),
+        "owners": owners,
+        "owner_source": source,
+        "error": error,
+        "digest": digest,
+        "source_available": bool(db.execute("SELECT 1 FROM chunks WHERE path=? LIMIT 1", (path,)).fetchone()),
+        "unresolved": db.execute(
+            "SELECT count(*) FROM edges WHERE path=? AND dst GLOB 'unresolved:*'", (path,)
+        ).fetchone()[0],
+    }
+
+
+def list_files(db, query=None, folder=None, status="all", offset=0, limit=50):
+    """Page over visible indexed paths, including files without graph edges."""
+    filters = ["path NOT GLOB '@*'"]
+    values = []
+    if folder == ".":
+        filters.append("instr(path,'/')=0")
+    elif folder:
+        prefix = folder.rstrip("/")
+        filters.append("path>=? AND path<?")
+        values.extend((prefix + "/", prefix + "0"))
+    if query:
+        filters.append("instr(lower(path),lower(?))>0")
+        values.append(query)
+    if status == "errors":
+        filters.append("error IS NOT NULL")
+    elif status == "unresolved":
+        filters.append("path IN (SELECT path FROM edges WHERE dst GLOB 'unresolved:*')")
+    where = " AND ".join(filters)
+    total = db.execute("SELECT count(*) FROM files WHERE " + where, values).fetchone()[0]
+    rows = db.execute(
+        "SELECT path,digest,error FROM files WHERE " + where + " ORDER BY path LIMIT ? OFFSET ?",
+        (*values, limit, offset),
+    )
+    catalog = Catalog(db)
+    return {
+        "files": [file_info(db, catalog, *row) for row in rows],
+        "total": total,
+        "next_offset": offset + limit if offset + limit < total else None,
+        "scope": "Visible indexed files only. Use impact_summary with a path or file_at with its digest.",
     }
 
 

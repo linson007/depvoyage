@@ -387,6 +387,31 @@ INSERT INTO audit SELECT * FROM generate_series(1, 2);
 
 
 class Impact(Workspace):
+    def test_scoped_file_list_and_changed_paths(self):
+        self.index({
+            "cart/api.py": "def f(): pass",
+            "cart/src/broken.py": "def invalid(",
+            "cart/CODEOWNERS": "* @shop/cart\n",
+            "cart2/api.py": "def hidden(): pass",
+        }, errors=True)
+        self.db.execute("INSERT INTO edges VALUES('cart/api.py','f','calls','unresolved:target',1)")
+        self.db.commit()
+        graph.restrict(self.db, ["cart"])
+        page = graph.run(self.db, "list_files", folder="cart", query=".PY", limit=1)
+        self.assertEqual((page["total"], page["next_offset"]), (2, 1))
+        self.assertFalse(page["files"][0]["source_available"])
+        self.assertEqual(page["files"][0]["owners"], ["team:shop/cart"])
+        self.assertEqual(graph.run(self.db, "list_files", status="unresolved")["total"], 1)
+        self.assertEqual(graph.run(self.db, "list_files", status="errors")["total"], 1)
+        self.assertEqual(graph.run(self.db, "list_files", folder="cart2")["total"], 0)
+        result = graph.run(self.db, "impact_summary", paths=["cart/api.py", "cart2/api.py"])
+        self.assertEqual(result["changed_owners"], ["team:shop/cart"])
+        self.assertEqual(result["unknown_paths"], ["cart2/api.py"])
+        self.assertFalse(result["complete"])
+        for args in ({"paths": []}, {"paths": ["x"] * 101}, {"paths": ["x"], "path": "y"}):
+            with self.assertRaises(ValueError):
+                graph.run(self.db, "impact_summary", **args)
+
     def fixture(self, count=230):
         files = {"orders/api.py": 'def publish():\n    broker.publish("order.events", 1)\n'}
         for i in range(count):

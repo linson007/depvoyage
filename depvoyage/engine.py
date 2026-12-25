@@ -257,7 +257,7 @@ def index(
             if not profile.replace("-", "").replace("_", "").isalnum():
                 raise ValueError("Expected one Spring profile name")
             version += ":profile=" + profile
-        version += f":py{sys.version_info.major}.{sys.version_info.minor}"
+        version += f":py{sys.version_info.major}.{sys.version_info.minor}:src-imports1"
         if skip != SKIP:
             version += ":filters=" + hashlib.sha256(json.dumps(sorted(skip)).encode()).hexdigest()
         if region_chunks:
@@ -375,6 +375,10 @@ def index(
             db.execute("DELETE FROM history")
             if stage is not None:
                 changed, removed = stage.apply(db)
+                db.execute(
+                    "INSERT OR REPLACE INTO metadata VALUES('root_checkout',?)",
+                    (root.name if "." in stage.checkouts else "",),
+                )
             else:
                 changed, removed = refresh_files(
                     db,
@@ -919,7 +923,8 @@ def main():
     indexing.add_argument("--git", action="store_true", help="Index committed HEAD snapshots only")
     for tool in graph.TOOLS:
         action = actions.add_parser(
-            "query" if tool["name"] == "analyze_impact" else tool["name"], help=tool["description"]
+            "query" if tool["name"] == "analyze_impact" else tool["name"],
+            help=tool["description"], description=tool["description"],
         )
         onboarding.workspace_options(action, read=True)
         schema = tool["inputSchema"]
@@ -1017,7 +1022,10 @@ def main():
             result.update(report)
     else:
         if not args.db.is_file():
-            parser.error("Database missing. Run index first.")
+            parser.error(
+                "Database missing. For an initialized project, pass --workspace NAME_OR_PATH "
+                "(see depvoyage workspaces list). For a standalone database, run index first."
+            )
         with closing(sqlite3.connect(args.db.resolve().as_uri() + "?mode=ro", uri=True)) as db:
             try:
                 require_current_index(db)

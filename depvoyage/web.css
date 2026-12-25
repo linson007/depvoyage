@@ -577,3 +577,31 @@ button:disabled {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.file-row small {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  margin-top: 4px;
+}
+.file-review h3 {
+  margin: 18px 0 8px;
+}
+.file-review .link {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+dialog:has(.file-review) {
+  width: min(820px, 94vw);
+  max-height: 88vh;
+}
+#files input {
+  min-width: min(160px, 100%);
+}
+#changed textarea {
+  width: 100%;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  resize: vertical;
+  font: 13px/1.6 ui-monospace, monospace;
+}

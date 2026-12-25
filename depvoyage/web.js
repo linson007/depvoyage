@@ -23,6 +23,7 @@ const esc = (v) =>
   );
 const pages = {
   home: ["Overview", "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"],
+  files: ["Files", "M5 3h9l5 5v13H5zM14 3v6h5M9 13h6M9 17h6"],
   services: ["Services", "M3 3h7v7H3zM14 14h7v7h-7zM6 10v7h8M14 6h6v4"],
   packages: ["Packages", "M3 6l9-4 9 4v12l-9 4-9-4zM3 6l9 5 9-5M12 11v11"],
   links: [
@@ -284,7 +285,7 @@ function overview(items) {
   const s = info.status.native,
     c = info.counts;
   const metrics = [
-    ["repos", "Indexed files", s.files],
+    ["files", "Indexed files", s.files],
     ["links", "Relationships", Object.values(c).reduce((a, b) => a + b, 0)],
     ["api", "HTTP routes", (c.handles || 0) + (c.defines_operation || 0)],
     [
@@ -300,16 +301,14 @@ function overview(items) {
     )
     .join("");
   const health = [
-    ["Parse errors", s.parse_errors],
-    ["Unresolved targets", s.unresolved_targets],
+    ["Parse errors", s.parse_errors, "errors"],
+    ["Unresolved targets", s.unresolved_targets, "unresolved"],
     ["Source search", s.source_search ? "Enabled" : "Disabled"],
   ]
     .map(
-      ([l, n]) =>
-        '<div class="list row">' +
-        l +
-        badge(n, n > 0 ? "bad" : "good") +
-        "</div>",
+      ([l, n, status]) => status
+        ? `<button class="list row" data-status="${status}">${l} ${badge(n, n ? "bad" : "good")}</button>`
+        : `<div class="list row">${l} ${badge(n)}</div>`,
     )
     .join("");
   return (
@@ -340,7 +339,7 @@ function overview(items) {
         .slice(0, 100)
         .map(
           (f) =>
-            `<button class="list row" data-filter="${esc(f.folder === "." ? "" : f.folder + "/")}"><b>${esc(f.folder)}</b><span>${f.files} files　${badge(f.errors ? f.errors + " errors" : "Parsed", f.errors ? "bad" : "good")}　→</span></button>`,
+            `<button class="list row" data-folder="${esc(f.folder)}"><b>${esc(f.folder)}</b><span>${f.files} files　${badge(f.errors ? f.errors + " errors" : "Parsed", f.errors ? "bad" : "good")}　→</span></button>`,
         )
         .join("") || empty(),
       info.folders.length > 100 ? "First 100" : "",
@@ -456,8 +455,9 @@ function workspaces() {
     panel(
       "Add a local workspace",
       "<p>Enter a project folder or the parent of several checkouts for cross-repository analysis. Indexing stores searchable source and excerpts privately on this computer. Only add trusted folders.</p>" +
-        "<p>To leave out documents or other folders, run <code>depvoyage init --reconfigure</code> in the project folder first. Reindex keeps your saved selection.</p>" +
-        form("add", prompt("path", "~/projects/my-service"), "Add & index"),
+        "<p>Git only includes the checkout itself or the immediate Git checkouts under a parent. Full refreshes discover new checkouts. For a fixed selection use <code>depvoyage init --only</code>.</p>" +
+        form("add", prompt("path", "~/projects/my-service") +
+          '<select name="scope" aria-label="Index scope"><option value="saved">Saved scope or all supported files</option><option value="git">Git checkouts only</option></select>', "Add & index"),
     ) +
     panel(
       "Your workspaces",
@@ -523,6 +523,71 @@ function pager(offset, next, size) {
     (next != null ? button(next, "Next →") : "") + "</div>";
 }
 
+function fileButton(file, title, line = 1) {
+  return `<button class="link" data-file="${esc(file.path)}" data-digest="${esc(file.digest)}" data-line="${line}">${esc(title)}</button>`;
+}
+
+function filesPage(data, filters, offset) {
+  const options = [["all", "All files"], ["errors", "Parse errors"], ["unresolved", "Unresolved calls"]];
+  const controls = form("files",
+    prompt("query", "Filter paths", filters.query, false) +
+    prompt("folder", "Folder · use . for root", filters.folder, false) +
+    '<select name="status" aria-label="Coverage">' +
+    options.map(([k, v]) => `<option value="${k}" ${filters.status === k ? "selected" : ""}>${v}</option>`).join("") +
+    "</select>", "Filter");
+  const rows = data.files.map((f) =>
+    `<button class="list row file-row" data-file="${esc(f.path)}" data-digest="${esc(f.digest)}">
+      <span><b>${esc(f.path)}</b><small>${esc(f.service)} · ${esc(f.owners.join(", ") || "No owner recorded")}</small></span>
+      <span>${f.error ? badge("Parse error", "bad") : ""} ${f.unresolved ? badge(f.unresolved + " unresolved", "warn") : ""}
+      ${badge(f.source_available ? "Source" : "Metadata only")} →</span></button>`
+  ).join("");
+  return panel("Indexed files", controls + (rows || "<p>No matching indexed files.</p>") +
+    pager(offset, data.next_offset, 25), badge(data.total + " matches") + jump("files", "Reset"));
+}
+
+function impactBody(r) {
+  const links = (facts) => facts.map((e) =>
+    fileButton(e, e.path + ":" + e.line + " · " + e.relation, e.line)).join(" ");
+  const issues = [
+    ...r.search_incomplete.map((s) => s.replaceAll("_", " ")),
+    r.parse_errors.in_scope && r.parse_errors.in_scope + " parse errors in reached services",
+    r.unresolved_calls.total && r.unresolved_calls.total + " unresolved calls across the index",
+  ].filter(Boolean);
+  const groups = r.groups.map((g) =>
+    `<div class="list"><b>${esc(g.service)}</b> · ${esc(g.owners.join(", ") || "No owner recorded")}<br>${links(g.evidence)}</div>`
+  ).join("");
+  return `${badge(r.totals.own_service_files + " local files")} ${badge(r.totals.services + " other services")} ${badge(r.totals.teams + " teams")}
+    ${issues.length ? note(issues.join(" · "), "warn") : ""}
+    <p>Visible candidates only. Missing links can hide dependencies.</p>
+    ${links(r.own_service_evidence)}
+    ${groups || "<p>No other services found on this page.</p>"}`;
+}
+
+function reviewPage(data, offset, line) {
+  const {file: f, impact: r, source, history} = data;
+  const mcp = JSON.stringify({name: "impact_summary", arguments: {path: f.path, limit: 10, offset}});
+  const step = (pos, text) => `<button data-file="${esc(f.path)}" data-digest="${esc(f.digest)}" data-line="${line}" data-start="${pos}">${text}</button>`;
+  const commits = history.commits.map((c) =>
+    `<p><code>${esc(c.commit.slice(0, 10))}</code> · ${esc(c.committed_at.slice(0, 10))} ${esc(c.untrusted_subject)}</p>`
+  ).join("");
+  return `<div class="file-review"><h2>${esc(f.path)}</h2>
+    <p>${esc(f.service)} · ${esc(f.owners.join(", ") || "No owner recorded")}</p>
+    ${f.error ? note(f.error, "bad") : ""}
+    <h3>Change impact</h3>
+    ${impactBody(r)}
+    <div class="row">${offset ? step(offset - 10, "← Previous") : ""}${r.next_offset != null ? step(r.next_offset, "Next →") : ""}</div>
+    <h3>Indexed source preview</h3>
+    ${source ? "<pre>" + source.untrusted_lines.map((s, i) => String(i + line).padStart(4) + "  " + esc(s)).join("\n") + "</pre>" +
+      (source.clipped ? "<p>Long lines clipped at 400 characters.</p>" : "") :
+      "<p>Source was not retained for this file.</p>"}
+    <details><summary>Recent commits · ${history.commits.length}</summary>
+      ${commits || "<p>No history in this snapshot. Use a Git snapshot to include commit history.</p>"}</details>
+    <h3>Repeat this analysis</h3>
+    <div class="row"><button data-copy="${esc(data.cli)}">Copy CLI command</button>
+    <button data-copy="${esc(mcp)}">Copy MCP call parameters</button></div>
+    ${more(r)}</div>`;
+}
+
 function catalogPage(data, query, offset) {
   const items = data.services.map((s) =>
     `<button class="list row" data-service="${esc(s.root)}">
@@ -550,11 +615,15 @@ function mapPage(data, offset) {
     `<div class="list"><button class="link" data-service="${esc(g.root)}">${esc(g.service)} →</button>
     ${esc(g.owners.join(", ")) || badge("No owner", "warn")}
     <p>${g.files} files · ${g.hops} graph steps · ${esc(g.relations.join(", "))}</p>` +
-    g.evidence.map((f) => `<button data-filter="${esc(f.path)}">${esc(f.path)}:${f.line}</button>`).join(" ") + "</div>"
+    g.evidence.map((f) => fileButton(f, f.path + ":" + f.line, f.line)).join(" ") + "</div>"
   ).join("");
+  const local = r.own_service_evidence.map((f) =>
+    fileButton(f, f.path + ":" + f.line + " · " + f.relation, f.line)
+  ).join(" ");
   return panel("Service dependencies", map + "<p>Arrows point from caller to provider. Select a service to explore its connections.</p>", jump("services", "Catalog")) +
     panel("Impact coverage", (issues.length ? note(issues.join(" · "), "warn") : "") +
-      `<p>${r.totals.services} affected services · ${r.totals.teams} teams · ${r.totals.files} files</p>` +
+      (local ? `<p>Within this service · ${r.totals.own_service_files} files</p>${local}` : "") +
+      `<p>${r.totals.services} other services · ${r.totals.teams} teams · ${r.totals.files} external files</p>` +
       (rows || "<p>No dependent services found. Missing links can hide dependencies.</p>") +
       pager(offset, r.next_offset, 50) + more(r),
       badge(r.complete ? "Traversal finished" : "Partial traversal", r.complete ? "" : "warn"));
@@ -617,6 +686,7 @@ async function render(id = "home", filter = "", offset = 0, detail = false) {
   $("#crumb").textContent = label(key) + "  /  " + pages[id][0];
   const demo = key === "demo";
   const descriptions = {
+    files: "Select a file to check its owner, source and dependent services.",
     services: "Explore service ownership, direct links and downstream impact.",
     packages: "Compare declared dependency versions across services.",
     freshness: "Check publication times, pending revisions and stale repositories.",
@@ -671,6 +741,10 @@ async function render(id = "home", filter = "", offset = 0, detail = false) {
       ) +
       '<div id="pathResult"></div>' +
       body;
+  if (id === "files") {
+    const filters = filter || {};
+    body = filesPage(await api("list_files", {...filters, offset, limit: 25}), filters, offset);
+  }
   if (id === "services") {
     body = detail
       ? mapPage(await api("service_map", { root: filter, offset }), offset)
@@ -713,8 +787,13 @@ async function render(id = "home", filter = "", offset = 0, detail = false) {
             false,
           ),
         "Analyze impact",
-      ),
+      ), jump("files", "Review a specific file"),
     );
+  if (id === "impact") {
+    body += panel("Changed files",
+      "<p>Paste up to 100 workspace-relative paths, one per line. This checks the indexed snapshot.</p>" +
+      form("changed", '<textarea name="paths" aria-label="Changed file paths" rows="3" required placeholder="orders/api.py"></textarea>', "Check files"));
+  }
   if (id === "traces")
     body = panel(
       "Recent traces",
@@ -765,6 +844,22 @@ document.onkeydown = (e) => {
   if (e.key === "Enter" && e.target.matches("[data-node]"))
     e.target.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 };
+let lastPaths;
+async function checkFiles(paths, offset = 0) {
+  const token = serial;
+  const r = await api("impact_summary", {paths, offset, limit: 10});
+  if (token !== serial) return;
+  lastPaths = paths;
+  const step = (pos, label) => `<button data-changed="${pos}">${label}</button>`;
+  $("#results").innerHTML = panel("File impact",
+    (r.unknown_paths.length ? note("Missing from this index or outside scope · " + r.unknown_paths.join(", "), "warn") : "") +
+    `<p>Changed services · ${esc(r.changed_services.join(", ") || "None found")}</p>
+    <p>Owners · ${esc(r.changed_owners.join(", ") || "None recorded")}</p>
+    ${impactBody(r)}
+    <div class="row">${offset ? step(offset - 10, "← Previous") : ""}${r.next_offset != null ? step(r.next_offset, "Next →") : ""}</div>` +
+    more(r));
+  $("#results").scrollIntoView();
+}
 document.onclick = async (e) => {
   const b = e.target.closest("button,[data-node]");
   if (!b) return;
@@ -777,6 +872,17 @@ document.onclick = async (e) => {
       await render();
     }
     if (d.page) await render(d.page);
+    if ("changed" in d) await checkFiles(lastPaths, Number(d.changed));
+    if ("folder" in d) await render("files", {folder: d.folder});
+    if ("status" in d) await render("files", {status: d.status});
+    if ("file" in d) {
+      const line = Number(d.line || 1), offset = Number(d.start || 0);
+      const review = await api("file_review", {path: d.file, line, offset, digest: d.digest || null});
+      if (token !== serial) return;
+      $("#detail").innerHTML = reviewPage(review, offset, line);
+      if (!dialog.open) dialog.showModal();
+      dialog.scrollTop = 0;
+    }
     if ("service" in d) await render("services", d.service, 0, true);
     if ("package" in d) await render("packages", d.package, 0, true);
     if ("offset" in d) await render(page, currentFilter, Number(d.offset), currentDetail);
@@ -866,6 +972,7 @@ document.onclick = async (e) => {
       );
     }
   } catch (err) {
+    if (d.file && dialog.open) dialog.close();
     fail(err);
     if (d.refresh) {
       b.disabled = false;
@@ -887,7 +994,7 @@ document.onsubmit = async (e) => {
   $("#results").innerHTML = "";
   try {
     if (id === "add") {
-      const r = await api("start_add", {}, a.path);
+      const r = await api("start_add", {repos_only: a.scope === "git"}, a.path);
       await watchJob(r.key, token);
     }
     if (["graphify", "repowise"].includes(id)) {
@@ -909,6 +1016,12 @@ document.onsubmit = async (e) => {
       );
       $("#results").scrollIntoView();
     }
+    if (id === "changed") {
+      const paths = [...new Set(a.paths.split(/\r?\n/).filter((p) => p.trim()))];
+      if (!paths.length || paths.length > 100) throw Error("Enter 1 to 100 file paths.");
+      await checkFiles(paths);
+    }
+    if (id === "files") await render("files", Object.fromEntries(Object.entries(a).filter(([,v]) => v.trim())));
     if (id === "filter") await render(page, a.query);
     if (id === "path") {
       const r = await api("find_path", a);
@@ -934,7 +1047,7 @@ document.onsubmit = async (e) => {
                 esc(m.path) +
                 ":" +
                 m.line +
-                "</b><pre>" +
+                "</b> " + fileButton(m, "Review impact", m.line) + "<pre>" +
                 esc(m.body) +
                 "</pre></div>",
             )

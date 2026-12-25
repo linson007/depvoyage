@@ -42,7 +42,10 @@ def families(roles, relations):
             result.add("go")
         if role.startswith("deploy_"):
             result.add("deployment")
-        if role in ("definition", "reexport", "py_calls", "alias_definition", "package_definition"):
+        if role in (
+            "definition", "reexport", "py_calls", "alias_definition", "package_definition",
+            "imports_symbol", "py_receiver", "type_check", "py_argument", "py_result",
+        ):
             result.add("python")
         if role == "http_route":
             result.update(("http", "spring"))

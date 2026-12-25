@@ -7,6 +7,7 @@ import os
 import re
 import secrets
 import sqlite3
+import stat
 from contextlib import closing, contextmanager
 from time import monotonic, sleep
 
@@ -38,6 +39,17 @@ def busy(exc):
 def writer(path):
     # Managed indexes live in the private, local dashboard directory. Immutable
     # replicas, --db snapshots and publication paths retain their own policies.
+    # Use the gateway's private file mode even under a permissive umask.
+    # Repair older managed files before SQLite creates its WAL sidecars.
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_nlink != 1:
+            raise PermissionError("Use a private, service-owned workspace database.")
+        if info.st_mode & 0o077:
+            os.fchmod(fd, 0o600)
+    finally:
+        os.close(fd)
     with closing(sqlite3.connect(path, timeout=5)) as db:
         for attempt in range(3):
             try:

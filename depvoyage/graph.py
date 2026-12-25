@@ -9,7 +9,7 @@ from itertools import chain
 from depvoyage import investigation, py_links, regions
 from depvoyage.context import file_at, find_symbol, locate_code, reconcile, references, search_code
 from depvoyage.flow import inspect_flow
-from depvoyage.impact import impact_summary, list_services, package_usage, stale_repositories
+from depvoyage.impact import impact_summary, list_files, list_services, package_usage, stale_repositories
 from depvoyage.incidents import diagnose_incident
 from depvoyage.java_context import neighbors as scip_neighbors, symbol_occurrences
 from depvoyage.planning import (
@@ -420,7 +420,7 @@ def python_impact(db, path, symbol):
                WHERE {side}.node=? AND {side}.path=? AND r.path!=d.path
                AND (((d.role IN ('definition','alias_definition') OR (d.role='package_definition'
                   AND substr(d.path,1,instr(d.path,'/')) != substr(r.path,1,instr(r.path,'/')))) AND r.role IN ('py_calls','py_receiver','imports_symbol'))
-                    OR (d.role='class_definition' AND r.role IN ('py_calls','type_check')))
+                    OR (d.role IN ('class_definition','alias_class') AND r.role IN ('py_calls','type_check')))
                ORDER BY r.role='imports_symbol',r.path,r.line,r.node,d.path,d.line LIMIT 101""",
             (target, path),
         ).fetchall()
@@ -564,10 +564,11 @@ TOOLS = [
     ),
     tool(
         impact_summary,
-        "Count all services and teams that depend on one node, file or service. Page with offset.",
+        "Trace visible dependents of a file, changed paths, service or node set. Repeat --paths in the CLI. Check search_incomplete and page with offset.",
         {
             "node": STRING,
             "nodes": {"type": "array", "items": STRING, "maxItems": 200},
+            "paths": {"type": "array", "items": STRING, "minItems": 1, "maxItems": 100},
             "path": STRING,
             "service": STRING,
             "depth": DEPTH,
@@ -584,6 +585,18 @@ TOOLS = [
         ["package"],
     ),
     tool(
+        list_files,
+        "Find indexed paths by substring, folder (. for root files) or status. Returns owners and digests for file_at.",
+        {
+            "query": STRING,
+            "folder": STRING,
+            "status": {"type": "string", "enum": ["all", "errors", "unresolved"]},
+            "offset": OFFSET,
+            "limit": PAGE,
+        },
+        [],
+    ),
+    tool(
         list_services,
         "List inferred services, owners and ambiguous names.",
         {"query": STRING, "offset": OFFSET, "limit": PAGE},
@@ -597,7 +610,7 @@ TOOLS = [
     ),
     tool(
         index_status,
-        "Check refresh time, visible revisions, parse errors and unresolved TypeScript, Java and Go calls.",
+        "Start here to check refresh time, revisions and coverage. Use list_files for paths, then impact_summary for callers.",
         {},
         [],
     ),
@@ -808,6 +821,7 @@ FUNCTIONS = {
         investigate_change,
         analyze_impact,
         impact_summary,
+        list_files,
         list_services,
         package_usage,
         file_history,

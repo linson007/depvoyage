@@ -918,7 +918,7 @@ def bindings(path, tree, versions, unreachable=(), loops=None, *, module,
 
 def resolve_exports(db):
     """Refresh one-hop package exports without copying caller facts across folder grants."""
-    db.execute("DELETE FROM bindings WHERE role IN ('alias_definition','package_definition')")
+    db.execute("DELETE FROM bindings WHERE role IN ('alias_definition','package_definition','alias_class')")
     db.execute("""INSERT INTO bindings
         SELECT DISTINCT d.path,e.node,'alias_definition',d.node,d.line FROM bindings e
         JOIN bindings d ON d.symbol=e.symbol AND d.role='definition'
@@ -940,6 +940,26 @@ def resolve_exports(db):
             AND x.symbol=substr(c.key,10,instr(substr(c.key,10),'.')-1)
                 || '/' || substr(c.key,10+instr(substr(c.key,10),'.')))
         GROUP BY key HAVING count(*)=1""")
+
+    # A checkout can import src.pricing explicitly as well as placing src on
+    # sys.path. Keep the extra spelling local, outside the package fallback.
+    db.execute("""INSERT INTO bindings
+        WITH refs AS (
+            SELECT DISTINCT substr(symbol,1,instr(symbol,'/')) AS prefix,
+                   substr(symbol,instr(symbol,'/')+1) AS name
+            FROM bindings
+            WHERE role IN ('py_calls','imports_symbol','py_argument','py_result','py_receiver','type_check')
+              AND (symbol GLOB '*/src.*' OR symbol GLOB '*/@*:src.*')
+              AND substr(symbol,1,instr(symbol,'/')) = substr(path,1,instr(path,'/'))
+        )
+        SELECT DISTINCT d.path,r.prefix || r.name,
+               CASE d.role WHEN 'class_definition' THEN 'alias_class' ELSE 'alias_definition' END,
+               d.node,d.line
+        FROM refs r JOIN bindings d
+          ON d.symbol = r.prefix || CASE WHEN r.name LIKE 'src.%' THEN substr(r.name,5)
+              ELSE substr(r.name,1,instr(r.name,':')) || substr(r.name,instr(r.name,':')+5) END
+        WHERE d.role IN ('definition','class_definition')
+          AND substr(d.path,1,length(r.prefix)+4)=r.prefix || 'src/'""")
 
 
 def neighbors(db, node):

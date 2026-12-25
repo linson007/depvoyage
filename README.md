@@ -38,6 +38,8 @@ If you see a [folder picker](#choose-what-to-index), confirm what to include bef
 
 Try a route, topic or field suggested by `init`. Open the dashboard to explore its connections.
 
+For a small team, [verify one checkout before adding its callers](architecture/SMALL_TEAM.md). The walkthrough includes a repeatable test with three repositories and ten concurrent readers.
+
 - **Multiple repositories** — Run `depvoyage init ~/projects` in an interactive terminal to [choose repositories](#choose-what-to-index) from a trusted parent directory. Run subsequent project commands from that directory or pass the same path. Without a path, project commands use the nearest Git root or current folder. A saved workspace inside that Git root takes precedence when you are inside it.
 - **Health** — `depvoyage doctor` checks the local MCP server, reports skipped inputs and exits unsuccessfully on parse errors, an empty index or an unverifiable project configuration. Confirm the client connection separately by calling `index_status` in the agent.
 - **Refresh** — Run `depvoyage refresh` from the [workspace root](#select-a-workspace) after edits or upgrades. Append `--watch` to `init` or `refresh` to recheck the working tree every minute until Ctrl+C. This reads supported files on each pass.
@@ -173,6 +175,17 @@ In the dashboard, choose **Reindex** beside a repository or **Reindex all** to u
 
 Keep the private dashboard directory on a local disk. Managed indexes use SQLite WAL for concurrent readers. After upgrading, restart old dashboard and watch processes. If a reader blocks the first journal conversion, close it and run `depvoyage refresh` once. Keep the database and SQLite sidecar files together. Long-running readers can delay journal cleanup.
 
+## Review files before changing them
+
+Open **Files** or select an indexed folder on Overview. Filter by path, folder or diagnostic status. Select a file to see [its impact and source preview](architecture/file-review.png), then follow a citation to its caller. The preview shows up to 25 lines when source was retained. Recent commits appear only when the snapshot has recorded history. Copy the CLI command or MCP call parameters to repeat the impact query. The CLI command contains local paths and requires the same machine and index.
+
+In **Impact analysis → Changed files**, paste up to 100 workspace-relative paths, one per line. Missing or inaccessible paths make the result incomplete. The report groups other affected services separately from changed services. It uses indexed content. Use a base/head comparison to detect removed contracts.
+
+```sh
+depvoyage list_files --workspace shop --folder orders --query pricing
+depvoyage impact_summary --workspace shop --paths orders/api.py --paths orders/src/pricing.py
+```
+
 ## Explore services and packages
 
 Open **Services** to look up an owner or select a service. The dependency map shows callers on the left and providers on the right. Select a neighbor to follow another connection. **Impact coverage** lists downstream services, evidence, parse errors, unresolved calls and any limits reached. A complete traversal can still miss dynamic dependencies.
@@ -193,7 +206,7 @@ The browser opens a private loopback link. Keep the terminal running. If the bro
 
 1. In **Commerce demo**, select **Try impact analysis** and submit the example. Inspect the blocked warehouse release and the carrier call that still needs confirmation.
 2. Open **Incidents** and select the staging trace. Find the 504 and the source line that calls the warehouse. In **Dependency graph**, select a node for evidence or copy its ID to trace a path.
-3. Choose **Add workspace** and enter a full local path. For a parent directory with unrelated files, run [the CLI picker](#choose-what-to-index) first. Adding a new root directly from the dashboard includes all supported files with standard skips. Each added root has a separate index. Under **Manage → Workspaces**, expand a workspace’s Git repository list to see file counts and errors from the last refresh. Reindex older workspaces once to populate the list. Check **Index health** and **Skipped inputs** before trusting empty results. After a full workspace refresh, **Skipped inputs** shows the total unsupported file count and groups files by their last extension, ignoring case. Files inside skipped folders are excluded from this total.
+3. Choose **Add workspace** and enter a full local path. For a parent directory with unrelated files, select **Git checkouts only** or use [the CLI picker](#choose-what-to-index) for a fixed list. The default uses saved selections or all supported files with standard skips. Each added root has a separate index. Under **Manage → Workspaces**, expand a workspace’s Git repository list to see file counts and errors from the last refresh. Reindex older workspaces once to populate the list. Check **Index health** and **Skipped inputs** before trusting empty results. After a full workspace refresh, **Skipped inputs** shows the total unsupported file count and groups files by their last extension, ignoring case. Files inside skipped folders are excluded from this total.
 4. For Java, Kotlin, Go, JavaScript, TypeScript and YAML, include the [optional language parsers](#install-it-yourself). Restart the dashboard after installing parsers and refresh the repository to update coverage.
 5. **Integrations** provides the MCP configuration and imports Graphify or Repowise exports. Verify the export was built from the exact same files before attesting it. Repeat after changes.
 
@@ -220,7 +233,7 @@ Select the screenshot to view it at full size. The **Overview** shows a sample o
 
 **Combined result** The agent sees 19 relationships supported by 26 citations. The warehouse rule blocks a partial release. Three carrier endpoints still need confirmation. These are results for the [fictional five-repository lab](architecture/PROVIDERS.md#what-changes-with-each-input).
 
-DepVoyage also runs independently. The native engine indexes local sources in SQLite and exposes 33 read-only MCP tools. No LLM or hosted database is required. For many teams and repositories, see the [shared service graph](architecture/ENTERPRISE.md).
+DepVoyage also runs independently. The native engine indexes local sources in SQLite and exposes 34 read-only MCP tools. No LLM or hosted database is required. For many teams and repositories, see the [shared service graph](architecture/ENTERPRISE.md).
 
 **Status** Local developer preview. DepVoyage finds candidate relationships. Review the cited evidence before treating a dependency as real.
 
@@ -429,7 +442,8 @@ Try this request against the demo.
 | `discover` | intent | [Semantic matches from locally embedded labels](architecture/DISCOVERY.md) |
 | `analyze_impact` | intent, optional depth | Ranked starting nodes and nearby evidence |
 | `expand_node` | node, optional direction and depth | Local neighborhood or directional slice |
-| `impact_summary` | node, nodes, path or service, optional depth, group_by, offset and limit | [Total affected services and teams](architecture/ENTERPRISE.md#ask-who-is-affected), with evidence and paging |
+| `list_files` | optional query, folder, status, offset and limit | Visible paths, service owners, source availability, digests and diagnostics |
+| `impact_summary` | node, nodes, path, paths or service, optional depth, group_by, offset and limit | [Total affected services and teams](architecture/ENTERPRISE.md#ask-who-is-affected), with evidence and paging |
 | `list_services` | optional query, offset and limit | Services with their folders, hosts and owners |
 | `package_usage` | package, optional offset and limit | Repositories that depend on a package and the versions they request |
 | `find_path` | node, end, optional direction and depth | One shortest path within traversal limits |
