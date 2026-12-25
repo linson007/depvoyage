@@ -6,7 +6,7 @@ from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from depvoyage import dashboard_catalog
+from depvoyage import dashboard_catalog, dashboard_search
 from depvoyage.change_report import markdown
 from depvoyage.web import Workspace
 
@@ -73,20 +73,26 @@ def snapshot(home):
         del review["cli"]
         reviews[path] = review
 
+    with closing(sqlite3.connect((home / "demo.sqlite").as_uri() + "?mode=ro", uri=True)) as db:
+        catalog = dashboard_catalog.demo_snapshot(db)
+        sources = {
+            path: dashboard_search.retained_source(db, path)
+            for path, _ in dashboard_search.retained_paths(db)
+        }
+
     links = read("links")
     nodes = {row[field] for row in links for field in ("source", "target")}
     symbols = read("list_symbols", limit=25)["items"]
     nodes.update(node for item in symbols for node in item["candidates"])
     services = read("list_services")["services"]
     sections = ("health", "debt", "changes", "architecture", "folders", "guide")
-    with closing(sqlite3.connect((home / "demo.sqlite").as_uri() + "?mode=ro", uri=True)) as db:
-        catalog = dashboard_catalog.demo_snapshot(db)
     data = {
         "summary": summary,
         "links": links,
         "api": catalog,
         "files": files,
         "reviews": reviews,
+        "sources": sources,
         "symbols": symbols,
         "nodes": {node: read("expand_node", node=node) for node in sorted(nodes)},
         "services": services,

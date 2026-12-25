@@ -5,6 +5,10 @@
 - [Browse exposed routes and outbound calls separately](README.md#browse-apis-and-events), expand message topics to see publishers and consumers, and inspect gRPC and schema evidence. Filter by repository or folder, search source evidence and opt in to test code.
 - Try the catalog in the read-only Commerce demo. Restart the private dashboard after upgrading. Existing indexes work without migration.
 
+## Unreleased · Find in files on the dashboard · 25 December 2026
+
+- [Search retained source](README.md#find-text-in-indexed-files) with case, word, directory and file-mask controls, multiline queries and optional RE2 patterns. Browse grouped matching lines, follow source citations and reuse recent searches. Restart the dashboard to use the new controls with an existing source-enabled index. The public Commerce demo supports text and ranked keyword search.
+
 ## Unreleased · Architecture documentation corrections · 25 December 2026
 
 - Clarify [source and embedding retention](architecture/CONTEXT.md#locate-code-and-request-small-slices), [replica publication](architecture/OPERATIONS.md#separate-indexing-workers-and-replicas) and [release gate decisions](architecture/PRODUCTS.md#enterprise-pilot-limits).

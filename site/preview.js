@@ -11,6 +11,82 @@ window.commercePreview = (() => {
   const initial = pages.includes(requested) ? requested : "home";
   const includes = (text, query = "") => text.toLowerCase().includes(query.trim().toLowerCase());
 
+  function glob(mask, path) {
+    const pattern = Array.from(mask), text = Array.from(path);
+    let i = 0, j = 0, star = -1, retry = 0;
+    while (i < text.length) {
+      if (pattern[j] === "*") {
+        star = j++;
+        retry = i;
+      } else if (pattern[j] === "?" || pattern[j] === text[i]) {
+        i++;
+        j++;
+      } else if (star >= 0) {
+        j = star + 1;
+        i = ++retry;
+      } else return false;
+    }
+    return pattern.slice(j).every(char => char === "*");
+  }
+
+  function findInFiles({query, match_case, whole_words, folder, masks, after}) {
+    const maskList = masks.split(",").map(mask => mask.trim()).filter(Boolean);
+    if (maskList.length > 32 || maskList.includes("!")) {
+      throw Error("Use up to 32 comma-separated file masks. Add a pattern after !.");
+    }
+    const includes = maskList.filter(mask => !mask.startsWith("!"));
+    const excludes = maskList.filter(mask => mask.startsWith("!")).map(mask => mask.slice(1));
+    const directory = folder.trim().replace(/(.)\/+$/, "$1");
+    if (directory && directory !== "." && directory.split("/").some(part => ["", ".", ".."].includes(part))) {
+      throw Error("Use a folder relative to the workspace root, such as orders or orders/tests.");
+    }
+    const literal = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const word = "[\\p{L}\\p{N}_]";
+    const pattern = new RegExp(whole_words ? `(?<!${word})${literal}(?!${word})` : literal, match_case ? "gu" : "giu");
+    const files = [];
+    let size = 0;
+    for (const [path, source] of Object.entries(data.sources)) {
+      if (after && path < after[0]) continue;
+      if (directory && directory !== "." && !path.startsWith(directory + "/")) continue;
+      const matchesMask = mask => glob(mask, mask.includes("/") ? path : path.split("/").at(-1));
+      if (includes.length && !includes.some(matchesMask) || excludes.some(matchesMask)) continue;
+      const lines = source.split("\n"), hits = new Map();
+      let line = 0, offset = 0;
+      for (const match of source.matchAll(pattern)) {
+        while (offset + lines[line].length < match.index) offset += lines[line++].length + 1;
+        if (after && path === after[0] && line < after[1]) continue;
+        if (!hits.has(line)) hits.set(line, []);
+        hits.get(line).push([match.index - offset, match[0].length]);
+      }
+      for (const [line, spans] of hits) {
+        if (size === 25) {
+          const previous = files.at(-1);
+          return {files, after:[previous.path, previous.matches.at(-1).line]};
+        }
+        if (files.at(-1)?.path !== path) files.push({path, digest:data.reviews[path].file.digest, matches:[]});
+        const [first, last] = [Math.max(0, line - 2), Math.min(lines.length, line + 7)];
+        const rows = lines.slice(first, last).map((text, i) => ({line:first + i + 1, text, spans:[]}));
+        let endLine = line;
+        for (const [start, length] of spans) {
+          let i = line, column = start, remaining = length;
+          while (remaining > 0 && i < last) {
+            const text = lines[i], end = Math.min(text.length, column + remaining);
+            if (column < end || column === text.length) {
+              rows[i - first].spans.push([Array.from(text.slice(0, column)).length, Array.from(text.slice(0, end)).length]);
+            }
+            remaining -= end - column + 1;
+            endLine = Math.max(endLine, i++);
+            column = 0;
+          }
+        }
+        files.at(-1).matches.push({line:line + 1, count:spans.length, clipped:false,
+          lines:rows.slice(0, endLine - first + 3)});
+        size++;
+      }
+    }
+    return {files, after:null};
+  }
+
   function run(action, args = {}, value) {
     const matches = (text) => includes(text, args.query);
     switch (action) {
@@ -49,7 +125,9 @@ window.commercePreview = (() => {
         if (!review) throw Error("Choose an indexed Commerce file.");
         const source = review.source;
         const start = Number.isInteger(args.line) && args.line > 0 ? args.line - 1 : 0;
-        return {...review, source: source && {...source, untrusted_lines: source.untrusted_lines.slice(start)}};
+        if (args.digest && args.digest !== review.file.digest) throw Error("Choose the current Commerce file.");
+        return {...review, source: source && {...source, line:start + 1,
+          untrusted_lines: data.sources[args.path].split("\n").slice(start, start + 25).map(line => line.slice(0, 400))}};
       }
       case "list_services": {
         const services = data.services.filter(s => matches(s.service + " " + s.root));
@@ -78,15 +156,25 @@ window.commercePreview = (() => {
         if (!change) throw Error("Choose a sample Commerce change.");
         return change[action === "impact_summary" ? "result" : enterprise ? "enterprise" : "draft"];
       }
+      case "find_in_files": return findInFiles(args);
       case "search_code": {
+        const terms = [...new Set(args.query.toLowerCase().match(/[\p{L}\p{N}]+/gu))];
+        if (!terms.length) throw Error("Include searchable words");
         const results = [];
-        for (const {file, source} of Object.values(data.reviews)) {
-          const lines = source?.untrusted_lines || [];
-          const index = lines.findIndex(matches);
-          if (index >= 0 || matches(file.path))
-            results.push({...file, start: 1, line: index + 1 || 1, body: lines.join("\n")});
+        for (const [path, source] of Object.entries(data.sources)) {
+          const lines = source.split("\n");
+          const text = (path + "\n" + source).toLowerCase();
+          const coverage = terms.filter(term => text.includes(term)).length;
+          if (!coverage) continue;
+          const exact = lines.findIndex(matches);
+          const index = exact >= 0 ? exact : Math.max(0, lines.findIndex(line => terms.some(term => includes(line, term))));
+          const start = Math.max(0, index - 2);
+          results.push({path, digest:data.reviews[path].file.digest, start:start + 1,
+            line:index + 1, body:lines.slice(start, index + 3).join("\n"),
+            score:coverage + Number(text.includes(args.query.trim().toLowerCase()))});
         }
-        return {matches: results};
+        results.sort((a, b) => b.score - a.score);
+        return {matches:results.slice(0, args.limit), truncated:results.length > args.limit};
       }
       default: throw Error("Run depvoyage web locally for this operation.");
     }
@@ -148,10 +236,6 @@ window.commercePreview = (() => {
         data.changes.map(c => [c.paths.join("\n"), c.paths.join(" + ")])
           .sort(([a], [b]) => Number(b.startsWith("orders/api.py")) - Number(a.startsWith("orders/api.py")))));
       document.querySelector("#view > p").textContent = "Change the order conditions to check which partner rules apply.";
-    }
-    if (id === "search") {
-      document.querySelector("#search select").remove();
-      document.querySelector("#view > p").textContent = "Find text in sample source and paths. Try cancel_order or warehouse.";
     }
     if (id === "architecture" && document.querySelector('[data-section="guide"][aria-pressed="true"]'))
       document.querySelector("#filter").remove();

@@ -407,12 +407,35 @@ async function checkDemo(page) {
     assert.match(await demo.locator(".file-review mark").innerText(), /requests.post/);
     await click("#close");
     await route("search");
-    await demo.locator("#search input").fill("cancel_order");
+    // Regular expressions use the optional local RE2 engine. The public demo has no server.
+    assert.equal(await demo.locator('#search [name=mode] option[value="regex"]').count(), 0);
+    await demo.locator("#search textarea").fill("CANCEL_ORDER");
+    await demo.locator("#search [name=whole_words]").check();
+    await demo.locator("#search [name=folder]").fill("orders");
+    await demo.locator("#search [name=masks]").fill("*.py,!test_*.py");
     await click("#search button");
-    assert.match(await demo.locator("#results mark").first().innerText(), /cancel_order/);
+    await demo.locator("#results mark").getByText("cancel_order", {exact:true}).waitFor();
+    assert.equal(await demo.locator("#results .search-file").count(), 1);
+    await demo.locator("#search [name=match_case]").check();
+    await click("#search button");
+    await demo.getByText("No matches in retained source for this scope.").waitFor();
+    await demo.locator("#search [name=match_case]").uncheck();
+    await demo.locator("#search textarea").fill('async def cancel_order(order_id):\n    await');
+    await click("#search button");
+    await demo.locator("#results mark").getByText("await", {exact:true}).waitFor();
+    assert.ok(await demo.locator("body").evaluate(b => b.scrollWidth <= b.clientWidth + 1), "search results");
+    assert.equal(await demo.locator("#results [data-copy]").getAttribute("data-copy"), "orders/api.py:2");
+    if (process.env.DEMO_SHOTS) await page.screenshot({path: `/tmp/depvoyage-search-${width}.png`});
     await click("#results [data-file]");
-    await demo.locator(".file-review").waitFor();
+    await demo.locator(".file-review mark").getByText(/cancel_order/).waitFor();
     await click("#close");
+    await demo.locator("#search [name=mode]").selectOption("keywords");
+    await demo.locator("#search textarea").fill("cancel_order");
+    await click("#search button");
+    await demo.getByRole("heading", {name:"Ranked results"}).waitFor();
+    const recent = demo.locator("#search [name=recent]");
+    await recent.selectOption(await recent.locator("option").filter({hasText:"CANCEL_ORDER"}).last().getAttribute("value"));
+    await demo.locator("#results mark").getByText("cancel_order", {exact:true}).waitFor();
   }
   assert.deepEqual([...visited].sort(), visible.sort(), "Exercise every public dashboard view");
   page.setDefaultTimeout(30000);
