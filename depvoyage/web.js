@@ -23,6 +23,9 @@ const esc = (v) =>
   );
 const pages = {
   home: ["Overview", "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"],
+  health: ["Repository health", "M3 12h5l3-8 4 16 3-8h4"],
+  symbols: ["Symbols", "M8 5l-6 7 6 7m8-14 6 7-6 7M14 3l-4 18"],
+  architecture: ["Architecture", "M3 4h6v6H3zM15 4h6v6h-6zM9 15h6v6H9zM6 10v2h12v-2M12 12v3"],
   files: ["Files", "M5 3h9l5 5v13H5zM14 3v6h5M9 13h6M9 17h6"],
   services: ["Services", "M3 3h7v7H3zM14 14h7v7h-7zM6 10v7h8M14 6h6v4"],
   packages: ["Packages", "M3 6l9-4 9 4v12l-9 4-9-4zM3 6l9 5 9-5M12 11v11"],
@@ -30,6 +33,7 @@ const pages = {
     "Dependency graph",
     "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4H6v4m6-4h6v4",
   ],
+  compare: ["Compare branches", "M6 3v18m12-18v9q0 5-12 5M2 7l4-4 4 4m4 0 4-4 4 4"],
   impact: ["Impact analysis", "M13 2 4 14h7l-1 8 10-13h-8z"],
   api: ["API & events", "m8 6-6 6 6 6m8-12 6 6-6 6M14 3l-4 18"],
   traces: ["Incidents", "M2 12h5l3-9 4 18 3-9h5"],
@@ -47,7 +51,7 @@ $("nav").innerHTML = Object.entries(pages)
     ([id, [title]]) =>
       (id === "home"
         ? "<small>EXPLORE</small>"
-        : id === "repos"
+        : id === "compare" ? "<small>REVIEW</small>" : id === "repos"
           ? "<small>MANAGE</small>"
           : "") +
       '<button data-page="' +
@@ -242,7 +246,7 @@ function setupGuide() {
         ? jump("repos", "Add a local workspace") + " or run <code>depvoyage init</code> in your project."
         : jump("repos", "Refresh after edits") + " or keep <code>depvoyage refresh --watch</code> running in your project.") +
       "</li>" +
-      "<li>Check Index health below for skipped files and parser errors.</li>" +
+      "<li>" + jump("health","Review repository health") + " or " + jump("architecture","Explore the architecture") + "</li>" +
       "<li>" + jump("tools", "Copy your MCP configuration") +
       (key === "demo" ? " for this sample." : " or run <code>depvoyage connect</code> with claude, codex or cursor.") +
       " Reload the agent and ask it to run <code>index_status</code>.</li></ol>";
@@ -330,7 +334,7 @@ function overview(items) {
         "</b><p>" +
         esc(info.coverage) +
         "</p>" +
-        (s.skipped ? skippedInputs(s.skipped) : ""),
+        (s.skipped ? skippedInputs(s.skipped) : ""),jump("health","Review files"),
     ) +
     "</div>" +
     panel(
@@ -349,6 +353,10 @@ function overview(items) {
 const watching = new Map();
 
 function jobControls(id, job) {
+  if (id === key && $("#compare button")) {
+    $("#compare button").disabled = !!job;
+    $("#compare button").textContent = job ? "Waiting for refresh…" : "Compare revisions";
+  }
   for (const button of document.querySelectorAll("[data-refresh],[data-remove]")) {
     if ((button.dataset.refresh || button.dataset.remove) !== id) continue;
     button.disabled = !!job;
@@ -512,7 +520,9 @@ function tools() {
       "MCP server",
       "<p>Copy this configuration into your coding agent. The stdio server starts when the agent connects. This grants read access to the whole selected index.</p>" +
         raw({ mcpServers: { depvoyage: info.mcp } }) +
-        '<button id="copy">Copy configuration</button>',
+        '<button id="copy">Copy configuration</button>' +
+        `<p>Compact mode offers 10 common tools with the same index access.</p>
+        <button data-copy="${esc(JSON.stringify({mcpServers:{depvoyage:{...info.mcp,args:[...info.mcp.args,"--compact"]}}}, null, 2))}">Copy compact configuration</button>`,
     )
   );
 }
@@ -545,9 +555,121 @@ function filesPage(data, filters, offset) {
     pager(offset, data.next_offset, 25), badge(data.total + " matches") + jump("files", "Reset"));
 }
 
+
+const counted = (n, label) => n + " " + label + (n === 1 ? "" : "s");
+
+function testList(tests, live = true) {
+  if (!tests) return "";
+  return `<h3>Suggested tests · ${tests.candidates.length}${tests.truncated ? "+" : ""}</h3>
+    ${tests.candidates.map(t => `<div class="list">${live ? fileButton(t, t.path, t.line) : esc(t.path)}
+    ${badge(t.reason.replaceAll("_"," "))} ${t.error ? badge("Parse error", "bad") : ""}</div>`).join("") || "<p>No matching tests found. Check the service test suite.</p>"}
+    <p>Suggestions only. No tests were run.</p>`;
+}
+
+function symbolRows(r) {
+  return r.items.map(s => `<div class="row list"><div>${badge(s.kind)} <b>${esc(s.name)}</b><br>
+    ${fileButton(s, s.path + ":" + s.line, s.line)}</div>
+    ${s.candidates.map(n => `<button data-node="${esc(n)}">${esc(s.candidates.length > 1 ? n : "Inspect calls")} →</button>`).join("") || badge("Source only")}</div>`).join("");
+}
+
+function reportTabs(options, selected) {
+  return '<div class="row tabs">' + Object.entries(options).map(([id, label]) =>
+    `<button data-section="${id}" aria-pressed="${id === selected}">${label}</button>`).join("") + "</div>";
+}
+
+function healthPage(r, section, query, offset) {
+  const c = r.counts;
+  const metrics = [["Indexed files",c.files], ["Parse errors",c.files - (c.parsed || 0)],
+    ["Without owner",c.files - (c.owned || 0)], ["Test files",c.tests || 0]];
+  const titles = {health:"Review queue", debt:"Technical debt", changes:"Git activity"};
+  const hints = {
+    health: "Parse errors come first, followed by unresolved links, maintenance findings and recent activity.",
+    debt: "Check functions with 60+ lines or 10+ control blocks, identical source files and private Python helpers without indexed callers. Verify before removing code.",
+    changes: "Ranked by recent commit count. Open a file to see its history and files that often change with it."
+  };
+  const rows = r.items.map(i => `<div class="list">
+    <div class="row"><div>${fileButton(i,i.path)}<small>${esc(i.service)} · ${esc(i.owners.join(", ") || "No owner recorded")}</small></div>
+    <div>${i.error ? badge("Parse error","bad") : ""} ${i.unresolved ? badge(i.unresolved+" unresolved","warn") : ""}
+    ${i.test ? badge("Test") : ""} ${i.commits ? badge(counted(i.commits,"commit")+" · "+i.last_change) : ""}</div></div>
+    ${i.findings.map(f => `<div>${badge(f.kind,"warn")} ${fileButton(i,f.reason+" · L"+f.line,f.line)}</div>`).join("")}
+    ${i.more_findings ? badge("+"+i.more_findings+" more") : ""}</div>`).join("");
+  return '<div class="metrics">' + metrics.map(([name,n]) => `<div class="tile">${name}<strong>${n}</strong></div>`).join("") +
+    "</div>" + reportTabs(titles, section) + panel(titles[section],
+    `<p>${hints[section]}</p>` + form("filter",prompt("query","Filter paths",query,false),"Filter") +
+    (rows || note(section==="changes" && !c.history ? "No history available. Reindex a local Git checkout with commits." : "No matching files in this view.")) +
+    pager(offset,r.next_offset,20) + `<p>${esc(r.scope)}</p>`, badge(r.total+" files"));
+}
+
+function architecturePage(r, section, query, offset) {
+  const tabs = reportTabs({architecture:"Dependency map",folders:"Folders",guide:"Onboarding guide"}, section);
+  const controls = form("filter",prompt("query","Find a "+r.level,query,false),"Find");
+  const unit = u => `<button data-unit="${esc(u.root || u.name)}">${esc(u.name)}${u.mutual ? " ↔" : ""}<small>${esc(u.via)}</small></button>`;
+  const lane = (title, neighbors, total) => `<div><h3>${title} · ${total}</h3>${neighbors.map(unit).join("") || "<p>None indexed</p>"}</div>`;
+  const contracts = u => u.contracts.map(c => `<div class="list">${badge(c.relation)} ${fileButton(c,c.target+" · "+c.path+":"+c.line,c.line)}</div>`).join("");
+  const summary = u => `<strong>${esc(u.name)}</strong><small>${esc(u.owners.join(", ") || "No owner recorded")}</small>
+    <p>${counted(u.files,"file")} · ${counted(u.tests,"test file")}</p>${fileButton(u,u.path)}`;
+  const first = r.items[0];
+  const intro = panel(section==="guide" ? "Workspace guide" : "Explore by "+r.level,
+    controls + `<p>${r.total} matches · ${r.links} links · ${r.clusters} connected groups across the workspace</p>${esc(r.scope)}`,
+    (query ? `<button class="link" data-section="${section}">Clear filter</button>` : "") + (section==="guide" ? `<button data-copy="${esc(r.markdown)}">Copy page as Markdown</button>` : ""));
+  if (!first) return tabs + intro + empty();
+  if (section==="guide") return tabs + intro + r.items.map(u => panel(u.name,
+    `<p>${esc(u.owners.join(", ") || "No owner recorded")} · ${counted(u.files,"file")} · ${counted(u.tests,"test file")}</p>Start with ${fileButton(u,u.path)}
+    <p>Used by ${esc(u.dependents.map(v=>v.name).join(", ") || "no indexed services")} · Uses ${esc(u.dependencies.map(v=>v.name).join(", ") || "no indexed services")}</p>${contracts(u)}`)).join("") + pager(offset,r.next_offset,20);
+  return tabs + intro + panel("Group "+first.cluster+" · "+first.cluster_size+" connected units",
+    `<div class="lanes">${lane("Used by",first.dependents,first.incoming)}<div class="focus-unit">${summary(first)}</div>
+    ${lane("Uses",first.dependencies,first.outgoing)}</div>` + contracts(first),`<button class="link" data-section="${section}">All units →</button>`) +
+    panel("Browse units",r.items.map(i => `<button class="list row" data-unit="${esc(i.root || i.name)}"><b>${esc(i.name)}</b>
+      <span>Group ${i.cluster} · ${i.incoming} incoming · ${i.outgoing} outgoing →</span></button>`).join("") + pager(offset,r.next_offset,20));
+}
+
+function comparePage() {
+  const options = Object.entries(info.checkouts || {}).filter(([,g]) => g.active && g.members[g.active].commit)
+    .map(([id,g]) => `<option value="${esc(id)}">${esc(g.active === "." ? label(key) : g.active)} · ${esc(g.members[g.active].branch || "detached")}</option>`).join("");
+  if (!options) return note("Add or reindex a local Git checkout with commits to compare revisions.") + jump("repos","Manage workspaces");
+  return panel("Compare committed changes", `<p>Use local branch names, HEAD or full commit IDs. Both revisions are indexed separately. Uncommitted edits are excluded.</p>` +
+    form("compare",`<select aria-label="Repository" name="repository">${options}</select>` +
+    '<label>Base<input name="base" list="branches" placeholder="Branch or commit" required></label>' +
+    '<label>Head<input name="head" list="branches" value="HEAD" required></label>' +
+    '<datalist id="branches"></datalist>',"Compare revisions"));
+}
+
+async function loadBranches() {
+  const select = $("#compare select");
+  const list = $("#branches");
+  const repository = select.value;
+  list.replaceChildren();
+  try {
+    const data = await api("branches",{repository});
+    if (select.value === repository) list.innerHTML = data.branches.map(name => `<option value="${esc(name)}"></option>`).join("");
+  } catch {
+    // Auto-completion is optional. Submitting checks the current revision.
+  }
+}
+
+function comparison(r) {
+  const issues = [r.parse_errors.length && r.parse_errors.length+" files with parse errors across revisions",
+    r.missing_compatibility_checks.length && r.missing_compatibility_checks.length+" missing compatibility checks"].filter(Boolean);
+  const sha = obj => esc(Object.values(obj).map(s=>s.slice(0,10)).join(", "));
+  return panel("Change review",`<p>${sha(r.base_revisions)} → ${sha(r.head_revisions)} · Suggested reviewers · ${esc(r.reviewers.join(", ") || "No owners found")}</p>
+    ${issues.length ? note(issues.join(" · "),"warn") : ""}
+    ${r.changed_parse_errors.length ? note("Unparsed changes · "+r.changed_parse_errors.join(", "),"bad") : ""}
+    <details><summary>${counted(r.changed.length,"changed indexed file")}</summary>${r.changed.map(p=>badge(r.file_status[p])+" "+esc(p)).join("<br>")}</details>
+    <h3>Potential contract changes · ${r.candidates.length}</h3>
+    ${r.candidates.slice(0,100).map(c=>`<div class="list">${badge(c.category.replaceAll("_"," "),"warn")} ${esc(c.source)} → ${esc(c.target)}
+      <small>${esc(c.side)} · ${esc(c.path)}:${c.line}</small></div>`).join("")}
+    <p>${esc(r.scope)}${r.candidates.length>100 ? " Showing the first 100 candidates." : ""}</p>
+    ${Object.entries(r.impact).map(([side,i]) => `<h3>${side==="base" ? "Base" : "Head"} impact</h3>
+      ${i.search_incomplete.length ? note(i.search_incomplete.join(", "),"warn") : ""}
+      ${counted(i.totals.own_service_files,"local file")} · ${counted(i.totals.services,"other service")} · ${counted(i.totals.teams,"team")}
+      ${i.groups.map(g=>`<div class="list">${esc(g.service)} · ${esc(g.owners.join(", ") || "No owner recorded")}</div>`).join("")}
+      ${testList(i.tests,false)}`).join("")}${more(r)}`);
+}
+
+
 function impactBody(r) {
   const links = (facts) => facts.map((e) =>
-    fileButton(e, e.path + ":" + e.line + " · " + e.relation, e.line)).join(" ");
+    fileButton(e, e.path + ":" + e.line + " · " + e.relation.replaceAll("_"," "), e.line)).join(" ");
   const issues = [
     ...r.search_incomplete.map((s) => s.replaceAll("_", " ")),
     r.parse_errors.in_scope && r.parse_errors.in_scope + " parse errors in reached services",
@@ -556,11 +678,12 @@ function impactBody(r) {
   const groups = r.groups.map((g) =>
     `<div class="list"><b>${esc(g.service)}</b> · ${esc(g.owners.join(", ") || "No owner recorded")}<br>${links(g.evidence)}</div>`
   ).join("");
-  return `${badge(r.totals.own_service_files + " local files")} ${badge(r.totals.services + " other services")} ${badge(r.totals.teams + " teams")}
+  return `${badge(counted(r.totals.own_service_files,"local file"))} ${badge(counted(r.totals.services,"other service"))} ${badge(counted(r.totals.teams,"team"))}
     ${issues.length ? note(issues.join(" · "), "warn") : ""}
     <p>Visible candidates only. Missing links can hide dependencies.</p>
     ${links(r.own_service_evidence)}
-    ${groups || "<p>No other services found on this page.</p>"}`;
+    ${groups || "<p>No other services found on this page.</p>"}
+    ${testList(r.tests)}`;
 }
 
 function reviewPage(data, offset, line) {
@@ -580,8 +703,10 @@ function reviewPage(data, offset, line) {
     ${source ? "<pre>" + source.untrusted_lines.map((s, i) => String(i + line).padStart(4) + "  " + esc(s)).join("\n") + "</pre>" +
       (source.clipped ? "<p>Long lines clipped at 400 characters.</p>" : "") :
       "<p>Source was not retained for this file.</p>"}
+    ${data.symbols.items.length ? "<h3>Declarations</h3>"+symbolRows(data.symbols)+(data.symbols.next_offset ? jump("symbols","Browse more symbols") : "") : ""}
+    ${data.companions.length ? "<h3>Often changed together</h3>"+data.companions.map(c => fileButton(c,c.path+" · "+c.commits+" commits")).join(" ") : ""}
     <details><summary>Recent commits · ${history.commits.length}</summary>
-      ${commits || "<p>No history in this snapshot. Use a Git snapshot to include commit history.</p>"}</details>
+      ${commits || "<p>No history in this snapshot. Reindex a local Git checkout to refresh history.</p>"}</details>
     <h3>Repeat this analysis</h3>
     <div class="row"><button data-copy="${esc(data.cli)}">Copy CLI command</button>
     <button data-copy="${esc(mcp)}">Copy MCP call parameters</button></div>
@@ -673,7 +798,7 @@ async function render(id = "home", filter = "", offset = 0, detail = false) {
   $("#error").textContent = "";
   dialog.close();
   view.textContent = "Reading index…";
-  const data = await api("summary", { workspaces: id === "repos" });
+  const data = await api("summary", { overview: id === "home", workspaces: id === "repos", compare: id === "compare" });
   if (serial !== token) return;
   info = data;
   project.innerHTML = Object.keys({ demo: "", ...(info.shared ? { shared: "" } : {}), ...info.repos })
@@ -686,6 +811,10 @@ async function render(id = "home", filter = "", offset = 0, detail = false) {
   $("#crumb").textContent = label(key) + "  /  " + pages[id][0];
   const demo = key === "demo";
   const descriptions = {
+    health: "Choose a file to inspect its source, owners, impact and suggested tests.",
+    symbols: "Find declarations by name and inspect indexed callers and callees.",
+    architecture: "Follow direct links between services or folders. Select a neighbor to change focus.",
+    compare: "Review the impact of a proposed change before merging.",
     files: "Select a file to check its owner, source and dependent services.",
     services: "Explore service ownership, direct links and downstream impact.",
     packages: "Compare declared dependency versions across services.",
@@ -741,6 +870,17 @@ async function render(id = "home", filter = "", offset = 0, detail = false) {
       ) +
       '<div id="pathResult"></div>' +
       body;
+  if (id === "compare") body = comparePage();
+  if (id === "symbols") {
+    const r = await api("list_symbols", {offset,limit:25,...(filter ? {query:filter} : {})});
+    body = panel("Declarations", form("filter",prompt("query","Function or class name",filter,false),"Search") +
+      (symbolRows(r) || empty()) + pager(offset,r.next_offset,25), jump("symbols","Reset"));
+  }
+  if (id === "health" || id === "architecture") {
+    const section = detail || id;
+    const r = await api("workspace_report",{section,offset,limit:20,...(filter ? {query:filter} : {})});
+    body = (id === "health" ? healthPage : architecturePage)(r,section,filter,offset);
+  }
   if (id === "files") {
     const filters = filter || {};
     body = filesPage(await api("list_files", {...filters, offset, limit: 25}), filters, offset);
@@ -806,6 +946,7 @@ async function render(id = "home", filter = "", offset = 0, detail = false) {
         .join("") ||
         "<p>No indexed traces. Add normalized .incident.jsonl files under your repository folder and reindex.</p>",
     );
+  if (token !== serial) return;
   view.innerHTML =
     '<div class="row"><h1>' +
     pages[id][0] +
@@ -822,6 +963,16 @@ async function render(id = "home", filter = "", offset = 0, detail = false) {
       : "") +
     body +
     '<div id="results"></div>';
+  if ($("#compare select")) {
+    $("#compare").oninput = () => $("#results").replaceChildren();
+    $("#compare select").onchange = () => {
+      $("#results").replaceChildren();
+      $("#compare [name=base]").value = "";
+      $("#compare [name=head]").value = "HEAD";
+      loadBranches();
+    };
+    loadBranches();
+  }
   followJobs();
   wireGraph();
   if (id === "search") $("form input").focus();
@@ -860,6 +1011,17 @@ async function checkFiles(paths, offset = 0) {
     more(r));
   $("#results").scrollIntoView();
 }
+const previousDetails = [];
+function showDetail(html) {
+  const detail = $("#detail");
+  if (dialog.open) {
+    previousDetails.push([detail.innerHTML,dialog.scrollTop]);
+    if (previousDetails.length > 12) previousDetails.shift();
+  } else previousDetails.length = 0;
+  detail.innerHTML = (previousDetails.length ? '<button data-back>← Back</button>' : "") + html;
+  if (!dialog.open) dialog.showModal();
+  dialog.scrollTop = 0;
+}
 document.onclick = async (e) => {
   const b = e.target.closest("button,[data-node]");
   if (!b) return;
@@ -871,7 +1033,16 @@ document.onclick = async (e) => {
       localStorage[name] = localStorage[name] === "done" ? "" : "done";
       await render();
     }
+    if ("back" in d && previousDetails.length) {
+      const [html,top] = previousDetails.pop();
+      $("#detail").innerHTML = html;
+      if (!previousDetails.length) $("#detail [data-back]")?.remove();
+      dialog.scrollTop = top;
+      return;
+    }
     if (d.page) await render(d.page);
+    if (d.section) await render(page,"",0,d.section);
+    if (d.unit) await render("architecture",d.unit,0,currentDetail);
     if ("changed" in d) await checkFiles(lastPaths, Number(d.changed));
     if ("folder" in d) await render("files", {folder: d.folder});
     if ("status" in d) await render("files", {status: d.status});
@@ -879,9 +1050,7 @@ document.onclick = async (e) => {
       const line = Number(d.line || 1), offset = Number(d.start || 0);
       const review = await api("file_review", {path: d.file, line, offset, digest: d.digest || null});
       if (token !== serial) return;
-      $("#detail").innerHTML = reviewPage(review, offset, line);
-      if (!dialog.open) dialog.showModal();
-      dialog.scrollTop = 0;
+      showDetail(reviewPage(review, offset, line));
     }
     if ("service" in d) await render("services", d.service, 0, true);
     if ("package" in d) await render("packages", d.package, 0, true);
@@ -924,20 +1093,24 @@ document.onclick = async (e) => {
     }
     if (b.id === "close") dialog.close();
     if (d.node) {
+      const edgesFor = items => items.length ? items.map(e =>
+        `<div class="list">${badge(e.relation)} ${esc(e.target===d.node ? e.source : e.target)}
+        <br>${e.digest && !e.path.startsWith("@") ? fileButton(e,e.path+":"+e.line,e.line) : esc(e.path)}
+        ${e.body ? "<details><summary>Source</summary><pre>"+esc(e.body)+"</pre></details>" : ""}</div>`).join("") : "<p>None indexed</p>";
       const r = await api("expand_node", { node: d.node });
       if (token !== serial) return;
-      $("#detail").innerHTML =
+      showDetail(
         "<h2>" +
         esc(d.node) +
         "</h2>" +
         limited(r) +
-        edges(r.evidence) +
+        "<h3>Callers & incoming links</h3>" + (edgesFor(r.evidence.filter(e=>e.target===d.node))) +
+        "<h3>Callees & outgoing links</h3>" + (edgesFor(r.evidence.filter(e=>e.source===d.node))) +
         '<button data-filter="' +
         esc(d.node) +
         '">Focus graph</button> <button data-copy="' +
         esc(d.node) +
-        '">Copy node ID</button>';
-      dialog.showModal();
+        '">Copy node ID</button>');
     }
     if (d.trace) {
       const { trace, environment } = info.traces[d.trace],
@@ -1022,7 +1195,12 @@ document.onsubmit = async (e) => {
       await checkFiles(paths);
     }
     if (id === "files") await render("files", Object.fromEntries(Object.entries(a).filter(([,v]) => v.trim())));
-    if (id === "filter") await render(page, a.query);
+    if (id === "filter") await render(page, a.query, 0, currentDetail);
+    if (id === "compare") {
+      const r = await api("compare",a);
+      if (token === serial && [...new FormData(f)].every(([k,v])=>v===a[k]))
+        $("#results").innerHTML = comparison(r);
+    }
     if (id === "path") {
       const r = await api("find_path", a);
       if (token !== serial) return;

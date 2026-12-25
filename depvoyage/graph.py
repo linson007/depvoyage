@@ -11,6 +11,7 @@ from depvoyage.context import file_at, find_symbol, locate_code, reconcile, refe
 from depvoyage.flow import inspect_flow
 from depvoyage.impact import impact_summary, list_files, list_services, package_usage, stale_repositories
 from depvoyage.incidents import diagnose_incident
+from depvoyage.insights import list_symbols, workspace_report
 from depvoyage.java_context import neighbors as scip_neighbors, symbol_occurrences
 from depvoyage.planning import (
     MODES,
@@ -563,8 +564,28 @@ TOOLS = [
         ["intent"],
     ),
     tool(
+        workspace_report,
+        "Review visible health, debt signals, Git changes, architecture, folders or a generated Markdown guide. Filter by path or unit name.",
+        {
+            "section": {
+                "type": "string",
+                "enum": ["health", "debt", "changes", "architecture", "folders", "guide"],
+            },
+            "query": STRING,
+            "offset": OFFSET,
+            "limit": TOP_K,
+        },
+        [],
+    ),
+    tool(
+        list_symbols,
+        "Browse named declarations by partial name or exact file path. Use expand_node on returned candidates.",
+        {"query": STRING, "path": STRING, "offset": OFFSET, "limit": TOP_K},
+        [],
+    ),
+    tool(
         impact_summary,
-        "Trace visible dependents of a file, changed paths, service or node set. Repeat --paths in the CLI. Check search_incomplete and page with offset.",
+        "Trace visible dependents of a file, changed paths, service or node set. Files include suggested tests. Repeat --paths in the CLI. Check search_incomplete and page with offset.",
         {
             "node": STRING,
             "nodes": {"type": "array", "items": STRING, "maxItems": 200},
@@ -806,9 +827,25 @@ TOOLS = [
         ["node"],
     ),
 ]
+COMPACT = frozenset(
+    {
+        "index_status",
+        "workspace_report",
+        "list_files",
+        "list_symbols",
+        "search_code",
+        "file_at",
+        "expand_node",
+        "impact_summary",
+        "investigate_change",
+        "diagnose_incident",
+    }
+)
 FUNCTIONS = {
     fn.__name__: fn
     for fn in (
+        workspace_report,
+        list_symbols,
         locate_code,
         symbol_occurrences,
         search_code,

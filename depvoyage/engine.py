@@ -200,6 +200,7 @@ def index(
         CREATE INDEX IF NOT EXISTS changed_path ON changes_at_head(path,start);
         CREATE INDEX IF NOT EXISTS changed_repo ON changes_at_head(prefix);
         CREATE TABLE IF NOT EXISTS history(path TEXT,commit_id TEXT,at INTEGER,subject TEXT);
+        CREATE INDEX IF NOT EXISTS history_commit ON history(commit_id,path);
         CREATE INDEX IF NOT EXISTS history_path ON history(path);
         CREATE TABLE IF NOT EXISTS revisions(prefix TEXT PRIMARY KEY, head TEXT);
         CREATE TABLE IF NOT EXISTS excerpts(path TEXT, line INTEGER, body TEXT, PRIMARY KEY(path,line));
@@ -358,7 +359,9 @@ def index(
         if git_mode or not fast:
             db.execute("DELETE FROM file_stats")
         if git_mode:
-            db.execute("DELETE FROM metadata WHERE key IN ('skipped','checkout_stats')")
+            db.execute(
+                "DELETE FROM metadata WHERE key IN ('skipped','checkout_stats','history_keys','root_checkout')"
+            )
             changed, removed = refresh_git(db, root, compilers, java_modules, pins, skip, checkouts)
             added, expired = springdoc.refresh(db, generated)
             changed += added
@@ -372,7 +375,6 @@ def index(
             db.execute("DELETE FROM revisions")
             db.execute("DELETE FROM occurrences")
             db.execute("DELETE FROM changes_at_head")
-            db.execute("DELETE FROM history")
             if stage is not None:
                 changed, removed = stage.apply(db)
                 db.execute(
@@ -380,6 +382,8 @@ def index(
                     (root.name if "." in stage.checkouts else "",),
                 )
             else:
+                db.execute("DELETE FROM history")
+                db.execute("DELETE FROM metadata WHERE key IN ('history_keys','root_checkout')")
                 changed, removed = refresh_files(
                     db,
                     root,
@@ -729,7 +733,8 @@ def store_parsed(db, path, digest, parsed, gaps=None):
         deployment.manifest(path)
         or path.endswith(".avsc")
         or Path(path).name in MANIFESTS | {"go.mod"}
-        or Path(path).name in ("pom.xml", "application.yml", "application.yaml", "bootstrap.yml", "bootstrap.yaml")
+        or Path(path).name
+        in ("pom.xml", "application.yml", "application.yaml", "bootstrap.yml", "bootstrap.yaml")
         or handler(path) is schemas.helm
     ):
         # Configuration and schema lines may contain unrelated private values.
@@ -788,7 +793,7 @@ def query(db, intent, depth=4):
     return graph.run(db, "analyze_impact", intent=intent, depth=depth)
 
 
-def dispatch(db, request):
+def dispatch(db, request, *, compact=False):
     if (
         not isinstance(request, dict)
         or request.get("jsonrpc") != "2.0"
@@ -808,9 +813,13 @@ def dispatch(db, request):
     elif method == "ping":
         reply["result"] = {}
     elif method == "tools/list":
-        reply["result"] = {"tools": graph.TOOLS}
+        reply["result"] = {"tools": [t for t in graph.TOOLS if not compact or t["name"] in graph.COMPACT]}
     elif method == "tools/call":
-        if not isinstance(params, dict) or params.get("name") not in [t["name"] for t in graph.TOOLS]:
+        if (
+            not isinstance(params, dict)
+            or params.get("name") not in [t["name"] for t in graph.TOOLS]
+            or (compact and params["name"] not in graph.COMPACT)
+        ):
             reply["error"] = {"code": -32602, "message": "Unknown tool"}
         else:
             try:
@@ -924,7 +933,8 @@ def main():
     for tool in graph.TOOLS:
         action = actions.add_parser(
             "query" if tool["name"] == "analyze_impact" else tool["name"],
-            help=tool["description"], description=tool["description"],
+            help=tool["description"],
+            description=tool["description"],
         )
         onboarding.workspace_options(action, read=True)
         schema = tool["inputSchema"]
@@ -937,7 +947,11 @@ def main():
                 default=argparse.SUPPRESS,
                 choices=spec.get("enum"),
             )
-    onboarding.workspace_options(actions.add_parser("serve"), read=True)
+    serve = actions.add_parser("serve")
+    serve.add_argument(
+        "--compact", action="store_true", help="Offer ten core MCP tools in this stdio session"
+    )
+    onboarding.workspace_options(serve, read=True)
     args = parser.parse_args()
     from depvoyage import views
 
@@ -1050,7 +1064,7 @@ def main():
                     try:
                         request = None
                         request = json.loads(line)
-                        reply = dispatch(db, request)
+                        reply = dispatch(db, request, compact=args.compact)
                     except (json.JSONDecodeError, RecursionError):
                         reply = {
                             "jsonrpc": "2.0",

@@ -8,6 +8,7 @@ import os
 import secrets
 import shlex
 import sqlite3
+import subprocess
 import threading
 import webbrowser
 from contextlib import closing
@@ -15,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from depvoyage import dashboard_views, engine, folders, graph, jobs, onboarding
+from depvoyage import dashboard_views, engine, folders, graph, jobs, onboarding, worktrees
 
 HERE = Path(__file__).parent
 
@@ -28,6 +29,11 @@ def sample(root):
         "orders/api.py": """@app.post("/v1/orders/cancel")
 async def cancel_order(order_id):
     await broker.publish({"order_id": order_id}, topic="order.cancelled")
+""",
+        "orders/tests/test_cancel.py": """from orders.api import cancel_order
+
+async def test_cancel():
+    await cancel_order("123")
 """,
         "warehouse/release.py": """@broker.subscriber("order.cancelled")
 def release(event):
@@ -61,9 +67,9 @@ LINKS = """SELECT path,src,rel,dst,line FROM edges
                   AND substr(d.path,1,instr(d.path,'/')) != substr(r.path,1,instr(r.path,'/')))) AND r.role IN ('py_calls','py_receiver')"""
 
 
-def summary(db, path):
+def summary(db, path, *, overview=True):
     status = graph.provider_status(db)
-    counts = dict(db.execute(f"SELECT rel,count(*) FROM ({LINKS}) GROUP BY rel"))
+    counts = dict(db.execute(f"SELECT rel,count(*) FROM ({LINKS}) GROUP BY rel")) if overview else {}
     services = rows(
         db,
         """SELECT CASE WHEN instr(path,'/') THEN substr(path,1,instr(path,'/')-1)
@@ -82,7 +88,7 @@ def summary(db, path):
         traces=traces,
         coverage=graph.COVERAGE,
         mcp=onboarding.server(path),
-        suggestions=onboarding.suggestions(db),
+        suggestions=onboarding.suggestions(db) if overview else [],
     )
 
 
@@ -251,11 +257,44 @@ class Workspace:
             return jobs.status(self.home, key)
         if action == "cancel":
             return jobs.cancel(self.home, key, value)
-        if action in ("summary", "import"):
+        if action in ("summary", "import", "compare", "branches"):
             self.repos = self.catalog_entries()
         if key not in ("demo", "shared") and key not in self.repos:
             raise ValueError("Workspace unavailable. Switch workspaces.")
         path = self.shared if key == "shared" else self.home / (key + ".sqlite")
+        if action in ("compare", "branches"):
+            fields = ("repository",) if action == "branches" else ("repository", "base", "head")
+            if not all(isinstance(args.get(k), str) and args[k] for k in fields):
+                raise ValueError("Choose a repository and two local revisions.")
+            if key not in self.repos:
+                raise ValueError("Select an indexed local Git workspace.")
+            root = Path(self.repos[key])
+            with jobs.acquire(self.home, root):
+                group = self.workspace_details(key).get("worktrees", {}).get(args.get("repository"))
+                if not group or not group["active"]:
+                    raise ValueError("Choose an active checkout in this workspace.")
+                directory = root / group["active"]
+                if directory.resolve() != directory or not directory.is_relative_to(root):
+                    raise ValueError("Checkout path changed. Reindex the workspace.")
+                scope = self.selection(key) or {}
+                if group["active"] == "." and "only" in scope:
+                    raise ValueError("Comparing the root checkout requires the whole checkout in scope.")
+                if worktrees.describe(directory)[0] != group["id"]:
+                    raise ValueError("Checkout identity changed. Reindex the workspace.")
+                try:
+                    if action == "branches":
+                        branches = worktrees.git(
+                            directory,
+                            "for-each-ref",
+                            "--sort=-committerdate",
+                            "--count=100",
+                            "--format=%(refname:strip=2)",
+                            "refs/heads",
+                        )
+                        return {"branches": branches.splitlines()}
+                    return worktrees.compare(directory, args["base"], args["head"], scope.get("exclude", ()))
+                except subprocess.SubprocessError as exc:
+                    raise ValueError("Could not read the selected Git revisions.") from exc
         if action == "import" and key != "demo":
             from depvoyage.providers import ingest
 
@@ -289,7 +328,13 @@ class Workspace:
                 )
                 return result
             if action == "summary":
-                result = dict(summary(db, path), repos=self.repos, shared=bool(self.shared))
+                result = dict(
+                    summary(db, path, overview=args.get("overview", True)),
+                    repos=self.repos,
+                    shared=bool(self.shared),
+                )
+                if args.get("compare") and key in self.repos:
+                    result["checkouts"] = worktrees.load(db)
                 if key not in ("demo", "shared"):
                     result["job"] = jobs.status(self.home, key)
                 if args.get("workspaces"):

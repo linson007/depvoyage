@@ -1,9 +1,8 @@
 """Read-only service, package and publication views for the private dashboard."""
 
 import json
-from collections import defaultdict
 
-from depvoyage import graph, impact
+from depvoyage import graph, impact, insights
 from depvoyage.services import Catalog
 
 
@@ -20,6 +19,8 @@ def file_review(db, path, offset=0, line=1, digest=None):
         source = graph.run(db, "file_at", path=path, revision_id=info["digest"], line=line, count=25)
     return {
         "file": info,
+        "companions": insights.companions(db, path),
+        "symbols": insights.list_symbols(db, path=path, limit=12),
         "source": source,
         "history": graph.run(db, "file_history", path=path, limit=5),
         "impact": graph.run(db, "impact_summary", path=path, offset=offset, limit=10),
@@ -88,34 +89,6 @@ def inventory(db, query="", offset=0):
     return dict(packages=names[:50], next_offset=offset + 50 if len(names) > 50 else None)
 
 
-# Join the declared contract to its consumers. Keep direction independent of
-# whether the contract is stored on the source or target side of a graph edge.
-PROVIDERS = {
-    "http_handler",
-    "spring_handler",
-    "grpc_handler",
-    "grpc_go_handler",
-    "go_http_handler",
-    "publishes",
-    "defines_table",
-    "writes_table",
-    "provided_by",
-    "resolves_field",
-    "defined_in",
-}
-CONSUMERS = {
-    "http_client",
-    "feign_calls",
-    "webclient_calls",
-    "grpc_calls",
-    "consumes",
-    "reads_table",
-    "depends_on",
-    "uses_operation",
-    "uses_symbol",
-}
-
-
 def service_map(db, root, offset=0):
     if not isinstance(root, str) or type(offset) is not int or offset < 0:
         raise ValueError("Choose a service and a nonnegative offset")
@@ -123,20 +96,7 @@ def service_map(db, root, offset=0):
     paths = [p for (p,) in db.execute("SELECT path FROM files") if catalog.root(p) == root]
     if not paths:
         raise ValueError("Service unavailable. Reload the catalog.")
-    providers, consumers = defaultdict(dict), defaultdict(dict)
-    roles = sorted(PROVIDERS | CONSUMERS)
-    marks = ",".join("?" * len(roles))
-    for path, src, rel, dst in db.execute(
-        f"SELECT path,src,rel,dst FROM edges WHERE rel IN ({marks})", roles
-    ):
-        if path.startswith("@") or dst.startswith("unresolved:"):
-            continue
-        owner = catalog.root(path)
-        if rel in CONSUMERS:
-            consumers[dst][owner] = catalog.service(path)
-        else:
-            contract = dst if rel in ("publishes", "defines_table", "writes_table", "resolves_field") else src
-            providers[contract][owner] = catalog.service(path)
+    providers, consumers = insights.endpoints(db, catalog)
 
     def neighbors(first, second):
         found = {}

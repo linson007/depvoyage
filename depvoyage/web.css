@@ -65,7 +65,7 @@ nav small {
   padding-left: 10px;
 }
 nav small {
-  margin: 30px 0 10px;
+  margin: 18px 0 8px;
 }
 button,
 input,
@@ -605,3 +605,32 @@ dialog:has(.file-review) {
   resize: vertical;
   font: 13px/1.6 ui-monospace, monospace;
 }
+
+nav button { margin: 2px 0; padding-block: 8px; }
+.tabs { margin-top: 22px; justify-content: flex-start; }
+.tabs [aria-pressed=true] { background: var(--accent); color: white; }
+.list small, .lanes small { display: block; color: var(--muted); margin-top: 5px; }
+.lanes {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  align-items: center;
+  gap: 22px;
+  margin: 18px 0;
+}
+.lanes button:not(.link), .focus-unit {
+  width: 100%;
+  padding: 16px;
+  margin-bottom: 6px;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.focus-unit { background: #f4f2ff; border: 1px solid #cec7ff; border-radius: 12px; }
+.focus-unit strong { font-size: 20px; }
+#compare select { max-width: 100%; }
+@media (max-width: 800px) {
+  .lanes { grid-template-columns: minmax(0,1fr); gap: 8px; }
+}
+
+#compare { align-items: end; }
+#compare label { flex: 1 1 160px; margin: 0; }
+#compare input { display: block; margin-top: 6px; font-size: 14px; font-weight: 400; }

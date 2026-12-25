@@ -184,7 +184,7 @@ def revision(directory, ref):
 
 def compare(directory, base, head, exclude):
     """Read committed Git objects into two independent, disposable indexes."""
-    from depvoyage import engine, review
+    from depvoyage import engine, review, impact, services
 
     with TemporaryDirectory() as tmp, ExitStack() as stack:
         snapshots = []
@@ -192,7 +192,25 @@ def compare(directory, base, head, exclude):
             db = stack.enter_context(closing(sqlite3.connect(Path(tmp) / label)))
             engine.index(db, directory, git_mode=True, pins=[revision(directory, ref)], exclude=exclude)
             snapshots.append(db)
-        return review.compare(*snapshots)
+        report = review.compare(*snapshots)
+        changed = report["changed"]
+        report["impact"] = {}
+        reviewers = set()
+        present = {}
+        for side, db in zip(("base", "head"), snapshots):
+            files = {p for (p,) in db.execute("SELECT path FROM files")}
+            present[side] = files
+            paths = [p for p in changed if p in files]
+            if paths:
+                catalog = services.Catalog(db)
+                reviewers.update(owner for p in paths for owner in catalog.owners(p)[0])
+                report["impact"][side] = impact.from_paths(db, paths, suggest=True)
+        report["file_status"] = {
+            p: "added" if p not in present["base"] else "deleted" if p not in present["head"] else "modified"
+            for p in changed
+        }
+        report["reviewers"] = sorted(reviewers)
+        return report
 
 
 def roots(groups):

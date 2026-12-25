@@ -65,6 +65,37 @@ class TeamWorkflow(unittest.TestCase):
         (self.shop / "private.py").write_text("def unrelated(): pass\n")
         self.init(self.shop, "--repos-only")
 
+    def test_compact_stdio(self):
+        self.team()
+        cfg = self.config("shop")
+        dashboard = web.Workspace(self.home, demo=False)
+        (key,) = dashboard.repos
+        calls = [
+            dict(jsonrpc="2.0", id=1, method="tools/list"),
+            request(2, "workspace_report", section="guide"),
+            request(3, "list_symbols", query="total"),
+            request(4, "find_symbol", symbol="total"),
+        ]
+        output = subprocess.check_output(
+            [cfg["command"], *cfg["args"], "--compact"],
+            text=True,
+            timeout=30,
+            input="".join(json.dumps(call) + "\n" for call in calls),
+        )
+        listing, guide, symbols, rejected = map(json.loads, output.splitlines())
+        names = {t["name"] for t in listing["result"]["tools"]}
+        self.assertEqual(len(names), 10)
+        self.assertIn("impact_summary", names)
+        self.assertNotIn("find_symbol", names)
+        self.assertEqual(rejected["error"]["code"], -32602)
+        for response, call in zip([guide, symbols], calls[1:3]):
+            name = call["params"]["name"]
+            args = call["params"]["arguments"]
+            value = json.loads(response["result"]["content"][0]["text"])
+            self.assertEqual(value, dashboard.run(name, key, args=args))
+            flag, param = next(iter(args.items()))
+            self.assertEqual(value, json.loads(self.cli(name, "--workspace", key, "--" + flag, param)))
+
     def test_one_checkout(self):
         self.init(self.orders)
         services = json.loads(self.cli("list_services", "--workspace", "orders"))["services"]

@@ -186,6 +186,28 @@ depvoyage list_files --workspace shop --folder orders --query pricing
 depvoyage impact_summary --workspace shop --paths orders/api.py --paths orders/src/pricing.py
 ```
 
+## Review a repository or a small workspace
+
+Start with **Repository health**. The queue puts parse errors and unresolved links first. Technical debt flags long or branch-heavy functions, some exact duplicate source files and private Python functions without indexed callers. Verify dynamic calls, decorators and framework behavior before deleting anything.
+
+**Git activity** ranks files by commit count. Refresh an existing workspace once to populate history. Managed workspaces retain commit IDs and timestamps for visible paths from up to 200 recent non-merge commits per checkout and 20 touches per file. Authors, messages and patches are omitted. Files that changed together at least twice appear together in file review. Shallow clones, renames and unavailable logs limit the results.
+
+Use **Symbols** to find a declaration and follow indexed calls. Open **Architecture** to [follow a dependency](architecture/architecture-map.png), switch to folders or copy an onboarding guide as Markdown. Each guide covers one result page and uses indexed facts directly.
+
+**Compare branches** reads two local branches, full commit IDs or HEAD from one saved Git checkout. It builds disposable snapshots without switching branches. Review possible contract changes, ownership, missing checks and test suggestions for both revisions. The result excludes uncommitted edits and other repositories. Compare each side with the active workspace separately for cross-service effects.
+
+**Suggested tests** appear for file and file-set impact. Changed tests come first, then tests reached through the graph, repeated changes together and same-service filename matches. The last two apply to changes of up to 100 files. Review up to 20 suggestions and run the appropriate suite yourself. Missing results cannot prove safety.
+
+```sh
+depvoyage workspace_report --workspace shop --section health
+depvoyage workspace_report --workspace shop --section changes --query orders
+depvoyage workspace_report --workspace shop --section guide
+depvoyage list_symbols --workspace shop --query cancel
+depvoyage serve --workspace shop --compact
+```
+
+The last command starts an MCP stdio server. Use **Integrations → Copy compact configuration** for the same 10-tool interface in a local agent. Compact mode limits tool discovery and calls. It preserves full access to the selected local index. Use the [gateway](GATEWAY.md) for scoped team access.
+
 ## Explore services and packages
 
 Open **Services** to look up an owner or select a service. The dependency map shows callers on the left and providers on the right. Select a neighbor to follow another connection. **Impact coverage** lists downstream services, evidence, parse errors, unresolved calls and any limits reached. A complete traversal can still miss dynamic dependencies.
@@ -233,7 +255,7 @@ Select the screenshot to view it at full size. The **Overview** shows a sample o
 
 **Combined result** The agent sees 19 relationships supported by 26 citations. The warehouse rule blocks a partial release. Three carrier endpoints still need confirmation. These are results for the [fictional five-repository lab](architecture/PROVIDERS.md#what-changes-with-each-input).
 
-DepVoyage also runs independently. The native engine indexes local sources in SQLite and exposes 34 read-only MCP tools. No LLM or hosted database is required. For many teams and repositories, see the [shared service graph](architecture/ENTERPRISE.md).
+DepVoyage also runs independently. The native engine indexes local sources in SQLite and exposes 36 read-only MCP tools. No LLM or hosted database is required. For many teams and repositories, see the [shared service graph](architecture/ENTERPRISE.md).
 
 **Status** Local developer preview. DepVoyage finds candidate relationships. Review the cited evidence before treating a dependency as real.
 
@@ -442,6 +464,8 @@ Try this request against the demo.
 | `discover` | intent | [Semantic matches from locally embedded labels](architecture/DISCOVERY.md) |
 | `analyze_impact` | intent, optional depth | Ranked starting nodes and nearby evidence |
 | `expand_node` | node, optional direction and depth | Local neighborhood or directional slice |
+| `workspace_report` | optional section, query, offset and limit | Health, debt, changes, architecture, folders or a Markdown guide for visible files |
+| `list_symbols` | optional query, path, offset and limit | Named declarations with source locations and candidate IDs for expand_node |
 | `list_files` | optional query, folder, status, offset and limit | Visible paths, service owners, source availability, digests and diagnostics |
 | `impact_summary` | node, nodes, path, paths or service, optional depth, group_by, offset and limit | [Total affected services and teams](architecture/ENTERPRISE.md#ask-who-is-affected), with evidence and paging |
 | `list_services` | optional query, offset and limit | Services with their folders, hosts and owners |

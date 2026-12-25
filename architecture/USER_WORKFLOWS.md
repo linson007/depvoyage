@@ -2,18 +2,18 @@
 
 This review covers a developer working in one checkout and a team of five to ten sharing a few repositories. The DepVoyage evidence comes from the local working tree, including unreleased changes. The comparison uses the [Repowise local dashboard guide](https://github.com/repowise-dev/repowise/blob/main/docs/start/DASHBOARD.md) and [agent documentation](https://github.com/repowise-dev/repowise#readme). Repowise was not installed or timed. Hosted-only functionality is outside this comparison.
 
-**Decision.** Start a guided usability pilot for file impact and ownership. Repowise offers a broader repository dashboard. DepVoyage has a concrete workflow worth evaluating where a business requirement crosses service boundaries and partner constraints. The [five-repository exercise](../README.md#what-the-five-repository-demo-measured) scores imported evidence within DepVoyage. It cannot establish a winner between products.
+**Decision.** Start a guided usability pilot for file impact and ownership. Dashboard breadth alone cannot establish which tool makes review easier. DepVoyage has a concrete workflow worth evaluating where a business requirement crosses service boundaries and partner constraints. The [five-repository exercise](../README.md#what-the-five-repository-demo-measured) scores imported evidence within DepVoyage. It cannot establish a winner between products.
 
 ## Walkthrough by user
 
 | User and task | Gap found | Available in this checkout | Remaining friction |
 | --- | --- | --- | --- |
 | New dashboard user onboarding several checkouts | Adding a parent directory could include loose documents | Git checkouts only, saved selection protection and scope persistence across CLI refresh | Selecting a fixed subset and previewing exclusions still require the CLI. A full refresh in Git-only mode adds new immediate checkouts. |
-| Developer tracking a specific change | The file count led to workspace administration. Search stopped at a snippet. | Overview, search and service citations open a file review with owner, impact, digest-checked preview, recorded history and copy actions | Source is a preview. There is no symbol inspector, persistent back stack or direct editor jump. |
-| Reviewer coordinating a PR | A requirement prompt could not express an exact file set | Paste up to 100 indexed paths. Deduplicated impact separates changed owners from downstream teams and flags unknown paths. | Deleted paths need base/head comparison. There is no dashboard diff picker, test selection or ranked reviewer list. |
+| Developer tracking a specific change | The file count led to workspace administration. Search stopped at a snippet. | Overview, search and service citations open a file review with owner, impact, digest-checked preview, recorded history and copy actions | Source is a preview. Symbols and call evidence support back navigation within a dialog. Direct editor jumps remain unavailable. |
+| Reviewer coordinating a PR | A requirement prompt could not express an exact file set | Paste up to 100 indexed paths. Deduplicated impact separates changed owners from downstream teams and flags unknown paths. | Local branch comparison covers deleted paths and suggests tests on each side. Suggested reviewers come from ownership rules. It does not fetch hosted PRs or rank individual contributors. |
 | CLI agent discovering paths | A missing database error could send an initialized user back to standalone indexing | Workspace guidance, command descriptions, list_files, repeated --paths and a copyable command tied to the dashboard index | Managed reads still require explicit --workspace. Required arguments are positional and options use flags. Errors are primarily text. |
-| MCP agent working under grants | No browsable inventory for paths without edges. Scope can hide callers. | list_files returns permitted paths, owners, availability and digests. impact_summary covers changed paths. Source retrieval requires a visible digest or revision. | 34 tools are exposed by default. Evaluate a compact discovery mode. Ordinary scoped results cannot establish organization-wide safety. |
-| Team lead deciding where to focus | Aggregate coverage numbers did not explain which files to inspect | Parse errors and unresolved targets lead to filtered lists. Services surface missing owners. | No trends, historical hotspots, ownership concentration, test gap or change-risk ranking. Coverage measures indexing, not code quality. |
+| MCP agent working under grants | No browsable inventory for paths without edges. Scope can hide callers. | list_files returns permitted paths, owners, availability and digests. impact_summary covers changed paths. Source retrieval requires a visible digest or revision. | The default offers 36 tools. Local stdio supports 10 with `--compact`. Ordinary scoped results cannot establish organization-wide safety. |
+| Team lead deciding where to focus | Aggregate coverage numbers did not explain which files to inspect | Parse errors and unresolved targets lead to filtered lists. Services surface missing owners. | The review queue includes maintenance findings and a Git activity ranking. A commit count cannot predict failures. Test discovery cannot measure coverage. |
 
 [View the file review in the commerce demo](file-review.png). The private dashboard can read the entire selected index. Never share its URL or direct database command as a team access mechanism. Use the [gateway](../GATEWAY.md) for scoped agents.
 
@@ -21,11 +21,19 @@ This review covers a developer working in one checkout and a team of five to ten
 
 | Task | Assessment |
 | --- | --- |
-| Learn an unfamiliar repository | Repowise documents browsable symbols, architectural communities, Git contributors, decisions and documentation. DepVoyage provides a service map, bounded graph, path tracing, indexed files and source search. The graph preview in web.js selects 10 or 20 connections. It cannot represent the full repository. |
-| Prioritize maintenance | Repowise documents code health, tests, dead code and refactoring views. DepVoyage currently reports index diagnostics. Do not use parse success as a quality score. |
+| Learn an unfamiliar repository | Repowise documents browsable symbols, architectural communities, Git contributors, decisions and documentation. DepVoyage provides symbols, connected groups, folder links, a service map, generated Markdown, indexed files and source search. The graph preview in web.js selects 10 or 20 connections. It cannot represent the full repository. |
+| Prioritize maintenance | Repowise documents code health, tests, dead code and refactoring views. DepVoyage flags 60-line functions or 10 control blocks, duplicate source files containing a function of at least five lines, and private Python helpers with no indexed caller. Do not use parse success as a quality score. |
 | Review impact | Both cover dependencies across repositories. DepVoyage exposes file-set impact and citations across three interfaces. Repowise documents additional test and reviewer context. Compare on identical labeled changes before making accuracy claims. |
 | Investigate a business rule | DepVoyage can connect a proposed partial order cancellation to an explicit warehouse restriction, separate unverified partner calls and reconcile incident evidence. This is a product focus. A competitive advantage remains unmeasured. |
-| Start an agent session | Repowise documents a compact default tool set for several clients. DepVoyage exposes specialized tools directly. Measure tool selection errors, payload size and turns to first correct citation. |
+| Start an agent session | Repowise documents a compact default tool set for several clients. DepVoyage offers an opt-in compact stdio configuration and retains the full default for compatibility. Measure tool selection errors, payload size and turns to first correct citation. |
+
+## Reviewer walkthrough
+
+1. Open Repository health and inspect the first parse error or unresolved link. Check the corresponding source. Open Git activity and distinguish frequently changed files from confirmed problems.
+2. In the commerce demo, find `cancel_order` in Symbols. Follow the caller to `orders/tests/test_cancel.py`. Return to the declaration and check the suggestion in file review.
+3. Open Architecture. Select Shipping and follow the event back to Orders. Copy the onboarding guide and verify a contract against a file and line.
+4. In a local checkout, compare a branch that removes a route with its base. Check the base-side evidence, reviewer list and missing checks. Verify that the active workspace stays unchanged.
+5. Repeat with the CLI and a local compact MCP session. Confirm that the same visible declarations and guide are returned. Use full mode for specialist tools. See [review commands](../README.md#review-a-repository-or-a-small-workspace) and [fixture assertions](../tests/test_insights.py).
 
 ## Before observing users
 
@@ -41,4 +49,4 @@ Run the [small-team tests](SMALL_TEAM.md) and the browser check in [site/check-d
 
 Use the same frozen repositories, commits, permissions and provider settings. First run both tools without optional models, then evaluate opt-in features separately. Ask owners to label expected callers, tests, unknowns and evidence before showing predictions. Include a deleted endpoint, duplicate service names, a dynamic call and an unrelated change. Alternate product order across participants. Record setup time, task success without coaching, time to a verified citation, missed and incorrect callers, false assurances, agent requests and tokens. Report raw counts by task and avoid broad conclusions from a small sample.
 
-Prioritize the next iteration by observed failures. A user overlooking incomplete coverage or indexing the wrong folder takes precedence over cosmetic issues. For broad dashboard parity the largest remaining investments are symbol navigation, test and reviewer evidence, Git history and maintainability views.
+Prioritize the next iteration by observed failures. A user overlooking incomplete coverage or indexing the wrong folder takes precedence over cosmetic issues. Prioritize a hosted PR workflow, contributor history or deeper maintainability analysis only after measuring where the local workflow falls short.

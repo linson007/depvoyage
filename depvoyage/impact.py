@@ -5,6 +5,7 @@ import re
 from collections import defaultdict
 
 from depvoyage.services import Catalog
+from depvoyage.test_selection import recommendations
 
 # For each relation, record which side depends on the other.
 SOURCE_DEPENDS = {
@@ -198,7 +199,7 @@ def stale_repositories(metadata):
     return stale
 
 
-def summarize(db, seeds, depth=8, group_by="service", offset=0, limit=50, origin=()):
+def summarize(db, seeds, depth=8, group_by="service", offset=0, limit=50, origin=(), suggest=False):
     catalog = Catalog(db)
     seen, rows, reasons = traverse(db, seeds, depth, catalog)
     discover_origins = not origin
@@ -318,6 +319,7 @@ def summarize(db, seeds, depth=8, group_by="service", offset=0, limit=50, origin
     for (path,) in db.execute("SELECT path FROM files WHERE error IS NOT NULL"):
         errors[catalog.root(path)] += 1
     return {
+        **({"tests": recommendations(db, catalog, origin, rows)} if suggest and origin else {}),
         "totals": totals,
         "group_by": group_by,
         "groups": groups,
@@ -355,7 +357,7 @@ def impact_summary(
         visible = [p for (p,) in db.execute(
             f"SELECT path FROM files WHERE path IN ({marks}) ORDER BY path", requested
         )]
-        result = from_paths(db, visible, depth, group_by, offset, limit)
+        result = from_paths(db, visible, depth, group_by, offset, limit, suggest=True)
         result["unknown_paths"] = sorted(set(requested) - set(visible))
         if visible and result["unknown_paths"]:
             result["search_incomplete"].append("unknown_start")
@@ -397,7 +399,7 @@ def impact_summary(
                     "Several folders use this service name. Choose a path or declare the services."
                 )
             known = origin
-        return from_paths(db, origin if known else [], depth, group_by, offset, limit)
+        return from_paths(db, origin if known else [], depth, group_by, offset, limit, suggest=bool(path))
     result = summarize(db, seeds, depth, group_by, offset, limit)
     if unknown and known:
         result["search_incomplete"].append("unknown_start")
@@ -405,10 +407,10 @@ def impact_summary(
     return coverage(result, known, len(seeds), 0)
 
 
-def from_paths(db, paths, depth=8, group_by="service", offset=0, limit=50):
+def from_paths(db, paths, depth=8, group_by="service", offset=0, limit=50, *, suggest=False):
     candidates = sorted(path_nodes(db, paths))
     seeds = candidates[:SEEDS]
-    result = summarize(db, seeds, depth, group_by, offset, limit, paths)
+    result = summarize(db, seeds, depth, group_by, offset, limit, paths, suggest)
     return coverage(result, bool(paths), len(seeds), len(candidates) - len(seeds))
 
 

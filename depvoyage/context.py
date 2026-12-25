@@ -324,6 +324,17 @@ def search_code(db, query, strategy="bm25", limit=5):
     }
 
 
+def symbol_nodes(db, path, start, end, symbol):
+    nodes = db.execute(
+        """SELECT DISTINCT node FROM (
+           SELECT src AS node FROM edges WHERE path=? AND line BETWEEN ? AND ?
+           UNION SELECT node FROM bindings WHERE path=? AND line BETWEEN ? AND ? AND role='definition'
+        ) WHERE substr(node,-length(?))=? AND instr(node,?)>0 ORDER BY node LIMIT 6""",
+        (path, start, end, path, start, end, "." + symbol, "." + symbol, path + "."),
+    )
+    return [n for (n,) in nodes]
+
+
 def find_symbol(db, symbol, limit=10):
     rows = db.execute(
         """SELECT DISTINCT path,start,end,kind,digest FROM regions JOIN files USING(path)
@@ -333,13 +344,6 @@ def find_symbol(db, symbol, limit=10):
     matches = []
     for path, start, end, kind, digest in rows[:limit]:
         # A name alone cannot distinguish two declarations in the same file.
-        nodes = db.execute(
-            """SELECT DISTINCT node FROM (
-               SELECT src AS node FROM edges WHERE path=? AND line BETWEEN ? AND ?
-               UNION SELECT node FROM bindings WHERE path=? AND line BETWEEN ? AND ? AND role='definition'
-            ) WHERE substr(node,-length(?))=? AND instr(node,?)>0 ORDER BY node LIMIT 6""",
-            (path, start, end, path, start, end, "." + symbol, "." + symbol, path + "."),
-        )
         matches.append(
             {
                 "path": path,
@@ -348,7 +352,7 @@ def find_symbol(db, symbol, limit=10):
                 "kind": kind,
                 "digest": digest,
                 "commit": revision(db, path),
-                "candidates": [n for (n,) in nodes],
+                "candidates": symbol_nodes(db, path, start, end, symbol),
                 "global_definitions": [
                     key
                     for (key,) in db.execute(

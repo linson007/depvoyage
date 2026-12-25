@@ -4,6 +4,7 @@ import hashlib
 import json
 import multiprocessing
 import os
+import subprocess
 from collections import deque
 from concurrent.futures import ProcessPoolExecutor
 from tempfile import TemporaryFile
@@ -16,6 +17,35 @@ def owner(path, checkouts):
     while directory and directory not in checkouts:
         directory = directory.rpartition("/")[0]
     return directory or ("." if "." in checkouts else None)
+
+
+def recent_changes(root, checkout, head, paths):
+    """Keep commit IDs and times only for files in this checkout's selected scope."""
+    raw = worktrees.git(
+        root / checkout,
+        "log",
+        "-n200",
+        "--no-merges",
+        "--no-renames",
+        "--no-show-signature",
+        "--format=%x00%H%x09%ct",
+        "-z",
+        "--name-only",
+        head,
+        "--",
+    )
+    counts = {}
+    visible = set(paths)
+    for record in raw.lstrip("\0").split("\0\0"):
+        header, _, names = record.lstrip("\0").partition("\0")
+        if not header:
+            continue
+        commit, at = header.split("\t")
+        for name in names.removeprefix("\n").split("\0"):
+            path = name if checkout == "." else checkout + "/" + name
+            if path in visible and counts.get(path, 0) < 20:
+                counts[path] = counts.get(path, 0) + 1
+                yield path, commit, int(at)
 
 
 def prepare_file(root, path, previous):
@@ -43,8 +73,16 @@ def families(roles, relations):
         if role.startswith("deploy_"):
             result.add("deployment")
         if role in (
-            "definition", "reexport", "py_calls", "alias_definition", "package_definition",
-            "imports_symbol", "py_receiver", "type_check", "py_argument", "py_result",
+            "definition",
+            "reexport",
+            "py_calls",
+            "alias_definition",
+            "package_definition",
+            "imports_symbol",
+            "py_receiver",
+            "type_check",
+            "py_argument",
+            "py_result",
         ):
             result.add("python")
         if role == "http_route":
@@ -166,6 +204,7 @@ class Stage:
         if set(self.checkouts) != {group["active"] for group in self.trees.values()}:
             raise ValueError("Checkout layout changed during discovery. Retry a full workspace refresh.")
         job.counts = {k: [0, len(v)] for k, v in groups.items() if k is not None}
+        self.prepare_history(root, groups, metadata, compatible)
         job.total = sum(map(len, groups.values()))
         job.update("Parsing")
         if progress:
@@ -174,6 +213,32 @@ class Stage:
         if progress:
             progress.finish()
         job.update("Waiting for writer")
+
+    def prepare_history(self, root, groups, metadata, compatible):
+        # Read Git outside the write transaction. A selective refresh must
+        # preserve history for every other checkout, including nested ones.
+        self.job.update("Reading recent changes")
+        previous = json.loads(metadata.get("history_keys", "{}")) if compatible else {}
+        self.history_keys = previous.copy() if self.job.targets else {}
+        self.history = {}
+        for group in self.trees.values():
+            repo = group["active"]
+            if repo not in groups:
+                continue
+            self.job.check()
+            head = group["members"][repo]["commit"]
+            scope = hashlib.sha256("\0".join(sorted(groups[repo])).encode()).hexdigest()
+            self.history_keys[repo] = [head, scope]
+            if previous.get(repo) == self.history_keys[repo]:
+                continue
+            self.history[repo] = []
+            if head:
+                try:
+                    self.history[repo] = list(recent_changes(root, repo, head, groups[repo]))
+                except (subprocess.SubprocessError, OSError, ValueError):
+                    # A shallow or unavailable log must not block indexing.
+                    self.history_keys.pop(repo)
+        self.refresh_history = bool(self.history or previous.keys() - self.history_keys.keys())
 
     def parse(self, root, groups, progress):
         job = self.job
@@ -251,6 +316,21 @@ class Stage:
                 "INSERT OR REPLACE INTO metadata VALUES(?,?)", (key, json.dumps(value, sort_keys=True))
             )
 
+        if self.refresh_history:
+            retained = self.history_keys.keys() - self.history.keys()
+            if not retained:
+                db.execute("DELETE FROM history")
+            else:
+                db.execute("DELETE FROM history WHERE path NOT IN (SELECT path FROM files)")
+                stale = [
+                    (p,)
+                    for (p,) in db.execute("SELECT DISTINCT path FROM history")
+                    if owner(p, self.checkouts) not in retained
+                ]
+                db.executemany("DELETE FROM history WHERE path=?", stale)
+            for records in self.history.values():
+                db.executemany("INSERT INTO history VALUES(?,?,?,NULL)", records)
+        save("history_keys", self.history_keys)
         save("worktrees", self.trees)
         save("checkout_stats", self.checkouts)
         if not job.targets:
