@@ -8,7 +8,7 @@ The project is in developer preview. Security fixes target the main branch. Ther
 
 ## Operating boundaries
 
-- Managed workspaces retain searchable source and may record Git commit IDs and timestamps for indexed paths. Keep private dashboard URLs, copied commands, generated guides and agent configurations within the same access boundary. [Compact MCP](architecture/CONTEXT.md#review-changed-files-with-an-agent) limits the tool list and leaves folder access unchanged.
+- Managed workspaces retain searchable source and may record Git commit IDs and timestamps for indexed paths. The private dashboard's API and event catalog can reveal service destinations and topic names. Keep private dashboard URLs, copied commands, generated guides and agent configurations within the same access boundary. [Compact MCP](architecture/CONTEXT.md#review-changed-files-with-an-agent) limits the tool list and leaves folder access unchanged.
 - With `--code`, an authorized source reader can retrieve complete retained source, configuration and schema files in bounded requests. Configuration and schema redaction is best-effort. Source chunks, their search index and optional embeddings require the same access controls as the checkout. Disabling the flag removes searchable chunks on refresh. Old pages, WAL files and backups can retain content. Use a new evidence-only database when changing retention boundaries. Treat [published replicas with source search](architecture/OPERATIONS.md#separate-indexing-workers-and-replicas) as source-bearing databases.
 - Import SCIP and provider artifacts only from trusted jobs for the exact checkout revisions and access scope. Review reports and live provider CLI queries run with the operator’s full access.
 

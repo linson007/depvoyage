@@ -35,6 +35,7 @@ jobs:
           FILE_PREVIEW: architecture/file-review.png
           MAP_PREVIEW: architecture/architecture-map.png
           CHANGE_PREVIEW: architecture/change-review.png
+          API_PREVIEW: architecture/api-events.png
         run: node site/check-dashboard.cjs
       - run: npm run build --prefix site
       - name: Check desktop and mobile pages in Chrome

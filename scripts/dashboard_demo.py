@@ -1,9 +1,12 @@
 """Build the public dashboard from a fresh, isolated Commerce workspace."""
 
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from depvoyage import dashboard_catalog
 from depvoyage.change_report import markdown
 from depvoyage.web import Workspace
 
@@ -76,10 +79,12 @@ def snapshot(home):
     nodes.update(node for item in symbols for node in item["candidates"])
     services = read("list_services")["services"]
     sections = ("health", "debt", "changes", "architecture", "folders", "guide")
+    with closing(sqlite3.connect((home / "demo.sqlite").as_uri() + "?mode=ro", uri=True)) as db:
+        catalog = dashboard_catalog.demo_snapshot(db)
     data = {
         "summary": summary,
         "links": links,
-        "api": read("api"),
+        "api": catalog,
         "files": files,
         "reviews": reviews,
         "symbols": symbols,

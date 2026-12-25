@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from depvoyage import dashboard_views, engine, folders, graph, jobs, onboarding, worktrees
+from depvoyage import dashboard_catalog, dashboard_views, engine, folders, graph, jobs, onboarding, worktrees
 
 HERE = Path(__file__).parent
 
@@ -368,17 +368,14 @@ class Workspace:
                         for k in result["repos"]
                     }
                 return result
-            if action in ("links", "api"):
-                clause = ""
-                if action == "api":
-                    clause = """AND (rel IN ('handles','defines_operation','declares_rpc','grpc_calls',
-                    'grpc_handler','spring_handler','feign_calls','webclient_calls','ts_http','java_http',
-                    'http_client','http_handler','go_http_handler','publishes','consumes','declares_avro','declares_field') OR rel GLOB 'calls_*')"""
+            if action == "api":
+                return dashboard_catalog.browse(db, **args)
+            if action == "links":
                 return rows(
                     db,
                     f"""SELECT src AS source,rel AS relation,dst AS target,path,line,body,files.digest
                     FROM ({LINKS}) LEFT JOIN excerpts USING(path,line) LEFT JOIN files USING(path)
-                    WHERE instr(lower(src||' '||rel||' '||dst||' '||path),lower(?))>0 {clause}
+                    WHERE instr(lower(src||' '||rel||' '||dst||' '||path),lower(?))>0
                     ORDER BY rel IN ('flows_to','controls','returns_to'),path,line,src,rel,dst LIMIT 201""",
                     (value,),
                 )

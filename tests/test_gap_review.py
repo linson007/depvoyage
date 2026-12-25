@@ -266,9 +266,12 @@ func f(){ c:=kafka.ReaderConfig{Topic:"paid"}; http.HandleFunc("GET /go",handler
     def test_dashboard(self):
         w = web.Workspace(self.home / "web")
         self.assertTrue(w.run("summary")["traces"])
-        for action in ("links", "api"):
-            edge = next(e for e in w.run(action) if e["relation"] == "handles")
-            review = w.run("file_review", args={k: edge[k] for k in ("path", "line", "digest")})
+        edge = next(e for e in w.run("links") if e["relation"] == "handles")
+        (route,) = w.run("api", args={"method": "POST"})["items"]
+        self.assertEqual(route["name"], "/v1/orders/cancel")
+        (citation,) = route["evidence"]
+        for location in (edge, citation):
+            review = w.run("file_review", args={k: location[k] for k in ("path", "line", "digest")})
             self.assertIn("/v1/orders/cancel", review["source"]["untrusted_lines"][0])
         self.assertTrue(
             w.run(
