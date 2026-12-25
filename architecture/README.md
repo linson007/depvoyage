@@ -5,6 +5,8 @@ Already using Graphify or Repowise and still piecing together changes or failure
 | If you want to… | Start here |
 | --- | --- |
 | Choose between DepVoyage, Repowise, Graphify and text search | [Product comparison](../README.md#depvoyage-vs-repowise-vs-graphify) |
+| Verify one checkout and add its callers | [Small-team setup](SMALL_TEAM.md) |
+| Review a file and choose tests | [Commerce demo](../README.md#review-files-before-changing-them) or [agent walkthrough](CONTEXT.md#review-changed-files-with-an-agent) |
 | Compare dashboard, CLI and MCP workflows | [Small-team usability review and Repowise comparison](USER_WORKFLOWS.md) |
 | Understand the product in five minutes | [Follow a customer request](#follow-a-customer-request) |
 | Plan a change with optional Graphify and Repowise exports | [Provider adapters, policy registry and dashboard](PROVIDERS.md) |

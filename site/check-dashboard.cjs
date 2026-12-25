@@ -44,10 +44,10 @@ async function check() {
     await page.goto(url);
     await page.waitForSelector(".canvas");
     assert.equal(new URL(page.url()).hash, "");
-    if (process.env.PREVIEW)
-      await page.screenshot({ path: process.env.PREVIEW });
     await click("#guide");
     await page.getByText("Suggested questions").waitFor();
+    if (process.env.PREVIEW)
+      await page.screenshot({ path: process.env.PREVIEW });
     await click("[data-filter]");
     await page.waitForSelector("#filter");
     await route("home");

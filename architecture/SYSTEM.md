@@ -27,11 +27,22 @@ flowchart TB
         M -->|private index| Q["Graph tools"]
         G --> Q
         CLI["Command line"] --> Q
+        Web["Private local dashboard"] --> Q
+        Web --> Jobs["Workspace refresh jobs"]
+        Jobs --> Reader2
     end
     Q -->|read snapshot| DB
 ```
 
 Use local working files for unfinished edits. Use Git mode for reproducible committed snapshots. The optional poller reads local Git revisions and telemetry exports. It can select revisions from [Kubernetes deployment metadata](CONTEXT.md#choose-the-right-revision). For shared access, configure the [HTTP resource server](../GATEWAY.md#streamable-http) or Unix gateway. Only separate operator commands can request [model grading](CONTEXT.md#filter-review-suggestions-in-shadow-mode).
+
+## Managed workspaces and shared graphs
+
+The [local dashboard](../depvoyage/web.py) and project commands use a private catalog to select a workspace. [Refresh jobs](../depvoyage/jobs.py) stage files from its active worktrees and commit updates together. Readers can keep using the previous snapshot during parsing. A [selective refresh](../README.md#refresh-individual-repositories) retains the other checkouts, including their recorded history. The standalone `index` command writes to its own database.
+
+[Repository reports](../depvoyage/insights.py) derive health, architecture and Git activity from visible facts. [File impact](../depvoyage/impact.py) groups dependents and adds [test suggestions](../depvoyage/test_selection.py). Branch comparison builds two temporary indexes for one repository and leaves the active workspace unchanged.
+
+In a [shared deployment](ENTERPRISE.md), CI publishes signed repository facts to the hub. Query hosts synchronize a local SQLite graph. The private dashboard can open the full graph read-only with `web --graph PATH`. Use the gateway to enforce reader grants.
 
 ## Why an index is useful
 
@@ -39,6 +50,7 @@ Imagine 500 checkouts and 100 agent questions. A full search for each question r
 
 | Table | Role | Example |
 | --- | --- | --- |
+| history | Recent commit IDs and times for indexed paths when available | Files frequently changed together |
 | revisions | Last indexed commit for a checkout | orders/ → commit SHA |
 | files | File digest and parse failure, if any | warehouse/release.py |
 | edges | A directed fact and its source location | handler consumes topic |

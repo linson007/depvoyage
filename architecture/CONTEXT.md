@@ -12,7 +12,24 @@ Start with the native SQLite index. All examples work without Graphify or Repowi
 | Incident analysis | Deployment pins, Spring and Kafka facts, declared catalog, timestamped observations and trace diagnosis | Provider citations can corroborate static paths. Actual incident labels, runtime identity and deployment annotations come from operators. |
 | Serving and evaluation | Folder-scoped stdio or HTTP tools, historical PR pairs, incident replay, agent and outcome scoring | An external issuer supplies access tokens. Live provider queries run separately with operator permissions. Production A/B outcomes require a deployed pilot. |
 
-The SQLite tools implement these workflows in the existing engine. There is no separate Zoekt, Postgres or hosted vector cluster. Use [provider details](PROVIDERS.md) to check what each adapter imports and what it skips.
+The SQLite tools implement these workflows in the existing engine. Local queries need only SQLite. The [shared graph](ENTERPRISE.md) can use PostgreSQL for publication and SQLite on query hosts. Use [provider details](PROVIDERS.md) to check what each adapter imports and what it skips.
+
+## Review changed files with an agent
+
+For the [source checkout](../README.md#install-from-this-checkout), run `depvoyage workspaces list` and verify the root. Start a local MCP client with `depvoyage serve --workspace shop --compact` as its server command, replacing `shop` with your workspace. Use **Integrations → Copy compact configuration** for a ready-made entry. Omit `--compact` for specialist tools such as `python_impact` and `find_path`. The compact option changes which tools the client can call. It leaves folder access unchanged.
+
+| Step | MCP tool and example arguments | What to verify |
+| --- | --- | --- |
+| Check the snapshot | `index_status` with `{}` | Check refresh time, parse errors and visible revisions before interpreting results. |
+| Find the files | `list_files` with `{"folder":"orders","query":"pricing"}` | Use returned paths relative to the workspace. Check ownership and `source_available`. |
+| Follow a declaration | `list_symbols` with `{"path":"orders/src/pricing.py"}` | Pass a candidate node to `expand_node` and verify the caller. |
+| Review the change | `impact_summary` with `{"paths":["orders/api.py","orders/src/pricing.py"],"group_by":"team"}` | Separate `changed_owners` from downstream `groups`. Inspect `own_service_evidence` and suggested `tests`. |
+| Verify a citation | `file_at` with the returned `path`, its `digest` as `revision_id`, and the cited `line` | If the digest changed, repeat the lookup. Source must have been retained. |
+| Explain the wider system | `workspace_report` with `{"section":"guide"}` | Check the guide against the indexed services and follow pagination for larger workspaces. |
+
+Use exactly one starting input for `impact_summary`. For a file set, pass up to 100 paths in one array or [repeat the CLI flag](../README.md#review-files-before-changing-them). Duplicates count once. Inspect `unknown_paths` and `search_incomplete` even when results are present. Missing and inaccessible paths look alike. Follow `next_offset` for more groups. A complete traversal covers only visible indexed links. Check unresolved calls and run the relevant tests before merging.
+
+For deleted files, use [Compare branches](../README.md#review-a-repository-or-a-small-workspace) or the pinned snapshots below. A current index alone cannot show a removed handler.
 
 ## Choose the right revision
 

@@ -96,6 +96,15 @@ const { chromium } = require("playwright-core"),
     await page.waitForURL("**/docs.html#choose-what-to-index");
     assert.match(await page.locator("#change-a-saved-selection ~ .table table").first().innerText(), /--reconfigure/);
     await page.goto(base);
+    await page.click('#review a[href="small-team.html"]');
+    await page.waitForURL("**/small-team.html");
+    await page.goto(base);
+    await page.click('#review a[href="tools.html#compact-mode"]');
+    await page.waitForURL("**/tools.html#compact-mode");
+    await page.click('article a[href="#impact_summary"]');
+    await page.waitForURL("**/tools.html#impact_summary");
+    assert.match(await page.locator("#impact_summary + p + ul").innerText(), /paths · array of strings · 1–100 items/);
+    await page.goto(base);
     await page.click('#teams a[href="enterprise.html"]');
     await page.waitForURL("**/enterprise.html");
     assert.equal(await page.locator("h1").textContent(), "One service graph for many teams");

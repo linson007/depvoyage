@@ -8,6 +8,12 @@ Run these steps in the user's trusted project on macOS or Linux. Stay local. Nev
 4. Run `depvoyage doctor`. Report indexed files, skipped inputs, parse errors and one suggested question. If a parser is missing, retry with the language extra on Python 3.13. After source changes run `depvoyage refresh`. Offer `depvoyage refresh --watch` for a foreground refresh every minute. Do not start persistent services by default.
 5. Explain any required reload, trust or approval step. Call DepVoyage's `index_status` through the client when available. Distinguish a successful local stdio probe from a client that has loaded the configuration. Offer `depvoyage web` for the private dashboard.
 
+## Review an indexed change
+
+For a source checkout, check `depvoyage serve --help` for `--compact`. Use it only when a smaller local tool set is requested. It still gives the agent access to the selected index. Keep the default for specialist tools. Check the connected client's tool list before using new features.
+
+When asked to review files, call `index_status`, then `list_files` if available. Pass exact indexed paths to `impact_summary` using `path` for one file or `paths` for up to 100 files when supported. Report unknown paths, incomplete results and unresolved calls. Verify citations with `file_at` using the returned digest as `revision_id`. Distinguish suggested tests from tests actually run.
+
 ## Choose the index scope
 
 For one checkout, use the client command below. For a requested multi-repository workspace, run from the parent directory. Check `depvoyage init --help` for the folder options before using them. Without a saved selection or filter, `--yes` includes all supported files, including loose documents.

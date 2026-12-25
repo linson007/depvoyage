@@ -6,6 +6,8 @@ The goal is a defensible change plan before implementation. A working example de
 
 | Milestone | Current implementation | Next acceptance test |
 | --- | --- | --- |
+| Local repository review | [File impact, suggested tests, Git activity and branch comparison](../README.md#review-a-repository-or-a-small-workspace) in the source checkout | [Observe reviewers](USER_WORKFLOWS.md#before-observing-users) finding callers, checking incomplete results and verifying citations |
+| Shared service graph | [Signed publication, query replicas and PR reports](ENTERPRISE.md) | Validate freshness, missed dependencies and access boundaries in a [bounded enterprise pilot](ENTERPRISE_REVIEW.md) |
 | Revision-aware agent context | [Pinned views, source retrieval and review](CONTEXT.md) with optional SCIP, Springdoc and compatibility checks | Replay independently labeled PR pairs and validate registry policy in staging |
 | Agent evaluation | [80 public Spring trials](SHADOW.md) with and without a supplied lookup | Compare native and enriched modes on held-out repositories and measure developer usefulness |
 | Python, Java, Go and TypeScript program analysis | [Branch regions, local definitions and control dependencies](INVESTIGATION.md) | Verify against independently labeled programs including exception handlers |

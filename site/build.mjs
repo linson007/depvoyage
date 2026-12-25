@@ -12,10 +12,10 @@ const read = (file) => readFileSync("../" + file, "utf8");
 const git = (...args) => execFileSync("git", args, { cwd: "..", encoding: "utf8" }).trim();
 const rev = git("rev-parse", "--short", "HEAD");
 const files = new Set(git("ls-files").split("\n"));
-const tools = JSON.parse(
+const [tools, compact] = JSON.parse(
   execFileSync(
     "python3",
-    ["-c", "import json; from depvoyage.graph import TOOLS; print(json.dumps(TOOLS))"],
+    ["-c", "import json; from depvoyage.graph import TOOLS, COMPACT; print(json.dumps([TOOLS, sorted(COMPACT)]))"],
     { cwd: ".." },
   ),
 );
@@ -23,6 +23,7 @@ const groups = {
   "Get started": {
     "README.md": "Overview & setup",
     "architecture/README.md": "Product walkthrough",
+    SMALL_TEAM: "Small-team setup",
     CONTEXT: "Agent context",
     tools: "MCP reference",
     "CHANGELOG.md": "Project updates",
@@ -44,6 +45,8 @@ const groups = {
     "SECURITY.md": "Security",
   },
   Evaluate: {
+    USER_WORKFLOWS: "Usability review",
+    ENTERPRISE_REVIEW: "Enterprise review",
     ACCURACY: "Accuracy & limits",
     SHADOW: "Agent evaluation",
     PUBLIC_BENCHMARK: "Public benchmarks",
@@ -88,6 +91,19 @@ const esc = (s) =>
   s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const catalog = [...pages.values()];
 const search = [];
+function describeField(spec) {
+  const details = [spec.items ? "array of " + spec.items.type + "s" : spec.type];
+  if (spec.enum) details.push(spec.enum.join(", "));
+  for (const [min, max, unit] of [
+    [spec.minimum, spec.maximum, ""],
+    [spec.minLength, spec.maxLength, " characters"],
+    [spec.minItems, spec.maxItems, " items"],
+  ]) {
+    if (max != null) details.push((min == null ? "up to " + max : min + "–" + max) + unit);
+  }
+  return esc(details.join(" · "));
+}
+
 function render(page) {
   const slugger = new GithubSlugger();
   const md = new Marked({
@@ -141,6 +157,9 @@ function render(page) {
   if (page.file === "tools") {
     page.title = "MCP tool reference";
     search.push([page.title, "Tools", page.url]);
+    page.headings.push({ id: "compact-mode", label: "Compact mode" });
+    search.push(["Compact mode", page.title, "tools.html#compact-mode"]);
+    const compactLinks = compact.map((name) => `<a href="#${name}"><code>${name}</code></a>`);
     const rows = tools.map((tool) => {
       const { name, description, inputSchema: schema } = tool;
       page.headings.push({ id: name, label: name });
@@ -151,9 +170,8 @@ function render(page) {
             "<li><code>" +
             esc(field) +
             "</code> · " +
-            esc(spec.type) +
+            describeField(spec) +
             (schema.required.includes(field) ? " · required" : " · optional") +
-            (spec.enum ? " · " + spec.enum.map(esc).join(", ") : "") +
             "</li>",
         )
         .join("");
@@ -172,6 +190,14 @@ function render(page) {
       "<h1>MCP tool reference</h1><p>These " +
       tools.length +
       ' read-only tools come from the current registry. <a href="docs.html#connect-a-coding-agent">Connect a coding agent</a> to get started.</p>' +
+      `<h2 id="compact-mode">Compact mode</h2>
+      <p>In the <a href="docs.html#install-from-this-checkout">source checkout</a>, run
+      <code>depvoyage serve --workspace shop --compact</code> with your workspace name.
+      The local stdio server exposes only these ${compact.length} tools. It retains access to the selected index.
+      Use <a href="gateway.html">gateway grants</a> to restrict access.</p>
+      <p>${compactLinks.join(" · ")}</p>
+      <p><a href="context.html#review-changed-files-with-an-agent">Review changed files with an agent</a>
+      or omit <code>--compact</code> for the full list below.</p>` +
       rows.join("")
     );
   }

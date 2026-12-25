@@ -59,6 +59,22 @@ export function home({ repo, esc }, count, latest, comparison) {
       <span>View full screenshot ${outward}</span>
     </a>
   </section>
+  <section class="wrap quick dashboard" id="review" aria-labelledby="review-title">
+    <div>
+      <div class="eyebrow">Small teams · Unreleased</div>
+      <h2 id="review-title">Who depends on this file?</h2>
+      <p>In the Commerce demo, open <strong>Files</strong> and select <code>orders/api.py</code>. Follow the cancellation event to Shipping and Warehouse, check who owns each service and find a test to run.</p>
+      <a href="docs.html#install-from-this-checkout">Install the source checkout ${arrow}</a>
+      <p><a href="docs.html#review-files-before-changing-them">Review changed files ${arrow}</a><br>
+      <a href="docs.html#review-a-repository-or-a-small-workspace">Explore health, symbols and architecture ${arrow}</a><br>
+      <a href="tools.html#compact-mode">Use compact MCP ${arrow}</a><br>
+      <a href="small-team.html">Add your team’s repositories ${arrow}</a></p>
+    </div>
+    <a class="preview" href="file-review.png">
+      <img src="file-review.png" width="1350" height="890" alt="File review for orders/api.py with affected services, owners and a suggested test" />
+      <span>View file review ${outward}</span>
+    </a>
+  </section>
   <section class="wrap quick" id="teams" aria-labelledby="teams-title">
     <div>
       <div class="eyebrow">For many teams</div>
@@ -120,7 +136,7 @@ search  No owner found  search/run.py:2</code></pre></div>
     [
       cube,
       "MCP tools",
-      "Connect a coding agent to " + count + " read-only tools for impact analysis and investigation.",
+      "Explore the source checkout’s " + count + " read-only tools and the compact local configuration.",
       "tools.html",
     ],
     [

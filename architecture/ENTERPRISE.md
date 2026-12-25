@@ -130,7 +130,7 @@ depvoyage --db graph.sqlite impact_summary --service orders
 
 ## Ask who is affected
 
-`impact_summary` accepts a node, a file path or a service name. It returns total counts and one entry for each affected service or team, with its owners and a cited line. Follow `next_offset` for more pages. If `search_incomplete` lists a reason, more services may be affected.
+Choose one starting input for `impact_summary` from `node`, `nodes`, `path` or `service`. The [source checkout also accepts a set of changed paths](CONTEXT.md#review-changed-files-with-an-agent) through `paths`. It returns total counts and one entry for each affected service or team, with its owners and a cited line. Follow `next_offset` for more pages. If `search_incomplete` lists a reason, more services may be affected.
 
 `unresolved_calls` counts calls in the visible folders whose target could not be worked out. While it is above zero, a service missing from the list may still be affected.
 

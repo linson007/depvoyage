@@ -57,7 +57,7 @@ Keep the fixture list in MANIFEST.in current when adding sample files. Review th
 
 ## Publish documentation
 
-The [project site](https://linson007.github.io/depvoyage/) is built from this checkout. Edit the README, gateway, security or contributing guide, or any top-level Markdown file in [architecture](architecture). New architecture guides appear in navigation and search automatically. The MCP reference is generated from the tool registry.
+The [project site](https://linson007.github.io/depvoyage/) is built from this checkout. Edit the README, gateway, security or contributing guide, or any top-level Markdown file in [architecture](architecture). Stage new architecture guides and screenshots before building. The site discovers them with `git ls-files`. Add an entry to `groups` in [the site builder](site/build.mjs) for a specific navigation section. The MCP reference uses the full registry, compact subset and argument schemas from [graph.py](depvoyage/graph.py). The [agent setup prompt](setup.md) is copied verbatim.
 
 For every major feature, operational change or migration, add a dated section at the top of [project updates](CHANGELOG.md). Link to the affected guides and include any required upgrade steps. The newest heading appears on the homepage. Use a single H1 per guide and relative Markdown links. Put public screenshots under `architecture/` and reference them from a guide.
 
@@ -75,6 +75,15 @@ Open [the local preview](http://127.0.0.1:8000/). With Chrome installed and the 
 ## Dashboard and release checks
 
 Run `npm ci --prefix site --ignore-scripts` and `node site/check-dashboard.cjs` with Chrome installed. Set `PYTHON` to an absolute interpreter path to test a specific environment. The check creates and removes its own temporary workspace.
+
+To refresh the public screenshots, use the built-in Commerce demo. Inspect the images before committing them, then rebuild the site.
+
+```sh
+PREVIEW=architecture/dashboard.png \
+FILE_PREVIEW=architecture/file-review.png \
+MAP_PREVIEW=architecture/architecture-map.png \
+node site/check-dashboard.cjs
+```
 
 To reproduce the additional call-site sample, install `h11==0.16.0` and `packaging==26.4` in a disposable environment and run `python -m benchmarks.benchmark_fresh_sites`. The first run found 9 of 10 manually labeled calls and 0 of 10 named distractors. The existing function-call scorer missed the SpecifierSet constructor at packaging/requirements.py line 153. These are selected sites in installed distributions outside the earlier benchmark set. They do not establish repository-wide precision or recall.
 
