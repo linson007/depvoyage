@@ -209,6 +209,34 @@ for (const page of catalog) page.html = render(page);
 const common = { catalog, repo, rev, esc, groups: Object.keys(groups) };
 const output = new Map();
 for (const page of catalog) output.set(page.url, layout(common, page));
+// Reuse the shipped dashboard UI with read-only data from the built-in sample.
+const demo = execFileSync("python3", ["-m", "scripts.dashboard_demo"], { cwd: "..", encoding: "utf8" });
+writeFileSync("dist/commerce.js", "window.commerceData=" + demo + ";");
+for (const name of ["web.css", "web.js"]) copy("../depvoyage/" + name, name);
+for (const name of ["preview.css", "preview.js"]) copy(name, name);
+const workspace = read("depvoyage/web.html")
+  .replace("<head>", `<head><meta http-equiv="Content-Security-Policy" content="connect-src 'none'">`)
+  .replace('href="/web.css"', 'href="web.css"')
+  .replace('<script defer src="/web.js"></script>', `<link rel="stylesheet" href="preview.css">
+    <script defer src="commerce.js"></script>
+    <script defer src="preview.js"></script>
+    <script defer src="web.js"></script>`);
+output.set("commerce.html", workspace);
+const dashboard = {
+  url: "dashboard.html",
+  title: "Interactive dashboard · DepVoyage",
+  label: "Explore an order cancellation across services, inspect source and review a staging incident in the Commerce demo.",
+};
+search.push(["Interactive dashboard", "Commerce demo · files, change impact and incidents", dashboard.url]);
+output.set(dashboard.url, layout(common, dashboard, `
+  <main id="main" class="demo-page">
+    <div class="demo-bar"><h1>Dashboard <span>Commerce demo</span></h1>
+      <p>Read-only sample · <a href="${repo}/commit/${rev}">Build ${rev}</a></p>
+      <a href="docs.html#open-the-local-dashboard">Run locally →</a>
+    </div>
+    <iframe src="commerce.html" title="Interactive Commerce dashboard"></iframe>
+  </main>`));
+
 const plans = JSON.parse(read("benchmarks/provider_example.json"));
 const comparison = {
   url: "compare.html",

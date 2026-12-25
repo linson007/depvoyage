@@ -1,0 +1,23 @@
+#sections, #crumb { display: none; }
+aside { padding-top: 6px; }
+#review-order { margin-right: auto; color: var(--accent); }
+header { height: 54px; }
+#content { padding-top: 22px; }
+nav button { padding-block: 9px; }
+#impact select, #changed select { max-width: 100%; }
+#impact input { background: #f6f8fc; }
+#view { overflow-wrap: anywhere; }
+@media (max-width: 800px) {
+  aside { display: block; padding: 8px; }
+  nav { display: none; }
+  #sections { display: block; margin: 0; font-weight: 600; }
+  header { display: none; }
+  #content { padding: 16px 12px; }
+  .canvas svg { height: 220px; }
+  .large svg { height: 340px; }
+  .legend { flex-wrap: wrap; }
+  .tile { display: block; text-align: center; padding: 8px; }
+  .tile strong { font-size: 24px; line-height: 1.25; }
+  .tile span { display: none; }
+  .row { flex-wrap: wrap; }
+}

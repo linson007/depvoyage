@@ -1,0 +1,122 @@
+// Read-only adapter for the bundled Commerce workspace. No dashboard server is involved.
+window.commercePreview = (() => {
+  const data = window.commerceData;
+  const pages = ["home", "health", "symbols", "architecture", "files", "services",
+    "links", "impact", "api", "traces", "search"];
+  const includes = (text, query = "") => text.toLowerCase().includes(query.trim().toLowerCase());
+
+  function run(action, args, value) {
+    const matches = (text) => includes(text, args.query);
+    switch (action) {
+      case "summary": return data.summary;
+      case "links":
+      case "api":
+        return data[action].filter(e => includes([e.source, e.relation, e.target, e.path].join(" "), value));
+      case "expand_node": return data.nodes[args.node];
+      case "list_symbols": return {items: data.symbols.filter(s => matches(s.name))};
+      case "list_files": {
+        const files = data.files.filter(f => matches(f.path) &&
+          (!args.folder || (args.folder === "." ? !f.path.includes("/") :
+            f.path.startsWith(args.folder.replace(/\/$/, "") + "/"))) &&
+          (args.status !== "errors" || f.error) && (args.status !== "unresolved" || f.unresolved));
+        return {files, total: files.length};
+      }
+      case "file_review": {
+        const review = data.reviews[args.path];
+        const source = review.source;
+        return {...review, source: source && {...source, untrusted_lines: source.untrusted_lines.slice(args.line - 1)}};
+      }
+      case "list_services": {
+        const services = data.services.filter(s => matches(s.service + " " + s.root));
+        return {services, total: services.length, unowned: services.filter(s => !s.owners.length).length};
+      }
+      case "service_map": return data.maps[args.root];
+      case "workspace_report": {
+        const report = data.reports[args.section];
+        const items = report.items.filter(i => matches(i.root || i.name || i.path));
+        return {...report, items, total: items.length};
+      }
+      case "diagnose_incident":
+        return data.incidents[data.summary.traces.findIndex(t =>
+          t.trace === args.trace && t.environment === args.environment)];
+      case "plan_business_change":
+        return data.plans.find(plan => plan.conditions.join() === args.conditions.join());
+      case "impact_summary":
+        return data.changes.find(change => change.paths.join("\n") === args.paths.join("\n")).result;
+      case "search_code": {
+        const results = [];
+        for (const {file, source} of Object.values(data.reviews)) {
+          const lines = source?.untrusted_lines || [];
+          const index = lines.findIndex(matches);
+          if (index >= 0 || matches(file.path))
+            results.push({...file, line: index + 1 || 1, body: lines.join("\n")});
+        }
+        return {matches: results};
+      }
+      default: throw Error("Run depvoyage web locally for this operation.");
+    }
+  }
+
+  function choices(name, label, pairs) {
+    const select = document.createElement("select");
+    select.name = name;
+    select.setAttribute("aria-label", label);
+    for (const [value, text] of pairs) select.add(new Option(text, value));
+    select.onchange = () => document.querySelector("#results").replaceChildren();
+    return select;
+  }
+
+  let menu;
+  function prepare(id) {
+    if (!menu) {
+      const buttons = [...document.querySelectorAll("nav button")];
+      menu = choices("view", "Dashboard section", buttons.map(b => [b.dataset.page, b.textContent]));
+      menu.id = "sections";
+      menu.onchange = () => buttons[menu.selectedIndex].click();
+      document.querySelector("aside").prepend(menu);
+    }
+    menu.value = id;
+    window.scrollTo(0, 0);
+    if (id === "home") {
+      document.querySelector("#view > p").textContent = "Select a map node to inspect its source, or choose a metric to explore the index.";
+    }
+    if (id === "impact") {
+      const form = document.querySelector("#impact");
+      const requirement = form.querySelector("[name=requirement]");
+      requirement.value = data.plans[0].requirement;
+      requirement.readOnly = true;
+      form.querySelector("[name=conditions]").replaceWith(choices("conditions", "Order conditions",
+        data.plans.map(p => [p.conditions.join(","), p.conditions.join(", ").replaceAll("_", " ") || "No conditions"])));
+      document.querySelector("#changed").previousElementSibling.textContent = "Choose a sample change to see owners, downstream services and suggested tests.";
+      document.querySelector("#changed textarea").replaceWith(choices("paths", "Changed files",
+        data.changes.map(c => [c.paths.join("\n"), c.paths.join(" + ")])
+          .sort(([a], [b]) => Number(b.startsWith("orders/api.py")) - Number(a.startsWith("orders/api.py")))));
+      document.querySelector("#view > p").textContent = "Change the order conditions to check which partner rules apply.";
+    }
+    if (id === "search") {
+      document.querySelector("#search select").remove();
+      document.querySelector("#view > p").textContent = "Find text in sample source and paths. Try cancel_order or warehouse.";
+    }
+    if (id === "architecture" && document.querySelector('[data-section="guide"][aria-pressed="true"]'))
+      document.querySelector("#filter").remove();
+    if (id === "health") document.querySelector('[data-section="changes"]').remove();
+    if (id === "traces" || id === "impact" || id === "search") {
+      const results = document.querySelector("#results");
+      const observer = new MutationObserver(() => {
+        if (results.childElementCount) results.scrollIntoView({block:"nearest"});
+      });
+      observer.observe(results, {childList:true});
+    }
+  }
+
+  document.querySelector("header [data-page=repos]").remove();
+  document.querySelector("aside .brand").remove();
+  document.querySelector("#crumb").after(
+    Object.assign(document.createElement("button"), {textContent: "Review orders/api.py", id:"review-order"})
+  );
+  document.querySelector("#review-order").dataset.file = "orders/api.py";
+  document.querySelector("aside .bottom").textContent = "Read-only sample";
+  document.querySelector("aside label").remove();
+  document.querySelector("#project").hidden = true;
+  return {pages, run, prepare};
+})();

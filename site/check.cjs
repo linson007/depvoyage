@@ -8,6 +8,9 @@ const { chromium } = require("playwright-core"),
     const page = await browser.newPage();
     const problems = [];
     page.on("pageerror", (e) => problems.push([page.url(), e.message.slice(0, 160)]));
+    page.on("request", r => {
+      if (new URL(r.url()).pathname.endsWith("/api")) problems.push(["unexpected API call", r.url()]);
+    });
     page.on("response", (r) => {
       if (r.status() >= 400) problems.push([r.status(), r.url()]);
     });
@@ -57,10 +60,12 @@ const { chromium } = require("playwright-core"),
       assert.equal(await page.locator(`.cards a[href="${url}"]`).count(), 1);
     }
     await page.click(".toggle");
-    await page.click('#primary a[href="index.html#dashboard"]');
-    await page.waitForURL("**/index.html#dashboard");
+    await page.click('#primary a[href="dashboard.html"]');
+    await page.waitForURL("**/dashboard.html");
+    await checkDemo(page);
+    await page.goto(base);
     assert.equal(await page.locator("#dashboard code").textContent(), "depvoyage web");
-    assert.equal(await page.locator("#dashboard .preview").getAttribute("href"), "dashboard.png");
+    assert.equal(await page.locator("#dashboard .preview").getAttribute("href"), "dashboard.html");
     await page.click('#dashboard a[href="docs.html#open-the-local-dashboard"]');
     await page.waitForURL("**/docs.html#open-the-local-dashboard");
     assert.equal(await page.locator("#open-the-local-dashboard ~ pre code").first().textContent().then((text) => text.trim()), "depvoyage web");
@@ -168,3 +173,73 @@ const { chromium } = require("playwright-core"),
     await browser.close();
   }
 })();
+
+async function checkDemo(page) {
+  page.setDefaultTimeout(6000);
+  const demo = page.frameLocator(".demo-page iframe");
+  const click = selector => demo.locator(selector).first().click();
+  const route = async id => {
+    const menu = demo.locator("#sections");
+    await menu.waitFor({state:"attached"});
+    if (await menu.isVisible()) await menu.selectOption(id);
+    else await click(`nav [data-page="${id}"]`);
+    assert.equal(await demo.locator("#error").textContent(), "");
+    assert.ok(await demo.locator("body").evaluate(b => b.scrollWidth <= b.clientWidth + 1), id);
+  };
+  for (const width of [1350, 320]) {
+    await page.setViewportSize({width, height: 880});
+    await route("home");
+    if (process.env.DEMO_SHOTS) await page.screenshot({path: `/tmp/depvoyage-preview-${width}.png`});
+    if (width > 800) {
+      await click("#review-order");
+      await demo.locator(".file-review").waitFor();
+      await click("#close");
+    }
+    await click('[data-node="topic:order.cancelled"]');
+    await click('dialog [data-file="orders/api.py"]');
+    assert.match(await demo.locator(".file-review").innerText(), /2 other services/);
+    await click("#close");
+    await route("files");
+    await demo.locator("#files [name=query]").fill("api.py");
+    await click("#files button");
+    assert.equal(await demo.locator(".file-row").count(), 1);
+    await click(".file-row");
+    await click('dialog [data-file="orders/tests/test_cancel.py"]');
+    await click("[data-back]");
+    await click("#close");
+    await route("health");
+    await click('[data-section="debt"]');
+    await route("symbols");
+    await click('[data-node="python:orders/api.py.cancel_order"]');
+    await click("#close");
+    await route("architecture");
+    await click('.lanes [data-unit="shipping/"]');
+    assert.equal(await demo.locator(".focus-unit strong").innerText(), "shipping");
+    await route("services");
+    await click('[data-service="orders/"]');
+    await demo.locator(".service-map").waitFor();
+    await route("links");
+    await click('[data-zoom="0.75"]');
+    await route("api");
+    await click("details summary");
+    await route("impact");
+    await click("#impact button");
+    await demo.locator("#results .bad").first().waitFor();
+    await demo.locator("#impact select").selectOption("paid");
+    await click("#impact button");
+    assert.match(await demo.locator("#results").innerText(), /needs confirmation/);
+    await demo.locator("#changed select").selectOption({label:"orders/api.py + shipping/listener.py"});
+    await click("#changed button");
+    assert.match(await demo.locator("#results").innerText(), /Changed services .*orders, shipping/);
+    await route("traces");
+    await click("[data-trace]");
+    await demo.locator("#results .bad").first().waitFor();
+    await route("search");
+    await demo.locator("#search input").fill("cancel_order");
+    await click("#search button");
+    await click("#results [data-file]");
+    await demo.locator(".file-review").waitFor();
+    await click("#close");
+  }
+  page.setDefaultTimeout(30000);
+}

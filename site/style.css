@@ -1372,3 +1372,49 @@ label.source:hover,
   .probe-map li, .probe-map small { font-size: 12px; }
   .comparison-page :is(td, th) { min-width: auto; padding: 9px; white-space: normal; }
 }
+
+/* Let the sample dashboard own the scrolling area below site navigation. */
+body:has(.demo-page) {
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+.demo-page + footer { display: none; }
+.demo-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+.demo-bar {
+  display: flex;
+  align-items: center;
+  padding: 12px 3%;
+  gap: 20px;
+  background: white;
+  border-bottom: 1px solid var(--rule);
+}
+.demo-bar h1 { font-size: 30px; }
+.demo-bar span, .demo-bar a {
+  font: 700 14px Manrope, sans-serif;
+  color: var(--brand);
+  letter-spacing: normal;
+}
+.demo-bar span {
+  margin-left: 10px;
+  vertical-align: middle;
+  background: #f0edff;
+  border-radius: 6px;
+  padding: 5px 10px;
+}
+.demo-bar p { font-size: 13px; color: var(--muted); }
+.demo-bar a { margin-left: auto; white-space: nowrap; }
+.demo-page iframe { border: none; width: 100%; flex: 1; min-height: 0; }
+@media (max-width: 820px) {
+  .demo-bar p { display: none; }
+  .demo-bar { gap: 6px; }
+  .demo-bar h1 { font-size: 22px; white-space: nowrap; }
+  .demo-bar span, .demo-bar a { font-size: 12px; }
+  .demo-bar span { padding: 4px; margin-left: 2px; }
+}

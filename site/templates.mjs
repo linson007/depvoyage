@@ -32,7 +32,7 @@ export function home({ repo, esc }, count, latest, comparison) {
       <div class="eyebrow"><span class="dot"></span> Your AI agent understands your code.</div>
       <h1>Does it know what your change <em>could break?</em></h1>
       <p>Before your agent writes code, give it a way to trace dependencies across repositories, check partner rules and find the teams that need to know.</p>
-      <div class="actions"><a class="cta" href="docs.html#quick-start">Get started ${arrow}</a><a class="secondary" href="#dashboard">Try the demo ${arrow}</a></div>
+      <div class="actions"><a class="cta" href="docs.html#quick-start">Get started ${arrow}</a><a class="secondary" href="dashboard.html">Try the demo ${arrow}</a></div>
     </div>
     ${network}
   </div>
@@ -48,15 +48,15 @@ export function home({ repo, esc }, count, latest, comparison) {
       <div class="eyebrow">Local dashboard</div>
       <h2 id="dashboard-title">Follow an order through the code.</h2>
       <p>Start with the sample workspace. Select a node to see the source line, then try a partial cancellation to find the warehouse rule that blocks it.</p>
-      <p>Run this command to open the dashboard. Choose Commerce demo to try it without indexing your code.</p>
+      <p>Try the <a href="dashboard.html">interactive dashboard</a> in your browser or run this command to open a private workspace.</p>
       <pre><code>depvoyage web</code></pre>
       <a href="docs.html#open-the-local-dashboard">Open the local dashboard ${arrow}</a>
       <p>Under <strong>Manage → Workspaces</strong>, choose <strong>Reindex all</strong> for one workspace or <strong>Reindex</strong> beside a single checkout.</p>
       <p><a href="docs.html#select-a-workspace">Select a workspace in the CLI ${arrow}</a><br><a href="docs.html#refresh-individual-repositories">Refresh individual repositories ${arrow}</a></p>
     </div>
-    <a class="preview" href="dashboard.png">
+    <a class="preview" href="dashboard.html">
       <img src="dashboard.png" width="1350" height="890" alt="Commerce demo overview showing the order cancellation route branching into shipping and warehouse services" />
-      <span>View full screenshot ${outward}</span>
+      <span>Explore the interactive dashboard ${outward}</span>
     </a>
   </section>
   <section class="wrap quick dashboard" id="review" aria-labelledby="review-title">
@@ -199,7 +199,7 @@ export function layout({ catalog, repo, rev, esc, groups }, page, landing) {
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header><div class="wrap top">${brand}<nav id="primary" aria-label="Main">
-${link("docs.html", "Docs")}${link("index.html#dashboard", "Dashboard")}${link("compare.html", "Compare")}${link("providers.html", "Integrations")}${link("system.html", "Architecture")}${link("public-benchmark.html", "Benchmarks")}${link("changelog.html", "Updates")}
+${link("docs.html", "Docs")}${link("dashboard.html", "Dashboard")}${link("compare.html", "Compare")}${link("providers.html", "Integrations")}${link("system.html", "Architecture")}${link("public-benchmark.html", "Benchmarks")}${link("changelog.html", "Updates")}
 </nav><button class="search" aria-label="Search documentation">${lens}<span>Search</span><kbd>/</kbd></button>
 <a class="github" href="${repo}">GitHub ${outward}</a>
 <button class="toggle" aria-label="Main menu" aria-expanded="false" aria-controls="primary">${icon('<path d="M3 5h18M3 12h18M3 19h18"/>', 22)}</button></div></header>

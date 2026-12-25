@@ -3,13 +3,14 @@ const $ = (s) => document.querySelector(s),
   view = $("#view"),
   project = $("#project"),
   dialog = $("dialog");
-if (location.hash) {
+const preview = window.commercePreview;
+if (!preview && location.hash) {
   const [token, initial] = location.hash.slice(1).split(":");
   sessionStorage.token = token;
   if (initial) localStorage.project = initial;
   history.replaceState(null, "", "/");
 }
-let key = localStorage.project || "demo",
+let key = preview ? "demo" : localStorage.project || "demo",
   page = "home",
   info,
   serial = 0;
@@ -47,11 +48,12 @@ const icon = (id) =>
   pages[id][1] +
   '"/></svg>';
 $("nav").innerHTML = Object.entries(pages)
+  .filter(([id]) => !preview || preview.pages.includes(id))
   .map(
     ([id, [title]]) =>
       (id === "home"
         ? "<small>EXPLORE</small>"
-        : id === "compare" ? "<small>REVIEW</small>" : id === "repos"
+        : id === (preview ? "impact" : "compare") ? "<small>REVIEW</small>" : id === "repos"
           ? "<small>MANAGE</small>"
           : "") +
       '<button data-page="' +
@@ -115,6 +117,7 @@ const form = (id, fields, title) =>
 const label = (k) =>
   k === "demo" ? "Commerce demo" : k === "shared" ? "Shared graph" : info.repos[k]?.split("/").pop();
 async function api(action, args = {}, value = "", repo = key) {
+  if (preview) return preview.run(action, args, value);
   const res = await fetch("/api", {
     method: "POST",
     headers: {
@@ -321,7 +324,7 @@ function overview(items) {
         jump("impact", "Try impact analysis") +
         "</div>"
       : "") +
-    setupGuide() +
+    (preview ? "" : setupGuide()) +
     '<div class="metrics">' +
     cards +
     '</div><div class="grid">' +
@@ -707,9 +710,9 @@ function reviewPage(data, offset, line) {
     ${data.companions.length ? "<h3>Often changed together</h3>"+data.companions.map(c => fileButton(c,c.path+" · "+c.commits+" commits")).join(" ") : ""}
     <details><summary>Recent commits · ${history.commits.length}</summary>
       ${commits || "<p>No history in this snapshot. Reindex a local Git checkout to refresh history.</p>"}</details>
-    <h3>Repeat this analysis</h3>
+    ${preview ? "" : `<h3>Repeat this analysis</h3>
     <div class="row"><button data-copy="${esc(data.cli)}">Copy CLI command</button>
-    <button data-copy="${esc(mcp)}">Copy MCP call parameters</button></div>
+    <button data-copy="${esc(mcp)}">Copy MCP call parameters</button></div>`}
     ${more(r)}</div>`;
 }
 
@@ -856,7 +859,7 @@ async function render(id = "home", filter = "", offset = 0, detail = false) {
               edges(items),
           );
   }
-  if (id === "links")
+  if (id === "links" && !preview)
     body =
       panel(
         "Trace a path",
@@ -973,7 +976,8 @@ async function render(id = "home", filter = "", offset = 0, detail = false) {
     };
     loadBranches();
   }
-  followJobs();
+  if (preview) preview.prepare(id);
+  else followJobs();
   wireGraph();
   if (id === "search") $("form input").focus();
 }

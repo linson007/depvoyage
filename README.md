@@ -4,7 +4,7 @@
 
 DepVoyage gives coding agents a way to trace dependencies across repositories and partner APIs through MCP. Before writing code, your agent can flag business rules that block a change, identify affected teams and show the evidence behind each finding.
 
-[Project site](https://linson007.github.io/depvoyage/) · [Documentation](https://linson007.github.io/depvoyage/docs.html#quick-start) · [Project updates](CHANGELOG.md)
+[Project site](https://linson007.github.io/depvoyage/) · [Interactive dashboard](https://linson007.github.io/depvoyage/dashboard.html) · [Documentation](https://linson007.github.io/depvoyage/docs.html#quick-start) · [Project updates](CHANGELOG.md)
 
 This guide follows the source checkout. The [unreleased changes](CHANGELOG.md) include file-set impact, repository health and compact MCP. For those workflows, [install this checkout](#install-from-this-checkout). To follow the v0.10.0 instructions, see the [release README](https://github.com/linson007/depvoyage/blob/v0.10.0/README.md).
 
@@ -231,6 +231,8 @@ Open **Packages** to filter direct package declarations and compare versions by 
 To inspect a [synchronized graph or published replica](architecture/ENTERPRISE.md#inspect-a-query-host) in the private dashboard, use `depvoyage web --graph /path/to/graph.sqlite`. This opens the whole local graph read-only. Only use it on a trusted machine where you are authorized to read every repository in the graph.
 
 ## Open the local dashboard
+
+[Try the interactive dashboard](https://linson007.github.io/depvoyage/dashboard.html) without installing anything. The site builds a read-only Commerce sample from this checkout. Select a node to inspect its source, compare order conditions in **Impact analysis** or follow the staging timeout in **Incidents**. The public demo searches sample text and paths and offers preset changes. Run locally to index your own code, compare branches or analyze a custom change.
 
 After [installing DepVoyage](#install-it-yourself), run this command from your project folder. You can explore the built-in Commerce demo without indexing a repository.
 
