@@ -42,16 +42,36 @@ jobs:
       - run: python -m benchmarks.benchmark_team --users 550 --clients 16 --teams 55 --mixed
       - run: python -m benchmarks.benchmark_team --users 60 --clients 8 --teams 6 --mixed --rotate-grants --duration 2 --interval 1
       - run: python -m benchmarks.benchmark_incidents
+  documentation:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/pages.yml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
   package:
+    outputs:
+      releases: ${{ steps.plan.outputs.releases }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: '3.13'
+      - name: Prepare main packages
+        id: plan
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          releases=$(python scripts/release.py --plan "$BEFORE")
+          echo "releases=$releases" >> "$GITHUB_OUTPUT"
+          python scripts/release.py --stamp
+      - run: python -m unittest -v scripts.test_automation
       - run: python -m scripts.check_docs
       - run: python -m pip install ruff==0.17.8 mypy==2.5.0
       - run: mypy --follow-imports=skip depvoyage/packages.py depvoyage/json_util.py depvoyage/releases.py depvoyage/git_sources.py
@@ -71,3 +91,31 @@ jobs:
           tar -xzf dist/*.tar.gz -C "$RUNNER_TEMP/source" --strip-components=1
           cd "$RUNNER_TEMP/source"
           python -m unittest discover -v
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'linson007/depvoyage'
+    needs: [core39, test, package, documentation]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Tag verified main commits and dispatch the protected publisher
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASES: ${{ needs.package.outputs.releases }}
+        run: |
+          set -euo pipefail
+          jq -r '.[] | [.sha, .tag] | @tsv' <<< "$RELEASES" |
+          while IFS=$'\t' read -r sha tag; do
+            [[ "$sha" =~ ^[0-9a-f]{40}$ && "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+            ref="repos/$GH_REPO/git/ref/tags/$tag"
+            if ! gh api "$ref" --silent 2>/dev/null; then
+              gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$sha"
+            fi
+            [[ "$(gh api "$ref" --jq .object.sha)" == "$sha" ]] || exit 1
+            runs="repos/$GH_REPO/actions/workflows/publish.yml/runs?head_sha=$sha&event=workflow_dispatch&status=success"
+            if [[ "$(gh api "$runs" --jq .total_count)" == 0 ]]; then
+              gh workflow run publish.yml --ref "$tag"
+            fi
+          done

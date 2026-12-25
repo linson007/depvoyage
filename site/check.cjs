@@ -181,7 +181,9 @@ async function checkDemo(page) {
   page.setDefaultTimeout(6000);
   const demo = page.frameLocator(".demo-page iframe");
   const click = selector => demo.locator(selector).first().click();
+  const visited = new Set();
   const route = async id => {
+    visited.add(id);
     const menu = demo.locator("#sections");
     await menu.waitFor({state:"attached"});
     if (await menu.isVisible()) await menu.selectOption(id);
@@ -189,6 +191,20 @@ async function checkDemo(page) {
     assert.equal(await demo.locator("#error").textContent(), "");
     assert.ok(await demo.locator("body").evaluate(b => b.scrollWidth <= b.clientWidth + 1), id);
   };
+  // Every local view must be covered by the demo or have an explicit reason for exclusion.
+  const localOnly = {
+    repos: "Private workspace management",
+    tools: "Local MCP configuration and provider imports",
+    compare: "Requires local Git branches",
+    freshness: "Requires a synchronized hub",
+    packages: "The Commerce sample has no package manifests",
+  };
+  const {local, visible} = await demo.locator("nav").evaluate(nav => ({
+    local: Object.keys(pages),
+    visible: [...nav.querySelectorAll("button")].map(button => button.dataset.page),
+  }));
+  assert.deepEqual([...visible, ...Object.keys(localOnly)].sort(), local.sort(),
+    "Add new dashboard views to the sample or explain why they are local-only");
   for (const width of [1280, 1024, 820, 390, 320]) {
     await page.setViewportSize({ width, height: 720 });
     await route("home");
@@ -253,5 +269,6 @@ async function checkDemo(page) {
     await demo.locator(".file-review").waitFor();
     await click("#close");
   }
+  assert.deepEqual([...visited].sort(), visible.sort(), "Exercise every public dashboard view");
   page.setDefaultTimeout(30000);
 }

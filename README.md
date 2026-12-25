@@ -6,7 +6,7 @@ DepVoyage gives coding agents a way to trace dependencies across repositories an
 
 [Project site](https://linson007.github.io/depvoyage/) · [Interactive dashboard](https://linson007.github.io/depvoyage/dashboard.html) · [Documentation](https://linson007.github.io/depvoyage/docs.html#quick-start) · [Project updates](CHANGELOG.md)
 
-This guide follows the source checkout. The [unreleased changes](CHANGELOG.md) include file-set impact, repository health and compact MCP. For those workflows, [install this checkout](#install-from-this-checkout). To follow the v0.10.0 instructions, see the [release README](https://github.com/linson007/depvoyage/blob/v0.10.0/README.md).
+This guide follows the source checkout. File-set impact, repository health and compact MCP require v0.10.1 or later. If your installed version lacks these features, [install this checkout](#install-from-this-checkout). To follow the v0.10.0 instructions, see the [release README](https://github.com/linson007/depvoyage/blob/v0.10.0/README.md).
 
 ## Quick start
 
@@ -339,7 +339,7 @@ python3 -m venv .venv
 .venv/bin/depvoyage --db ./demo-install.sqlite index example
 ```
 
-Run `source .venv/bin/activate` before using the bare `depvoyage` commands in this guide. Check that `depvoyage serve --help` lists `--compact` for the unreleased review workflow.
+Run `source .venv/bin/activate` before using the bare `depvoyage` commands in this guide. Check that `depvoyage serve --help` lists `--compact` for the compact review workflow.
 
 The installation provides `depvoyage`, `depvoyage-web`, `depvoyage-gateway`, `depvoyage-sync`, `depvoyage-hub` and `depvoyage-pr`. Use an absolute executable and database path in MCP configurations. Use the [editable setup](CONTRIBUTING.md#run-locally) when working on the code or adding the TypeScript compiler.
 

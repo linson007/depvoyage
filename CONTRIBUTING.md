@@ -43,6 +43,18 @@ Include a focused regression test and explain how to reproduce the issue. For ex
 
 Run `git diff --check` before submitting. Include the commands you ran and any skipped integrations in your pull request. Keep databases, credentials, private source and local agent settings out of commits.
 
+## Before each commit
+
+Use a full Git checkout. Read [AGENTS.md](AGENTS.md) for the repository checklist. Run `python3 scripts/release.py --next` and stage the updated `depvoyage/__init__.py` and `deploy/helm/depvoyage/Chart.yaml` with your changes. Repeating the command before committing yields the same version. Use `--stamp` to prepare the current commit for a build. Run `python3 -m unittest scripts.test_automation` to test the checks without uploading anything.
+
+Run `python3 -m scripts.check_changes` against staged files. CI compares the PR or main push with its base. Application, deployment and packaging changes require a guide or changelog update, or a reason in the commit message. For example, preview an internal refactor with `python3 -m scripts.check_changes --reason "Refactors internal helpers without changing output"`. Add a blank line after the commit summary and include the following trailer.
+
+```text
+Docs-impact: Refactors internal helpers without changing output
+```
+
+Preserve that trailer on squash merges. The check flags missing review evidence. Reviewers still need to confirm that examples and claims match behavior.
+
 ## Check a release
 
 In a clean checkout with the virtual environment active, build the wheel from the source archive and run an isolated installation check.
@@ -72,7 +84,7 @@ npm run build --prefix site
 python3 -m http.server 8000 --directory site/dist --bind 127.0.0.1
 ```
 
-Open [the local preview](http://127.0.0.1:8000/). With Chrome installed and the preview running, use `npm run check --prefix site` in another terminal to check the layout, navigation, search and diagrams. The Pages workflow builds and checks pull requests. A push to `main` publishes the generated files through GitHub Pages. You can rerun the Pages workflow manually on `main`. Build output and local databases stay out of Git.
+Open [the local preview](http://127.0.0.1:8000/). With Chrome installed and the preview running, use `npm run check --prefix site` in another terminal to check the layout, navigation, search and diagrams. The Pages workflow checks pull requests and runs inside Tests on pushes to `main`. It regenerates the three Commerce screenshots in its disposable checkout before publishing the site. The browser tests compare the public navigation against the local view registry and explicit local-only exceptions. You can rerun the Pages workflow manually on `main`. Build output and local databases stay out of Git.
 
 ## Dashboard and release checks
 
@@ -89,8 +101,6 @@ node site/check-dashboard.cjs
 
 To reproduce the additional call-site sample, install `h11==0.16.0` and `packaging==26.4` in a disposable environment and run `python -m benchmarks.benchmark_fresh_sites`. The first run found 9 of 10 manually labeled calls and 0 of 10 named distractors. The existing function-call scorer missed the SpecifierSet constructor at packaging/requirements.py line 153. These are selected sites in installed distributions outside the earlier benchmark set. They do not establish repository-wide precision or recall.
 
-For a release, update the package version and changelog, build from a clean commit and run `python scripts/check_dist.py`. Create an annotated tag matching `v` plus the package version on the tested commit. CI checks the tag against the installed version string. A tag alone does not publish the package.
-
 ## Expanded CI checks
 
 The Python 3.13 integration jobs install a hash-checked lock. When a language, identity, HTTP, regex or SCIP requirement changes, run the `uv pip compile` command in the header of `requirements/ci.lock` and commit the refreshed lock with the update. CI checks the expanded suite against an 80% line coverage floor. The package job runs targeted mypy checks on manifest, artifact, deployment and Git readers. Weekly dependency audits cover that integration lock and both npm lockfiles.
@@ -99,6 +109,11 @@ Run `python3 -m benchmarks.benchmark_abstention` to check ambiguous package impo
 
 ## Publish to PyPI
 
-Configure the PyPI trusted publisher for project `depvoyage`, owner `linson007`, repository `depvoyage`, workflow `publish.yml` and environment `pypi`. For the first release use a pending publisher. Protect that GitHub environment with release reviewers and restrict deployments to reviewed version tags.
+**Every push to main can publish public stable packages.** Use branches for work in progress. Squash before merging if you want one release per feature. A merge commit on main counts once. A fast-forward push containing several commits assigns a release to each new first-parent commit, including documentation-only changes.
 
-After the tag passes CI, manually dispatch **Publish DepVoyage to PyPI** on the matching tag. The workflow checks the version, runs core tests, builds and tests the artifacts and publishes with short-lived credentials. Verify `uv tool install depvoyage` and `uv tool install --python 3.13 'depvoyage[languages]'` in isolated environments and confirm that both report the released version with `depvoyage --version`.
+1. [The version script](scripts/release.py) counts first-parent commits after `f4f189b`, starting at 0.10.1. CI recalculates the package and Helm app versions in the build checkout so merges and concurrent branches cannot reuse a number. A failed build can leave a gap. Preserve main history. For a new minor series, change the series and reset the anchor to the previous main tip in a dedicated commit.
+2. [Tests](.github/workflows/test.yml) gates release dispatch on the push tip's Python matrix, package checks and Pages deployment. It creates lightweight version tags and dispatches [the publisher](.github/workflows/publish.yml) on each tag. An existing tag must already point to the expected commit.
+3. Each tag must match its position on main. The publisher reruns core tests, the docs and dashboard checks, builds the wheel and source distribution and smoke-tests the installed wheel. Only the isolated upload job receives PyPI identity permissions. Separate releases may finish out of order.
+4. Keep the PyPI trusted publisher configured for `linson007/depvoyage`, workflow `publish.yml`, environment `pypi`. Restrict that environment to version tags. GitHub Actions needs permission to create tags and dispatch workflows. Keep writes to main and version tags restricted to trusted maintainers.
+
+Check the release workflow for each tag and verify the version on [PyPI](https://pypi.org/project/depvoyage/). A green Tests run confirms dispatch, while publication has its own result. Retry an interrupted upload by rerunning the failed job with its verified artifacts. If a tag exists but dispatch failed, manually run **Publish DepVoyage to PyPI** on that tag. Never move tags or reuse published versions. Correct a bad release with a new commit.

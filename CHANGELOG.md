@@ -1,14 +1,15 @@
 # Project updates
 
-## Unreleased · File and repository review · 25 December 2026
+## v0.10.1 · File and repository review · 25 December 2026
 
+- [Automated releases](CONTRIBUTING.md#publish-to-pypi) assign a patch version to each first-parent commit on main. CI checks documentation impact, dashboard coverage and the built distributions before publication.
 - [Explore the interactive dashboard](https://linson007.github.io/depvoyage/dashboard.html) in a browser. Each site build refreshes the Commerce sample and dashboard interface.
 - [Review one file or a set of changes](README.md#review-files-before-changing-them) in the dashboard, CLI or MCP. Find indexed paths with `list_files`, inspect owners and callers, and check suggested tests. Unknown paths make the result incomplete.
 - [Explore a repository](README.md#review-a-repository-or-a-small-workspace) with the health queue, Git activity, symbol navigation, architecture map and Markdown guide. Compare committed branches to see both sides of a deletion.
 - [Connect a local agent](architecture/CONTEXT.md#review-changed-files-with-an-agent) with ten tools using `serve --compact`, or keep the full registry. The CLI now suggests `--workspace` when it cannot find a standalone database.
 - [Set up a small team](architecture/SMALL_TEAM.md) with a saved Git-only selection and verify what each reader can see. Python impact now follows additional class aliases and receiver calls.
 
-[Install this checkout](README.md#install-from-this-checkout), restart dashboard, watch and MCP processes, then run a full `depvoyage refresh` for each managed workspace to populate Git history. The index remains at format 35.
+[Upgrade DepVoyage](README.md#upgrade-depvoyage) or [install this checkout](README.md#install-from-this-checkout), restart dashboard, watch and MCP processes, then run a full `depvoyage refresh` for each managed workspace to populate Git history. The index remains at format 35.
 
 ## v0.10.0 · Shared service graph and index format 35
 
