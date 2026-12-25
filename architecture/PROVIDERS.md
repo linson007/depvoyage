@@ -6,6 +6,8 @@ Already using Graphify or Repowise but still switching between repositories to w
 
 **DepVoyage can run on top of Graphify, Repowise or both.** Keep each tool's existing index. Import its structured export into the same DepVoyage workspace as your code. A developer or agent can then ask one question across all three sources. [Switch the inputs in the interactive example](https://linson007.github.io/depvoyage/#integrations) to see which conclusions change.
 
+In the [Commerce dashboard](https://linson007.github.io/depvoyage/dashboard.html?view=impact), choose **Describe a change** and select **Analyze proposal**. **External systems** shows each reached partner endpoint and the policy or call site behind its status. With `paid, before_dispatch`, the warehouse policy blocks the release. With `paid` alone, the policy does not apply and the warehouse needs confirmation. **Check changed files** starts from indexed paths and answers which services and tests to review.
+
 The [five-repository Commerce lab](#reproduce-the-five-repository-lab) reproduces the plan below, including its five review tasks. The [comparison snapshot](https://github.com/linson007/depvoyage/blob/a5894aa/benchmarks/comparison.json) was checked in on 24 December 2026.
 
 1. **Start with the order flow.** A reviewed declaration maps partial cancellation to the order capability and `POST /v1/orders/cancel`. DepVoyage follows the Java handler to `order.cancelled`, then to the warehouse and shipping subscribers. A staging observation connects the carrier cancellation to the Go tracking service.

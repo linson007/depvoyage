@@ -606,7 +606,7 @@ dialog:has(.file-review) {
 #files input {
   min-width: min(160px, 100%);
 }
-#changed textarea {
+.impact-form textarea {
   width: 100%;
   padding: 12px;
   border: 1px solid var(--line);
@@ -614,6 +614,38 @@ dialog:has(.file-review) {
   resize: vertical;
   font: 13px/1.6 ui-monospace, monospace;
 }
+
+
+.impact-modes, .impact-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.impact-modes { margin: 14px 0; }
+.impact-modes [aria-pressed="true"] {
+  color: var(--accent);
+  background: #efedff;
+  border-color: var(--accent);
+}
+.impact-form:not([hidden]) {
+  display: grid;
+  gap: 8px;
+  max-width: 680px;
+}
+.impact-form label { font-weight: 600; }
+.impact-form p { margin: 0 0 4px; }
+.impact-form small { margin: 0 0 4px; }
+.impact-form .primary { justify-self: start; }
+.impact-form input[readonly] { background: #f6f8fc; }
+#impact-status, #impact-error { margin: 10px 0 0; }
+#impact-error { color: #a53823; }
+#impact-status:empty, #impact-error:empty { margin: 0; }
+.panel:has(.impact-form), #view:has(.impact-form) #results { scroll-margin-top: 12px; }
+#view:has(.impact-form) #results .link { text-align: left; max-width: 100%; overflow-wrap: anywhere; }
+#view:has(.impact-form) #results .list { overflow-wrap: anywhere; }
+#view:has(.impact-form) #results .notice ul { margin-bottom: 0; }
+.impact-citations { padding-inline-start: 20px; margin: 6px 0; }
 
 nav button { margin: 2px 0; padding-block: 8px; }
 .tabs { margin-top: 22px; justify-content: flex-start; }

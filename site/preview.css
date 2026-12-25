@@ -6,8 +6,6 @@ nav small { margin-top: 12px; }
 #view { overflow-wrap: anywhere; }
 #view > .row h1 { margin-right: auto; }
 #review-order { color: var(--accent); }
-#impact select, #changed select { max-width: 100%; }
-#impact input { background: #f6f8fc; }
 .grid, .metrics, .panel { margin-top: 14px; }
 .grid, .metrics { gap: 12px; }
 .grid > .panel { margin-top: 0; }

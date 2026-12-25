@@ -56,7 +56,7 @@ export function home({ repo, esc }, count, latest, comparison) {
     <div id="review">
       <a href="dashboard.html?view=files">${cube}<span>Review a file<small>Find callers and tests for orders/api.py</small></span>${arrow}</a>
       <a href="dashboard.html?view=api">${branch}<span>Browse APIs and events<small>Find handlers, outbound calls and topic subscribers</small></span>${arrow}</a>
-      <a href="dashboard.html?view=impact">${branch}<span>Analyze impact<small>Can a paid order be partially cancelled?</small></span>${arrow}</a>
+      <a href="dashboard.html?view=impact">${branch}<span>Check a proposed change<small>Can a paid order be partially cancelled?</small></span>${arrow}</a>
       <a href="dashboard.html?view=traces">${wave}<span>Investigate a failed request<small>Review the evidence for a warehouse timeout</small></span>${arrow}</a>
     </div>
   </section>

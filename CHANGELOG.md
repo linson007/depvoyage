@@ -1,5 +1,9 @@
 # Project updates
 
+## v0.10.14 · Clearer dashboard impact analysis · 26 December 2026
+
+- [Check changed files](README.md#review-files-before-changing-them) or [analyze a business proposal](README.md#open-the-local-dashboard) from a single starting-point selector. Proposal results show partner policy decisions with citations. File results highlight paths the index could not check and identify downstream teams and suggested tests. Try both workflows in Commerce. Restart the dashboard after upgrading to use them with your existing index.
+
 ## v0.10.13 · Clearer Team review drafts · 26 December 2026
 
 - [Prepare a Team review](architecture/SMALL_TEAM.md#draft-a-team-review) with an indexed-file picker, affected owners, source citations and suggested tests. Correct omitted files from the coverage summary. The private dashboard keeps the current draft when inputs change or a rebuild fails, and asks before replacing unsaved edits. Try **Preview draft** in the read-only Commerce demo. Restart the dashboard after upgrading. Existing indexes work without migration.

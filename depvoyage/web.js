@@ -784,6 +784,224 @@ function comparison(r) {
 }
 
 
+function impactForm() {
+  const demo = key === "demo";
+  return panel("Choose a starting point", `
+    <div class="impact-modes" role="group" aria-label="How to analyze impact">
+      <button type="button" aria-pressed="true" aria-controls="impact-proposal" data-impact-mode="proposal">Describe a change</button>
+      <button type="button" aria-pressed="false" aria-controls="impact-files" data-impact-mode="files">Check changed files</button>
+    </div>
+    <form id="impact-proposal" class="impact-form">
+      <p>${preview ? "Change the sample order conditions to see which partner policies apply." :
+        "Start with a business requirement to find matching capabilities and check partner policies."}</p>
+      <label for="impact-requirement">Business requirement</label>
+      <input id="impact-requirement" name="requirement" required value="${demo ? "Allow partial order cancellation" : ""}">
+      <label for="impact-conditions">${preview ? "Order conditions" : "Conditions (optional)"}</label>
+      <input id="impact-conditions" name="conditions" ${preview ? "" : 'aria-describedby="impact-conditions-hint"'}
+        value="${demo ? "paid, before_dispatch" : ""}">
+      ${preview ? "" : '<small id="impact-conditions-hint">Use the condition names in your indexed policies, separated by commas. Example: paid, before_dispatch.</small>'}
+      <button class="primary" type="submit">Analyze proposal</button>
+    </form>
+    <form id="impact-files" class="impact-form" hidden>
+      <p>Find dependent services, owners and suggested tests from indexed file paths.</p>
+      <label for="impact-paths">${preview ? "Sample changed files" : "Changed file paths"}</label>
+      <textarea id="impact-paths" name="paths" rows="3" spellcheck="false" required
+        ${preview ? "" : 'aria-describedby="impact-paths-hint"'}>${demo ? "orders/api.py" : ""}</textarea>
+      ${preview ? "" : '<small id="impact-paths-hint">Enter up to 100 workspace-relative paths, one per line. The check uses the current index.</small>'}
+      <div class="impact-actions">
+        <button class="primary" type="submit">Analyze files</button>
+        <button type="button" class="link" data-page="files">Browse indexed files →</button>
+        ${!preview && key !== "shared" && !demo ?
+          '<button type="button" class="link" data-page="compare">Compare committed changes →</button>' : ""}
+      </div>
+    </form>
+    <p id="impact-status" role="status"></p>
+    <p id="impact-error" role="alert"></p>`);
+}
+
+const editImpact = label => `<button class="link" type="button" data-impact-edit>${label}</button>`;
+const impactNode = value => value.replace(/^(alias|capability|url|rule|team):/, "");
+const impactCitations = facts => facts.length ? `<ul class="impact-citations">${facts.map(e => `<li>${citation(e)}</li>`).join("")}</ul>` : "";
+
+function proposalImpact(r) {
+  const outcome = {blocked: "Blocked", needs_confirmation: "Needs confirmation", review_required: "Review required"};
+  const policy = {
+    blocked: ["Blocked", "bad"], conflict: ["Conflicting policies", "bad"],
+    unknown: ["Needs confirmation", "warn"], expired: ["Policy expired", "warn"], declared_support: ["Declared support", ""],
+  };
+  const systems = [...r.blockers, ...r.external_systems.filter(d => !r.blockers.some(b => b.endpoint === d.endpoint))]
+    .map(d => {
+      const proofs = Object.entries(d.citations).flatMap(([kind, indices]) => indices.map(i => {
+        const fact = r.evidence[i];
+        const title = {blocks: "Blocking policy", supports: "Support policy", expired: "Expired policy"}[kind];
+        return `<details class="impact-policy"><summary>${title} · ${esc(fact.path)}:${fact.line}</summary>
+          <pre>${esc(fact.untrusted_excerpt)}</pre></details>`;
+      })).join("");
+      const calls = r.evidence.filter(e => e.target === d.endpoint && e.relation.startsWith("calls_"));
+      const owners = r.owners.filter(o => o.entity === d.endpoint).map(o => impactNode(o.owner));
+      const rules = r.constraints.filter(c => c.endpoint === d.endpoint);
+      return `<div class="list">
+        <div class="row"><strong>${esc(impactNode(d.endpoint))}</strong>${badge(...policy[d.status])}</div>
+        ${owners.length ? `<small>${esc(owners.join(", "))}</small>` : ""}
+        ${rules.map(c => `<p>Recorded constraint: ${esc(impactNode(c.rule))}</p>`).join("")}
+        ${proofs || impactCitations(calls.slice(0, 3))}
+      </div>`;
+    }).join("");
+  const coverage = [
+    r.truncated && "The dependency search reached an analysis limit.",
+    r.coverage.native.parse_errors && "Some indexed files could not be parsed.",
+    r.coverage.native.stale_repositories?.length && "Some repository snapshots are stale.",
+  ].filter(Boolean);
+  return panel("Proposal impact",
+    (r.matches.length ? `<p><strong>Matched capability</strong> · ${esc(r.matches.map(impactNode).join(", "))}</p>` :
+      note("No indexed capability matched this requirement. Try the name of a capability declared in this workspace.", "warn")) +
+    (r.alternatives.length ? `<p><strong>Other matches</strong> · ${esc(r.alternatives.map(impactNode).join(", "))}</p>` : "") +
+    `<p><strong>Conditions checked</strong> · ${esc(r.conditions.join(", ") || "None supplied")}</p>` +
+    (coverage.length ? note(coverage.join(" "), "warn") : "") +
+    (r.matches.length ? `<h3>External systems</h3>
+      ${systems || "<p>No external endpoints were reached in this analysis.</p>"}` : "") +
+    (r.actions.length || r.review_tasks.length ? `<details><summary>Review checklist</summary><ul>
+      ${r.actions.map(action => `<li>${esc(action.replace(" for url:", " for "))}</li>`).join("")}
+      ${r.review_tasks.map(t => `<li>${esc(t.action)}${impactCitations(t.citations.map(i => r.evidence[i]))}</li>`).join("")}</ul></details>` : "") +
+    (r.evidence.length ? `<details><summary>Dependency evidence · ${r.evidence.length}</summary>
+      ${edges(r.evidence)}</details>` : "") +
+    "<p>Review the cited evidence before acting. The index can miss dependencies and policies.</p>" + more(r),
+    `<div class="impact-actions">${badge(r.matches.length ? outcome[r.assessment] : "No matching capability",
+      r.blockers.length ? "bad" : "warn")}${editImpact("Edit proposal")}</div>`);
+}
+
+const fileImpactPageSize = 10;
+
+function fileImpact(r, paths, offset) {
+  const known = paths.filter(path => !r.unknown_paths.includes(path));
+  const coverageLabels = {
+    depth_limit: "The dependency search reached its depth limit.",
+    edge_limit: "The dependency search reached its link limit.",
+    seed_limit: "Some starting points were omitted because the analysis limit was reached.",
+    stale_repository: "A reached repository snapshot is stale.",
+  };
+  const gaps = [
+    ...r.search_incomplete.filter(reason => reason !== "unknown_start").map(reason =>
+      coverageLabels[reason] || reason.replaceAll("_", " ")),
+    r.parse_errors.in_scope && counted(r.parse_errors.in_scope, "file") + " could not be parsed in the reached services.",
+    r.unresolved_calls.total && counted(r.unresolved_calls.total, "call") + " could not be linked across the index.",
+  ].filter(Boolean);
+  const missing = r.unknown_paths.length ? `<div class="notice warn">
+    <strong>${known.length ? "Incomplete analysis" : "No files matched"}</strong>
+    <p>The following paths are missing from this index or outside its scope.</p>
+    <ul>${r.unknown_paths.map(path => `<li><code>${esc(path)}</code></li>`).join("")}</ul></div>` : "";
+  const edit = editImpact("Edit changed files");
+  if (!known.length) return panel("File impact", missing, edit);
+  const groups = r.groups.map(g => `<div class="list">
+    <strong>${esc(g.service)}</strong><small>${esc(g.owners.join(", ") || "No owner recorded")}</small>
+    ${g.evidence.length ? `<ul class="impact-citations">${g.evidence.map(e => `<li>${citation(e)} · ${esc(
+      e.relation === "consumes" && e.target.startsWith("topic:") ? "Subscribes to " + e.target.slice(6) :
+        e.relation.replaceAll("_", " "))}</li>`).join("")}</ul>` : ""}</div>`).join("");
+  const step = (pos, title) => `<button type="button" data-impact-offset="${pos}">${title}</button>`;
+  return panel("File impact", missing +
+    (gaps.length ? `<div class="notice warn"><strong>Coverage gaps</strong>
+      <ul>${gaps.map(gap => `<li>${esc(gap)}</li>`).join("")}</ul></div>` : "") +
+    `<p><strong>Changed services</strong> · ${esc(r.changed_services.join(", ") || "None identified")}</p>
+    <p><strong>Owners of changed files</strong> · ${esc(r.changed_owners.join(", ") || "None recorded")}</p>
+    <details><summary>${counted(known.length, "indexed file")} checked</summary>
+      <ul>${known.map(path => `<li>${fileButton({path}, path)}</li>`).join("")}</ul></details>
+    <h3>Downstream impact</h3>
+    <p>${counted(r.totals.services, "other service")} · ${counted(r.totals.teams, "downstream team")}</p>
+    ${groups || "<p>No downstream services were found in this index.</p>"}
+    ${offset || r.next_offset != null ? `<div class="impact-actions">
+      ${offset ? step(Math.max(0, offset - fileImpactPageSize), "← Previous services") : ""}
+      <span>${offset + 1}–${offset + r.groups.length} of ${r.totals.services}</span>
+      ${r.next_offset != null ? step(r.next_offset, "Next services →") : ""}</div>` : ""}
+    ${r.totals.own_service_files ? `<details><summary>${counted(r.totals.own_service_files, "related file")} in changed services</summary>
+      ${impactCitations(r.own_service_evidence)}</details>` : ""}
+    ${testList(r.tests)}
+    <p>Review the cited dependencies before acting. The index can miss callers.</p>` + more(r), edit);
+}
+
+function setupImpact() {
+  const token = serial;
+  const modes = [...view.querySelectorAll("[data-impact-mode]")];
+  const forms = modes.map(button => document.getElementById(button.getAttribute("aria-controls")));
+  const results = $("#results"), status = $("#impact-status"), error = $("#impact-error");
+  let active = 0, request = 0, paths;
+  const reset = () => {
+    request++;
+    for (const form of forms) form.querySelector(".primary").disabled = false;
+    status.textContent = error.textContent = "";
+    results.replaceChildren();
+  };
+  modes.forEach((button, index) => button.onclick = () => {
+    if (active === index) return;
+    reset();
+    modes[active].setAttribute("aria-pressed", "false");
+    forms[active].hidden = true;
+    active = index;
+    button.setAttribute("aria-pressed", "true");
+    forms[active].hidden = false;
+  });
+  async function run(action, args, show) {
+    reset();
+    const submit = forms[active].querySelector(".primary");
+    const pending = request;
+    const current = () => pending === request && token === serial;
+    submit.disabled = true;
+    status.textContent = "Analyzing impact…";
+    try {
+      const data = await api(action, args);
+      if (!current()) return;
+      results.innerHTML = show(data);
+      const heading = results.querySelector("h2");
+      heading.tabIndex = -1;
+      heading.focus({preventScroll: true});
+      results.scrollIntoView({block: "start"});
+    } catch (err) {
+      if (current()) error.textContent = err.message;
+    } finally {
+      if (current()) {
+        submit.disabled = false;
+        status.textContent = "";
+      }
+    }
+  }
+  const analyzeFiles = (offset = 0) => run("impact_summary", {paths, offset, limit: fileImpactPageSize},
+    r => fileImpact(r, paths, offset));
+  for (const form of forms) {
+    form.addEventListener("input", reset);
+    form.addEventListener("submit", e => {
+      e.preventDefault();
+      e.stopPropagation();
+      const fields = form.elements;
+      if (form.hidden || form.querySelector(".primary").disabled) return;
+      if (fields.paths) {
+        paths = changedPaths(fields.paths.value);
+        if (!paths.length || paths.length > 100) {
+          error.textContent = "Enter 1 to 100 unique workspace-relative paths.";
+          fields.paths.focus();
+          return;
+        }
+        analyzeFiles();
+      } else {
+        const requirement = fields.requirement.value.trim();
+        if (!requirement) {
+          error.textContent = "Enter a business requirement.";
+          fields.requirement.focus();
+          return;
+        }
+        const conditions = fields.conditions.value.split(",").map(condition => condition.trim()).filter(Boolean);
+        run("plan_business_change", {requirement, conditions}, proposalImpact);
+      }
+    });
+  }
+  results.addEventListener("click", e => {
+    const button = e.target.closest("[data-impact-offset], [data-impact-edit]");
+    if (!button) return;
+    if ("impactEdit" in button.dataset) {
+      forms[active].querySelector("input:not([readonly]), textarea, select").focus({preventScroll: true});
+      forms[active].closest(".panel").scrollIntoView({block: "start"});
+    } else analyzeFiles(Number(button.dataset.impactOffset));
+  });
+}
+
 function impactBody(r, reviewedFile = null) {
   const onlySelf = r.tests?.candidates.length === 1 && r.tests.candidates[0].path === reviewedFile;
   const links = (facts) => facts.map((e) =>
@@ -1563,8 +1781,7 @@ async function render(id = "home", filter = "", offset = 0, detail = false, work
       "Drag to pan, zoom with + and −, or select a node to inspect its connections.",
     api: "Explore interfaces and integrations found in the indexed source.",
     search: "Find text across the retained source in this workspace.",
-    impact:
-      "Describe a change to find affected teams, files and external systems.",
+    impact: "Start with a proposal or with the files you expect to change.",
     traces: "Investigate a recorded request using imported telemetry. A trace follows a request across services and can show where it failed.",
     repos: "Each workspace shares one index across its repositories.",
     tools: "Connect local exports and coding agents.",
@@ -1642,30 +1859,7 @@ async function render(id = "home", filter = "", offset = 0, detail = false, work
       ? panel("Source search unavailable", "<p>This index has no searchable source. Browse indexed paths or declarations instead.</p>" +
         jump("files","Find files") + jump("symbols","Find symbols"))
       : panel("Find in files", searchForm());
-  if (id === "impact")
-    body = panel(
-      "Proposed change",
-      form(
-        "impact",
-        prompt(
-          "requirement",
-          "What do you want to change?",
-          demo ? "Allow partial order cancellation" : "",
-        ) +
-          prompt(
-            "conditions",
-            "Conditions, comma separated",
-            demo ? "paid, before_dispatch" : "",
-            false,
-          ),
-        "Analyze impact",
-      ), jump("files", "Review a specific file"),
-    );
-  if (id === "impact") {
-    body += panel("Changed files",
-      "<p>Paste up to 100 workspace-relative paths, one per line. This checks the indexed snapshot.</p>" +
-      form("changed", '<textarea name="paths" aria-label="Changed file paths" rows="3" required placeholder="orders/api.py"></textarea>', "Check files"));
-  }
+  if (id === "impact") body = impactForm();
   if (id === "traces") body = incidentList();
   if (token !== serial) return;
   view.innerHTML =
@@ -1735,6 +1929,7 @@ async function render(id = "home", filter = "", offset = 0, detail = false, work
   else followJobs();
   wireGraph();
   if (id === "review" && !info.enterprise) setupTeamReview();
+  if (id === "impact") setupImpact();
   if (id === "search") setupSearch($("#search"));
   if (!preview) window.scrollTo(0, 0);
 }
@@ -1768,31 +1963,15 @@ document.onkeydown = (e) => {
     e.target.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   }
 };
-let lastPaths, requestId = 0;
+let requestId = 0;
 document.addEventListener("input", (e) => {
   const form = e.target.form;
-  if (!form || !["search","impact","changed","draft","path"].includes(form.id)) return;
+  if (!form || !["search","draft","path"].includes(form.id)) return;
   if (form.id === "draft" && !info.enterprise) return;
   requestId++;
   $(form.id === "path" ? "#pathResult" : "#results").replaceChildren();
   $("#error").textContent = "";
 });
-async function checkFiles(paths, offset = 0) {
-  const token = serial;
-  const request = requestId;
-  const r = await api("impact_summary", {paths, offset, limit: 10});
-  if (token !== serial || request !== requestId) return;
-  lastPaths = paths;
-  const step = (pos, label) => `<button data-changed="${pos}">${label}</button>`;
-  $("#results").innerHTML = panel("File impact",
-    (r.unknown_paths.length ? note("Missing from this index or outside scope · " + r.unknown_paths.join(", "), "warn") : "") +
-    `<p>Changed services · ${esc(r.changed_services.join(", ") || "None found")}</p>
-    <p>Owners · ${esc(r.changed_owners.join(", ") || "None recorded")}</p>
-    ${impactBody(r)}
-    <div class="row">${offset ? step(offset - 10, "← Previous") : ""}${r.next_offset != null ? step(r.next_offset, "Next →") : ""}</div>` +
-    more(r));
-  $("#results").scrollIntoView();
-}
 const previousDetails = [];
 function showDetail(html) {
   const detail = $("#detail");
@@ -1869,14 +2048,10 @@ document.onclick = async (e) => {
     if (d.symbols) await render("symbols", "", 0, d.symbols);
     if (d.section) await render(page,"",0,d.section);
     if (d.unit) await render("architecture",d.unit,0,currentDetail);
-    if ("changed" in d) {
-      requestId++;
-      await checkFiles(lastPaths, Number(d.changed));
-    }
     if ("folder" in d) await render("files", {folder: d.folder});
     if ("status" in d) await render("files", {status: d.status});
     if ("file" in d) {
-      const showSource = b.closest(".test-details, .source-pages, .catalog-evidence, .review-findings") || Number(d.line) > 1;
+      const showSource = b.closest(".test-details, .source-pages, .catalog-evidence, .review-findings, .impact-citations") || Number(d.line) > 1;
       const line = Number(d.line || 1), offset = Number(d.start || 0);
       const review = await api("file_review", {path: d.file, line, offset, digest: d.digest || null});
       if (token !== serial) return;
@@ -2018,13 +2193,11 @@ document.onsubmit = async (e) => {
       );
       $("#results").scrollIntoView();
     }
-    if (id === "changed" || id === "draft") {
+    if (id === "draft") {
       const paths = changedPaths(a.paths);
       if (!paths.length || paths.length > 100) throw Error("Enter 1 to 100 file paths.");
-      if (id === "draft") {
-        const result = await api("change_review", {paths, manifest:a.manifest});
-        if (token === serial && request === requestId) showEnterpriseDraft(result);
-      } else await checkFiles(paths);
+      const result = await api("change_review", {paths, manifest:a.manifest});
+      if (token === serial && request === requestId) showEnterpriseDraft(result);
     }
     if (id === "files") await render("files", Object.fromEntries(Object.entries(a).filter(([,v]) => v.trim())));
     if (id === "catalog-filter") {
@@ -2062,33 +2235,6 @@ document.onsubmit = async (e) => {
       searchHistory.set(key, [args, ...recent.filter(entry => JSON.stringify(entry) !== signature)].slice(0, 10));
       updateSearchHistory(f);
       await showSearch(args, [null], false, request);
-    }
-    if (id === "impact") {
-      const r = await api("plan_business_change", {
-        ...a,
-        conditions: a.conditions
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean),
-      });
-      if (token !== serial || request !== requestId) return;
-      $("#results").innerHTML = panel(
-        "Change review",
-        limited(r) +
-          (r.affected_files.length
-            ? "<p>" + esc(r.affected_files.join(" · ")) + "</p>"
-            : empty()) +
-          r.owners.map((o) => badge(o.owner)).join(" ") +
-          r.actions
-            .map((s) => '<div class="list">' + esc(s) + "</div>")
-            .join("") +
-          edges(r.evidence) +
-          more(r),
-        badge(
-          r.assessment.replaceAll("_", " "),
-          r.blockers.length ? "bad" : "",
-        ),
-      );
     }
   } catch (err) {
     if (request === requestId && (token === serial || ["filter","files","import","catalog-filter"].includes(id))) fail(err);

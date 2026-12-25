@@ -234,22 +234,25 @@ window.commercePreview = (() => {
       field.replaceWith(select);
     }
     if (id === "impact") {
-      const form = document.querySelector("#impact");
-      const requirement = form.querySelector("[name=requirement]");
+      const requirement = document.querySelector("#impact-requirement");
       requirement.value = data.plans[0].requirement;
       requirement.readOnly = true;
-      form.querySelector("[name=conditions]").replaceWith(choices("conditions", "Order conditions",
-        data.plans.map(p => [p.conditions.join(","), p.conditions.join(", ").replaceAll("_", " ") || "No conditions"])));
-      document.querySelector("#changed").previousElementSibling.textContent = "Choose a sample change to see owners, downstream services and suggested tests.";
-      document.querySelector("#changed textarea").replaceWith(choices("paths", "Changed files",
-        data.changes.map(c => [c.paths.join("\n"), c.paths.join(" + ")])
-          .sort(([a], [b]) => Number(b.startsWith("orders/api.py")) - Number(a.startsWith("orders/api.py")))));
-      document.querySelector("#view > p").textContent = "Change the order conditions to check which partner rules apply.";
+      const conditions = choices("conditions", "Order conditions",
+        data.plans.map(p => [p.conditions.join(","), p.conditions.join(", ").replaceAll("_", " ") || "No conditions"]));
+      const paths = choices("paths", "Sample changed files",
+        data.changes.map(c => [c.paths.join("\n"), c.paths.join(" + ")]));
+      for (const [field, select] of [["impact-conditions", conditions], ["impact-paths", paths]]) {
+        select.id = field;
+        select.onchange = null;
+        select.removeAttribute("aria-label");
+        document.getElementById(field).replaceWith(select);
+      }
+      paths.value = "orders/api.py";
     }
     if (id === "architecture" && document.querySelector('[data-section="guide"][aria-pressed="true"]'))
       document.querySelector("#filter").remove();
     if (id === "health") document.querySelector('[data-section="changes"]').remove();
-    if (id === "impact" || id === "search") {
+    if (id === "search") {
       const results = document.querySelector("#results");
       const observer = new MutationObserver(() => {
         if (results.childElementCount) results.scrollIntoView({block:"nearest"});
