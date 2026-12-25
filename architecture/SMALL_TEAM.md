@@ -81,7 +81,11 @@ depvoyage team-review --workspace shop orders/src/pricing.py
 depvoyage team-review --workspace shop --json orders/src/pricing.py orders/api.py
 ```
 
-In `depvoyage web --workspace shop`, open **Team review**. Paste workspace-relative paths into **Changed files**, one per line, or choose **Find indexed files** and add matching paths. Choose **Build review draft**. **Who to involve** shows the owners and source citations for potentially affected services. Check the suggested tests and any omitted paths before choosing **Edit draft** and **Download Markdown**. **Files → Review this change** starts a draft from one file.
+In `depvoyage web --workspace shop`, open **Team review**. **Local Changes** groups staged, unstaged and untracked files by active Git checkout. Select up to 100 files and choose **Build review draft**. Use **Reload Git status** after editing or staging files. For a clean checkout or a change already committed, use **Add paths manually** or **Find indexed files**. **Files → Review this change** starts a draft from one file. Workspaces without local Git checkouts also accept pasted paths.
+
+The file list comes from read-only local `git status`. The report starts from those paths in the last indexed snapshot. DepVoyage follows dependency links, looks up owners and ranks test candidates, then formats the results as Markdown. This works without an LLM or an API key. **Who to involve** shows the owners and source citations for potentially affected services. Refresh the workspace to bring new files and edits into the analysis. A deleted file can still point to evidence in the previous index. Use **Compare branches** for a committed base/head comparison.
+
+Check the suggested tests and any omitted paths before choosing **Edit draft** and **Download Markdown**.
 
 Changing the file selection marks the displayed draft as covering the previous selection. A failed build leaves that draft available. When a successful rebuild would replace unsaved edits, the dashboard asks first. Download your draft before leaving if you want to keep it. The dashboard keeps no saved copy. In the Commerce demo, choose a sample file set and use **Preview draft**.
 

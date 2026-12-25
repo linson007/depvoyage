@@ -465,15 +465,16 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     await route("repos");
     const workspace = path.join(home, "depvoyage_testing");
     const repos = ["api", "batch", "consumer"];
-    for (const repo of repos) {
-      fs.mkdirSync(path.join(workspace, repo, ".git"), { recursive: true });
-      fs.writeFileSync(path.join(workspace, repo, "main.py"), "pass");
-    }
-    const git = (...args) => execFileSync("git", ["-C", path.join(workspace, "api"),
+    const gitRepo = (repo, ...args) => execFileSync("git", ["-C", path.join(workspace, repo),
       "-c", "user.name=Example", "-c", "user.email=example@example.org", "-c", "commit.gpgsign=false", ...args]);
-    git("init", "-q");
-    git("add", "main.py");
-    git("commit", "-qm", "Initial checkout");
+    for (const repo of repos) {
+      fs.mkdirSync(path.join(workspace, repo), { recursive: true });
+      fs.writeFileSync(path.join(workspace, repo, "main.py"), "pass");
+      gitRepo(repo, "init", "-q");
+      gitRepo(repo, "add", "main.py");
+      gitRepo(repo, "commit", "-qm", "Initial checkout");
+    }
+    const git = (...args) => gitRepo("api", ...args);
     git("worktree", "add", "-qb", "feature/orders", "../api-feature");
     fs.writeFileSync(path.join(workspace, "api", "main.py"), '@app.get("/order")\ndef order(): pass\n');
     git("commit", "-qam", "Add route");
@@ -581,6 +582,37 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
       '@app.get("/test-only")\ndef probe(): pass\n');
     await click('[data-repo="api-feature"]');
     await page.locator('[data-repo="api-feature"]:enabled').waitFor();
+    const active = path.join(workspace, "api-feature");
+    execFileSync("git", ["-C", active, "add", "main.py"]);
+    fs.appendFileSync(path.join(active, "main.py"), "# unstaged\n");
+    fs.writeFileSync(path.join(active, "new file.py"), "pass\n");
+    await route("review");
+    await page.getByRole("heading", {name:"Local Changes", exact:true}).waitFor();
+    const file = page.getByRole("checkbox", {name:/api-feature\/main.py.*Staged.*Unstaged/s});
+    const untracked = page.getByRole("checkbox", {name:/api-feature\/new file.py.*Untracked.*Outside the current index/s});
+    await file.check();
+    assert.equal(await page.locator('#review-git-files input[value^="api/"]').count(), 0);
+    assert.equal(await page.locator("#review-paths").isVisible(), false);
+    await untracked.check();
+    await page.locator("#review-selection").getByText("2 files selected").waitFor();
+    await click("#reloadChanges");
+    await page.locator("#reloadChanges:enabled").waitFor();
+    assert.equal(await file.isChecked(), true);
+    assert.equal(await untracked.isChecked(), true);
+    await page.setViewportSize({width:390, height:840});
+    assert(await page.evaluate(() => document.body.scrollWidth <= document.body.clientWidth + 1));
+    assert.ok((await file.boundingBox()).width < 24);
+    if (process.env.REVIEW_SHOTS) await page.screenshot({path:"/tmp/depvoyage-local-changes-mobile.png"});
+    await page.setViewportSize({width:1350, height:890});
+    if (process.env.REVIEW_SHOTS) await page.screenshot({path:"/tmp/depvoyage-local-changes-desktop.png"});
+    await buildDraft();
+    await page.locator(".review-coverage").getByText("api-feature/new file.py", {exact:true}).waitFor();
+    await click("#fixReviewPaths");
+    assert.equal(await untracked.evaluate(box => box === document.activeElement), true);
+    await untracked.uncheck();
+    await page.locator("#previousReview").getByText(/File selection changed/).waitFor();
+    await buildDraft();
+    await page.locator(".review-coverage").waitFor({state:"detached"});
     await route("api");
     await page.locator('#catalog-filter [name=scope]').selectOption({label: "api"});
     await page.locator(".catalog-operation summary").getByText("/active-api", {exact:true}).waitFor();

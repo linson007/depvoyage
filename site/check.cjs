@@ -386,8 +386,8 @@ async function checkDemo(page) {
     assert.equal(await summary.evaluate(h => h === document.activeElement), true);
     await demo.getByRole("heading", {name:"Who to involve", exact:true}).waitFor();
     await demo.locator(".review-findings").getByText("team:shop/warehouse", {exact:true}).waitFor();
-    // The sample offers precomputed file sets. Arbitrary indexed-file search requires a private workspace.
-    assert.equal(await demo.locator("#saveReview, #markdown, #review-file-search, #loadNotes, #draft [name=manifest]").count(), 0);
+    // The sample offers precomputed file sets. Live Git status and indexed-file search require a private workspace.
+    assert.equal(await demo.locator("#saveReview, #markdown, #review-git-files, #review-file-search, #loadNotes, #draft [name=manifest]").count(), 0);
     assert.ok(await demo.locator("body").evaluate(b => b.scrollWidth <= b.clientWidth + 1));
     if (process.env.DEMO_SHOTS) await page.screenshot({path: `/tmp/depvoyage-review-${width}.png`});
     await demo.getByRole("button", {name:"Preview draft", exact:true}).click();

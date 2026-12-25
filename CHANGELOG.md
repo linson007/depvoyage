@@ -1,5 +1,9 @@
 # Project updates
 
+## v0.10.15 · Select local Git changes for Team review · 26 December 2026
+
+- Select staged, unstaged and untracked files in [Team Review](architecture/SMALL_TEAM.md#draft-a-team-review). The private dashboard reads Git status from active checkouts and uses the last indexed snapshot to build the Markdown draft without an LLM. Restart the dashboard after upgrading. Existing indexes work without migration.
+
 ## v0.10.14 · Clearer dashboard impact analysis · 26 December 2026
 
 - [Check changed files](README.md#review-files-before-changing-them) or [analyze a business proposal](README.md#open-the-local-dashboard) from a single starting-point selector. Proposal results show partner policy decisions with citations. File results highlight paths the index could not check and identify downstream teams and suggested tests. Try both workflows in Commerce. Restart the dashboard after upgrading to use them with your existing index.

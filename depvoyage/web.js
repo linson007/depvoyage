@@ -1177,17 +1177,26 @@ function operatorReview(data) {
 }
 
 function draftForm() {
-  if (!info.enterprise) return panel("Choose changed files", form("draft", `
-    <label for="review-paths">${preview ? "Sample changed files" : "Changed files"}</label>
-    <textarea id="review-paths" name="paths" rows="2" required spellcheck="false"
-      aria-describedby="${preview ? "draft-error" : "draft-hint draft-error"}">${key === "demo" ? "orders/api.py" : ""}</textarea>
-    ${preview ? "" : '<p id="draft-hint">Paste workspace-relative paths, one per line, or find indexed files below.</p>'}`,
-    "Build review draft") + '<p id="draft-error" role="alert"></p>' +
-    (preview ? "" : `<details class="review-file-picker">
-      <summary>Find indexed files</summary>
-      ${form("review-file-search", '<label>File name or path <input type="search" name="query" required></label>', "Find files")}
-      <p id="review-file-status" role="status"></p><ul id="review-file-matches"></ul>
-    </details>`) + '<p id="draft-status" role="status"></p>');
+  if (!info.enterprise) {
+    const local = !preview && key in info.repos;
+    const paths = `<label for="review-paths">${preview ? "Sample changed files" : local ? "Additional paths" : "Changed files"}</label>
+      <textarea id="review-paths" name="paths" rows="2" spellcheck="false"
+        aria-describedby="${preview ? "draft-error" : "draft-hint draft-error"}">${key === "demo" ? "orders/api.py" : ""}</textarea>
+      ${preview ? "" : '<p id="draft-hint">Paste workspace-relative paths, one per line, or find indexed files below.</p>'}`;
+    const fields = local ? `<div class="review-git-header row">
+        <p id="review-selection" role="status"></p><button id="reloadChanges" type="button">Reload Git status</button>
+      </div><p id="review-git-status" role="status"></p><div id="review-git-files"></div><div id="review-git-pages" class="row"></div>
+      <details id="review-extra-paths"><summary>Add paths manually</summary>${paths}</details>` : paths;
+    return panel(local ? "Local Changes" : "Choose changed files", (local ?
+      "<p>Select files from your active Git checkouts. Refresh the workspace to include your latest edits in the draft.</p>" : "") +
+      "<p>DepVoyage builds the draft from indexed dependencies, owners and test candidates without an LLM.</p>" +
+      form("draft", fields, "Build review draft") + '<p id="draft-error" role="alert"></p>' +
+      (preview ? "" : `<details class="review-file-picker">
+        <summary>Find indexed files</summary>
+        ${form("review-file-search", '<label>File name or path <input type="search" name="query" required></label>', "Find files")}
+        <p id="review-file-status" role="status"></p><ul id="review-file-matches"></ul>
+      </details>`) + '<p id="draft-status" role="status"></p>');
+  }
 
   const fields = `<label>${preview ? "Commerce sample" : "Indexed paths · one per line"}
     <textarea name="paths" rows="2" required placeholder="orders/api.py">${key === "demo" ? "orders/api.py" : ""}</textarea></label>` +
@@ -1378,22 +1387,43 @@ function showTeamDraft({report, markdown}) {
     draft.open = true;
     ($("#markdown") || draft.querySelector("summary")).focus();
   };
-  if (unknown) $("#fixReviewPaths").onclick = () => $("#review-paths").focus();
+  if (unknown) $("#fixReviewPaths").onclick = () => focusReviewPaths(r.unknown_paths);
   return $("#team-review-output h2");
 }
 
 const changedPaths = value => [...new Set(value.split(/\r?\n/).filter(path => path.trim()))];
+function focusReviewPaths(missing = []) {
+  const match = [...document.querySelectorAll("#review-git-files input")].find(input => missing.includes(input.value));
+  if (match) {
+    match.focus();
+    return;
+  }
+  const additional = $("#review-extra-paths");
+  if (additional) additional.open = true;
+  $("#review-paths").focus();
+}
+
 function editedTeamDraft() {
   const editor = $("#team-review-output #markdown");
   return editor && editor.value !== editor.defaultValue;
 }
 
 function setupTeamReview() {
-  const form = $("#draft"), field = form.elements.paths, button = form.querySelector("button");
+  const form = $("#draft"), field = form.elements.paths, button = form.querySelector(".primary");
   const status = $("#draft-status"), error = $("#draft-error");
-  const selection = () => JSON.stringify(changedPaths(field.value).sort());
+  const selected = new Set();
+  const paths = () => [...new Set([...selected, ...changedPaths(field.value)])].sort();
+  const selection = () => JSON.stringify(paths());
+  const count = $("#review-selection");
+  const updateCount = () => {
+    if (!count) return;
+    const chosen = new Set(paths());
+    count.textContent = counted(chosen.size, "file") + " selected";
+    for (const box of document.querySelectorAll("#review-git-files input")) box.checked = chosen.has(box.value);
+  };
   let reviewed;
-  field.oninput = () => {
+  const changed = () => {
+    updateCount();
     error.textContent = "";
     field.removeAttribute("aria-invalid");
     const stale = reviewed !== undefined && selection() !== reviewed;
@@ -1404,15 +1434,18 @@ function setupTeamReview() {
     }
     status.textContent = stale ? "File selection changed. Build a new draft when ready." : "";
   };
+  field.oninput = changed;
+  form.onreset = () => selected.clear();
   form.onsubmit = async e => {
     e.preventDefault();
     e.stopPropagation();
     if (button.disabled) return;
-    const paths = changedPaths(field.value), submitted = selection();
-    if (!paths.length || paths.length > 100) {
-      error.textContent = "Enter 1 to 100 indexed file paths.";
-      field.setAttribute("aria-invalid", "true");
-      field.focus();
+    const files = paths(), submitted = selection();
+    if (!files.length || files.length > 100) {
+      error.textContent = "Select or enter 1 to 100 file paths.";
+      const first = $("#review-git-files input");
+      if (first) first.focus();
+      else focusReviewPaths();
       return;
     }
     button.disabled = true;
@@ -1420,18 +1453,23 @@ function setupTeamReview() {
     status.textContent = "Building review draft…";
     const current = () => field.isConnected && selection() === submitted;
     try {
-      const result = await api("change_review", {paths});
+      const result = await api("change_review", {paths: files});
       if (!current()) return;
       if (result.report.impact.unknown_paths.length === result.report.paths.length) {
-        error.textContent = "No files matched this index. Check the paths or choose indexed files below.";
-        field.setAttribute("aria-invalid", "true");
-        field.focus();
+        error.textContent = "No files matched this index. Refresh the workspace or choose indexed files.";
+        const first = $("#review-git-files input:checked");
+        if (first) first.focus();
+        else {
+          field.setAttribute("aria-invalid", "true");
+          focusReviewPaths();
+        }
         status.textContent = "";
         return;
       }
       if (editedTeamDraft() && !confirm("Replace the current draft and discard your edits?")) {
         status.textContent = "Kept the current draft.";
-        field.focus();
+        button.disabled = false;
+        button.focus();
         return;
       }
       const heading = showTeamDraft(result);
@@ -1444,12 +1482,87 @@ function setupTeamReview() {
       if (!current()) return;
       error.textContent = err.message;
       status.textContent = "";
-      field.focus();
+      button.disabled = false;
+      button.focus();
     } finally {
       button.disabled = false;
     }
   };
+  if (count) {
+    updateCount();
+    setupReviewChanges(field, selected, updateCount, changed);
+  }
   if (!preview) setupReviewFileSearch(field);
+}
+
+function setupReviewChanges(field, selected, updateCount, changed) {
+  const status = $("#review-git-status"), files = $("#review-git-files"), reload = $("#reloadChanges");
+  const pages = $("#review-git-pages");
+  const labels = {A:"Added", M:"Modified", D:"Deleted", R:"Renamed", C:"Copied", T:"Type changed"};
+  const conflicts = new Set(["DD", "AU", "UD", "UA", "DU", "AA", "UU"]);
+  const describe = code => {
+    if (code === "??") return ["Untracked"];
+    if (conflicts.has(code)) return ["Merge conflict"];
+    return [...code].flatMap((type, i) => type === " " ? [] :
+      [(labels[type] || "Changed") + (i ? " · Unstaged" : " · Staged")]);
+  };
+  const row = (path, status, previous) => `<label class="review-git-file">
+    <input type="checkbox"><span><code>${esc(path)}</code>
+    ${previous ? `<small>Previously ${esc(previous)}</small>` : ""}<small>${esc(status)}</small></span></label>`;
+  const load = async (offset = 0) => {
+    if (reload.disabled) return;
+    const restoreFocus = pages.contains(document.activeElement);
+    reload.disabled = true;
+    status.textContent = "Reading Git status…";
+    try {
+      const {repositories, total, next_offset, previous_offset} = await api("local_changes", {offset});
+      if (!files.isConnected) return;
+      const hasErrors = repositories.some(repo => repo.error);
+      const visible = repositories.flatMap(repo => repo.changes.map(file => file.path));
+      status.textContent = visible.length && total > visible.length ?
+        `Showing ${offset + 1}–${offset + visible.length} of ${total} changed files.` :
+        total ? counted(total, "changed file") : !repositories.length ? "No active Git checkouts in this workspace." :
+          hasErrors ? "Git status is unavailable for one or more checkouts." : "No local changes in the active checkouts.";
+      const listed = new Set(visible);
+      const retained = [...selected].filter(path => !listed.has(path));
+      files.innerHTML = repositories.filter(repo => repo.error || repo.changes.length).map(repo => `
+        <fieldset><legend>${esc(repo.name)}</legend>
+        ${repo.error ? `<p>${esc(repo.error)}</p>` : ""}
+        ${repo.changes.map(file => row(file.path,
+          describe(file.code).join(" / ") + (file.indexed ? "" : " · Outside the current index"), file.previous)).join("")}
+        </fieldset>`).join("") + (retained.length ? `<fieldset><legend>Still selected</legend>
+          ${retained.map(path => row(path, "Outside the displayed Git changes")).join("")}</fieldset>` : "");
+      const choices = [...visible, ...retained];
+      files.querySelectorAll("input").forEach((box, index) => { box.value = choices[index]; });
+      const pageButton = (label, next) => next == null ? "" :
+        `<button type="button" data-git-page="${next}">${label}</button>`;
+      pages.innerHTML = pageButton("Previous files", previous_offset) + pageButton("Next files", next_offset);
+      updateCount();
+      if (document.activeElement === document.body && restoreFocus) {
+        const first = files.querySelector("input") || pages.querySelector("button");
+        first?.focus();
+      }
+    } catch (err) {
+      if (files.isConnected) status.textContent = err.message;
+    } finally {
+      reload.disabled = false;
+    }
+  };
+  files.onchange = e => {
+    const box = e.target;
+    if (box.checked) selected.add(box.value);
+    else {
+      selected.delete(box.value);
+      field.value = changedPaths(field.value).filter(path => path !== box.value).join("\n");
+    }
+    changed();
+  };
+  pages.onclick = e => {
+    const target = e.target.closest("[data-git-page]");
+    if (target) load(Number(target.dataset.gitPage));
+  };
+  reload.onclick = () => load();
+  load();
 }
 
 function setupReviewFileSearch(field) {
@@ -2005,11 +2118,12 @@ document.onclick = async (e) => {
       if (!$("#review-paths")) await render("review");
       if (page !== "review") return;
       dialog.close();
-      const field = $("#draft [name=paths]");
+      const form = $("#draft"), field = form.elements.paths;
+      if (!info.enterprise) form.reset();
       field.value = d.draftPath;
       field.dispatchEvent(new Event("input", {bubbles: true}));
       if (info.enterprise && !preview) $("#draft [name=manifest]").focus();
-      else $("#draft").requestSubmit();
+      else form.requestSubmit();
       return;
     }
     if (d.catalogSection) {

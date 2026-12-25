@@ -340,6 +340,11 @@ class Workspace:
             if action == "find_in_files":
                 engine.require_current_index(db)
                 return dashboard_search.find(db, **args)
+            if action == "local_changes":
+                if key not in self.repos:
+                    raise ValueError("Select a managed local workspace to see Git changes.")
+                engine.require_current_index(db)
+                return dashboard_views.local_changes(db, Path(self.repos[key]), **args)
             if action == "freshness":
                 return dashboard_views.freshness(db)
             if action == "inventory":

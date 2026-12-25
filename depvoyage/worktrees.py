@@ -170,6 +170,18 @@ def load(db):
     return json.loads(row[0]) if row else {}
 
 
+def status(directory):
+    """Read the index and working tree without changing either one."""
+    raw = git(directory, "-c", "core.fsmonitor=false", "status", "--porcelain=v1", "-z",
+              "--untracked-files=all", "--ignore-submodules=all", "--renames")
+    entries = iter(raw.split("\0")[:-1])
+    for entry in entries:
+        code, path = entry[:2], entry[3:]
+        previous = next(entries) if "R" in code or "C" in code else None
+        if not path.endswith("/"):
+            yield code, path, previous
+
+
 def revision(directory, ref):
     if ref != "HEAD" and not re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", ref):
         if not re.fullmatch(r"[\w./-]+", ref) or ".." in ref or ref.startswith("-"):

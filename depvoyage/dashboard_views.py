@@ -1,8 +1,10 @@
 """Read-only service, package and publication views for the private dashboard."""
 
 import json
+import subprocess
+from pathlib import Path
 
-from depvoyage import graph, impact, insights
+from depvoyage import engine, folders, graph, impact, insights, worktrees
 from depvoyage.services import Catalog
 
 
@@ -25,6 +27,65 @@ def file_review(db, path, offset=0, line=1, digest=None):
         "history": graph.run(db, "file_history", path=path, limit=5),
         "impact": graph.run(db, "impact_summary", path=path, offset=offset, limit=10),
     }
+
+
+def local_changes(db, root, offset=0):
+    """List local Git paths from the managed workspace's active checkouts."""
+    if type(offset) is not int or offset < 0:
+        raise ValueError("Choose a valid page of changed files.")
+    groups = worktrees.load(db)
+    scope = folders.saved(db) or {}
+    only = folders.selected(root, scope)
+    skip = engine.SKIP.union(scope.get("exclude", ()))
+    members = {Path(member) for group in groups.values() for member in group["members"]}
+    repositories, shown = [], []
+    total, limit = 0, 100
+    for name, group in sorted(groups.items()):
+        if not group["active"]:
+            continue
+        active = Path(group["active"])
+        directory = root / active
+        changes = []
+        item = {"name": root.name if name == "." else name, "changes": changes}
+        repositories.append(item)
+
+        def visible(path):
+            return (only is None or (path.parts[0] if len(path.parts) > 1 else ".") in only) and not (
+                skip.intersection(path.parts[:-1]) or any(
+                    parent != active and parent.is_relative_to(active) and parent in members
+                    for parent in (path, *path.parents)
+                )
+            )
+
+        try:
+            if (directory.resolve() != directory or not directory.is_relative_to(root) or
+                    not (directory / ".git").exists() or worktrees.describe(directory)[0] != group["id"]):
+                raise ValueError("Checkout moved")
+            for code, filename, previous in worktrees.status(directory):
+                path = active / filename
+                old = active / previous if previous else None
+                if not visible(path):
+                    if not old or "R" not in code or not visible(old):
+                        continue
+                    path, code, old = old, code.replace("R", "D"), None
+                total += 1
+                if not offset < total <= offset + limit:
+                    continue
+                change = dict(path=str(path), code=code, previous=str(old) if old and visible(old) else None)
+                changes.append(change)
+                shown.append(change)
+        except (OSError, subprocess.SubprocessError, ValueError):
+            item["error"] = "Could not read Git status for this checkout. Check the checkout or refresh the workspace."
+
+    if shown:
+        paths = [change["path"] for change in shown]
+        placeholders = ",".join("?" * len(paths))
+        indexed = {path for (path,) in db.execute(f"SELECT path FROM files WHERE path IN ({placeholders})", paths)}
+        for change in shown:
+            change["indexed"] = change["path"] in indexed
+    return {"repositories": repositories, "total": total,
+            "next_offset": offset + limit if offset + limit < total else None,
+            "previous_offset": max(0, offset - limit) if offset else None}
 
 
 def freshness(db):

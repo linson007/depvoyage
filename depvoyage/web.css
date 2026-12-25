@@ -730,6 +730,20 @@ nav button { margin: 2px 0; padding-block: 8px; }
 #draft-error { color: #a53823; margin: 0; }
 #draft-status:not(:empty), #draft-error:not(:empty) { margin-top: 12px; }
 #draft-status:empty, #review-file-status:empty { margin-top: 0; }
+#review-git-status { margin: 0; }
+.review-git-header { margin-top: 10px; }
+.review-git-header p { font-weight: 600; }
+#review-git-files { max-height: 330px; overflow: auto; }
+#review-git-files:empty, #review-git-pages:empty { display: none; }
+#review-git-files fieldset { min-width: 0; margin: 0 0 8px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; }
+#review-git-files legend { padding: 0 5px; font-weight: 650; }
+#draft .review-git-file { display: flex; align-items: start; gap: 10px; padding: 6px; cursor: pointer; }
+.review-git-file:hover { background: #f6f8fc; border-radius: 6px; }
+#draft .review-git-file input { width: auto; flex: none; margin: 4px 0; }
+.review-git-file > span { min-width: 0; }
+.review-git-file code { color: #19233b; }
+.review-git-file small { display: block; }
+#review-extra-paths > label { display: block; padding-top: 8px; }
 #review-file-matches:empty { display: none; }
 #review-file-search { justify-content: flex-start; align-items: end; margin: 10px 0; }
 #review-file-search label { flex: 1 1 220px; max-width: 400px; }

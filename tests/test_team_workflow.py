@@ -140,6 +140,52 @@ class TeamWorkflow(unittest.TestCase):
         self.assertIn("No candidates", self.cli("team-review", "--workspace", "shop", "absent.py"))
         self.cli("enterprise-review", "--workspace", "shop", "orders/api.py", "--expect", "absent", ok=False)
 
+    def test_local_changes_use_live_git_status_and_saved_workspace_scope(self):
+        from tests.test_hub import commit
+
+        def git(*args):
+            return subprocess.check_output(["git", "-C", str(self.orders), *args])
+
+        (self.orders / "old name.py").write_text("def legacy(): pass\n")
+        (self.orders / ".gitignore").write_text("ignored.py\n")
+        commit(self.orders, 1700000000)
+        self.repo(self.shop / "cart")
+        (self.shop / "cart/hidden.py").write_text("pass\n")
+        self.init(self.shop, "--only", "orders")
+        dashboard = web.Workspace(self.home, demo=False)
+        (key,) = dashboard.repos
+        self.assertEqual(dashboard.run("local_changes", key)["total"], 0)
+
+        (self.orders / "api.py").write_text(API + "# staged\n")
+        git("add", "api.py")
+        (self.orders / "api.py").write_text(API + "# unstaged\n")
+        (self.orders / "src/pricing.py").unlink()
+        git("mv", "old name.py", "new name.py")
+        (self.orders / "new file.py").write_text("pass\n")
+        (self.orders / "ignored.py").write_text("pass\n")
+        before = git("diff", "--cached", "--name-status", "-z")
+        result = dashboard.run("local_changes", key)
+        self.assertEqual(result["total"], 4)
+        self.assertEqual([repo["name"] for repo in result["repositories"]], ["orders"])
+        changes = {entry["path"]: entry for entry in result["repositories"][0]["changes"]}
+        self.assertEqual({p: (f["code"], f["indexed"]) for p, f in changes.items()}, {
+            "orders/api.py": ("MM", True),
+            "orders/src/pricing.py": (" D", True),
+            "orders/new name.py": ("R ", False),
+            "orders/new file.py": ("??", False),
+        })
+        self.assertEqual(changes["orders/new name.py"]["previous"], "orders/old name.py")
+        self.assertEqual(git("diff", "--cached", "--name-status", "-z"), before)
+        for number in range(100):
+            (self.orders / f"extra-{number:03}.py").write_text("pass\n")
+        first = dashboard.run("local_changes", key)
+        last = dashboard.run("local_changes", key, args={"offset": first["next_offset"]})
+        self.assertEqual((first["next_offset"], last["previous_offset"], last["next_offset"]), (100, 0, None))
+        first_paths = {entry["path"] for entry in first["repositories"][0]["changes"]}
+        last_paths = {entry["path"] for entry in last["repositories"][0]["changes"]}
+        self.assertTrue(first_paths.isdisjoint(last_paths))
+        self.assertEqual(len(first_paths | last_paths), 104)
+
     def test_compact_stdio(self):
         self.team()
         cfg = self.config("shop")
