@@ -351,8 +351,8 @@ class Workspace:
                     'http_client','http_handler','go_http_handler','publishes','consumes','declares_avro','declares_field') OR rel GLOB 'calls_*')"""
                 return rows(
                     db,
-                    f"""SELECT src AS source,rel AS relation,dst AS target,path,line,body
-                    FROM ({LINKS}) LEFT JOIN excerpts USING(path,line)
+                    f"""SELECT src AS source,rel AS relation,dst AS target,path,line,body,files.digest
+                    FROM ({LINKS}) LEFT JOIN excerpts USING(path,line) LEFT JOIN files USING(path)
                     WHERE instr(lower(src||' '||rel||' '||dst||' '||path),lower(?))>0 {clause}
                     ORDER BY rel IN ('flows_to','controls','returns_to'),path,line,src,rel,dst LIMIT 201""",
                     (value,),
@@ -374,11 +374,16 @@ class Workspace:
                             row["body"] = None
             if action == "search_code":
                 for hit in result["matches"]:
-                    hit["body"] = db.execute(
+                    body = db.execute(
                         """SELECT body FROM chunks JOIN code_search ON id=code_search.rowid
                         WHERE path=? AND start=?""",
                         (hit["path"], hit["start"]),
-                    ).fetchone()[0][:4000]
+                    ).fetchone()[0]
+                    lines = body.split("\n")
+                    index = hit["line"] - hit["start"]
+                    first = max(0, index - 2)
+                    hit["start"] += first
+                    hit["body"] = "\n".join(s[:400] for s in lines[first : index + 3])
             return result
 
 

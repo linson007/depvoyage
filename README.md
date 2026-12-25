@@ -181,7 +181,7 @@ Keep the private dashboard directory on a local disk. Managed indexes use SQLite
 
 **Try it in the Commerce demo** from [this checkout](#install-from-this-checkout). Run `depvoyage web`, open **Files** and search for `api.py`. Select `orders/api.py`. The report identifies two other services and two teams. Follow the citation to `warehouse/release.py` and inspect the suggested test in `orders/tests/test_cancel.py`. This demo uses different files from the [four-language example](#follow-a-change-across-four-languages).
 
-Open **Files** or select an indexed folder on Overview. Filter by path, folder or diagnostic status. Select a file to see [its impact and source preview](architecture/file-review.png), then follow a citation to its caller. The preview shows up to 25 lines when source was retained. Recent commits appear only when the snapshot has recorded history. Copy the CLI command or MCP call parameters to repeat the impact query. The CLI command contains local paths and requires the same machine and index.
+Open **Files** or select an indexed folder on Overview. Filter by path, folder or diagnostic status. Select a file to see [its impact and source preview](architecture/file-review.png), then follow a citation to its caller. When source was retained, use **Earlier lines** and **Later lines** to read 24 lines at a time. The highlighted line marks the start of the excerpt. Long files with more than 12 declarations have a shortcut to search **Symbols** within that file. Recent commits appear only when the snapshot has recorded history. Copy the CLI command or MCP call parameters to repeat the impact query. The CLI command contains local paths and requires the same machine and index.
 
 In **Impact analysis → Changed files**, paste up to 100 workspace-relative paths, one per line. Missing or inaccessible paths make the result incomplete. The report groups other affected services separately from changed services. It uses indexed content. Use a base/head comparison to detect removed contracts.
 
@@ -202,7 +202,7 @@ Start with **Repository health**. The queue puts parse errors and unresolved lin
 
 ### Symbols and architecture map
 
-Use **Symbols** to find a declaration and follow indexed calls. Open **Architecture** to [follow a dependency](architecture/architecture-map.png), switch to folders or copy an onboarding guide as Markdown. Each guide covers one result page and uses indexed facts directly.
+Use **Symbols** to find a declaration and follow indexed calls. From **Architecture** or **Services**, browse files under the selected folder, including nested folders. Open **Architecture** to [follow a dependency](architecture/architecture-map.png), switch to folders or copy an onboarding guide as Markdown. Each guide covers one result page and uses indexed facts directly.
 
 ### Compare branches and review suggested tests
 
@@ -259,10 +259,11 @@ depvoyage web
 The browser opens a private loopback link. Keep the terminal running. If the browser stays closed, use the printed link. Use `--port 0` to choose a free port or `--no-browser` to skip automatic launch. Press Ctrl+C to stop.
 
 1. In **Commerce demo**, select **Try impact analysis** and submit the example. Inspect the blocked warehouse release and the carrier call that still needs confirmation.
-2. Open **Incidents** and select the staging trace. Find the 504 and the source line that calls the warehouse. In **Dependency graph**, select a node for evidence or copy its ID to trace a path.
+2. Open **Incidents** and select the staging trace. Find the 504 and the source line that calls the warehouse. In **Dependency graph**, select a node and choose **Use as start**. Filter for another node, choose **Use as end**, then select **Find path**. You can also open a file directly from an expanded **API & events** entry or a matched incident caller. A matching URL alone cannot confirm which code ran.
 3. Choose **Add workspace** and enter a full local path. For a parent directory with unrelated files, select **Git checkouts only** or use [the CLI picker](#choose-what-to-index) for a fixed list. The default uses saved selections or all supported files with standard skips. Each added root has a separate index. Under **Manage → Workspaces**, expand a workspace’s Git repository list to see file counts and errors from the last refresh. Reindex older workspaces once to populate the list. Check **Index health** and **Skipped inputs** before trusting empty results. After a full workspace refresh, **Skipped inputs** shows the total unsupported file count and groups files by their last extension, ignoring case. Files inside skipped folders are excluded from this total.
 4. For Java, Kotlin, Go, JavaScript, TypeScript and YAML, include the [optional language parsers](#install-it-yourself). Restart the dashboard after installing parsers and refresh the repository to update coverage.
 5. **Integrations** provides the MCP configuration and imports Graphify or Repowise exports. Verify the export was built from the exact same files before attesting it. Repeat after changes.
+6. Open **Packages** in an indexed workspace to see each dependency’s declared versions and ranges. **Unspecified** means at least one manifest has no readable version for that dependency. Select a package to see which services request each version and open the declaring manifest. Returning to the inventory keeps your filter and page. Lock files and installed versions are outside this view.
 
 [![DepVoyage dashboard showing the order cancellation route, message topic, two consumers and their external calls](architecture/dashboard.png)](architecture/dashboard.png)
 

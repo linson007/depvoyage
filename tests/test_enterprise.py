@@ -371,11 +371,16 @@ INSERT INTO audit SELECT * FROM generate_series(1, 2);
                 "go/go.mod": "module x\nrequire example.com/sdk v1.2.3\n",
             }
         )
-        self.assertEqual(dashboard_views.inventory(self.db, "npm")["packages"], ["npm:@shop/sdk"])
+        inventory = dashboard_views.inventory(self.db, "npm")
+        self.assertEqual(inventory["packages"], ["npm:@shop/sdk"])
+        self.assertEqual(inventory["versions"], {"npm:@shop/sdk": ["3.0.0", "^2.1.0", None]})
+        self.assertEqual(dashboard_views.inventory(self.db, offset=50)["versions"], {})
+        versions = dashboard_views.inventory(self.db)["versions"]
         result = graph.run(self.db, "package_usage", package="npm:@shop/sdk")
         self.assertEqual(result["services_by_version"], {"(unspecified)": 1, "3.0.0": 1, "^2.1.0": 1})
         self.assertEqual(result["provided_by"], ["sdk/package.json"])
         for package, version in (("pypi:shop-sdk", "==2.0"), ("gomod:example.com/sdk", "v1.2.3")):
+            self.assertEqual(versions[package], [version])
             self.assertEqual(
                 graph.run(self.db, "package_usage", package=package)["services_by_version"], {version: 1}
             )

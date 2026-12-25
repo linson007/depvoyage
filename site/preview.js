@@ -17,7 +17,7 @@ window.commercePreview = (() => {
       case "api":
         return data[action].filter(e => includes([e.source, e.relation, e.target, e.path].join(" "), value));
       case "expand_node": return data.nodes[args.node];
-      case "list_symbols": return {items: data.symbols.filter(s => matches(s.name))};
+      case "list_symbols": return {items: data.symbols.filter(s => matches(s.name) && (!args.path || args.path === s.path))};
       case "list_files": {
         const files = data.files.filter(f => matches(f.path) &&
           (!args.folder || (args.folder === "." ? !f.path.includes("/") :
@@ -38,7 +38,8 @@ window.commercePreview = (() => {
       case "service_map": return data.maps[args.root];
       case "workspace_report": {
         const report = data.reports[args.section];
-        const items = report.items.filter(i => matches(i.root || i.name || i.path));
+        const items = report.items.filter(i => matches(i.root == null ? i.path : i.root + " " + i.name));
+        if (args.query) items.sort((a,b) => Number(b.root === args.query) - Number(a.root === args.query));
         return {...report, items, total: items.length};
       }
       case "diagnose_incident":
@@ -54,7 +55,7 @@ window.commercePreview = (() => {
           const lines = source?.untrusted_lines || [];
           const index = lines.findIndex(matches);
           if (index >= 0 || matches(file.path))
-            results.push({...file, line: index + 1 || 1, body: lines.join("\n")});
+            results.push({...file, start: 1, line: index + 1 || 1, body: lines.join("\n")});
         }
         return {matches: results};
       }

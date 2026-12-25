@@ -86,7 +86,21 @@ def inventory(db, query="", offset=0):
             (query, offset),
         )
     ]
-    return dict(packages=names[:50], next_offset=offset + 50 if len(names) > 50 else None)
+    page = names[:50]
+    versions = {name: [] for name in page}
+    if page:
+        # Match the manifest as well as the package, retaining unversioned declarations.
+        placeholders = ",".join("?" for _ in page)
+        for name, version in db.execute(
+            f"""SELECT DISTINCT d.dst, substr(v.dst, length(d.dst) + 2) AS version
+                FROM edges d LEFT JOIN edges v ON v.path=d.path AND v.rel='requests_version'
+                  AND v.dst >= d.dst || '@' AND v.dst < d.dst || 'A'
+                WHERE d.rel='depends_on' AND d.dst IN ({placeholders})
+                ORDER BY d.dst, version IS NULL, version""",
+            page,
+        ):
+            versions[name].append(version)
+    return dict(packages=page, versions=versions, next_offset=offset + 50 if len(names) > 50 else None)
 
 
 def service_map(db, root, offset=0):

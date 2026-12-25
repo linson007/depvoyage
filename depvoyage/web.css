@@ -413,6 +413,13 @@ pre {
   padding: 14px;
   border-radius: 8px;
 }
+pre mark {
+  background: #fff0b8;
+  color: inherit;
+  box-decoration-break: clone;
+}
+.source-pages:empty { display: none; }
+.source-pages { justify-content: flex-start; }
 .skip-counts {
   max-height: 22rem;
   overflow: auto;
@@ -481,6 +488,8 @@ dialog::backdrop {
   }
   nav button {
     white-space: nowrap;
+    flex: none;
+    width: auto;
   }
   main {
     margin: 0;
@@ -638,6 +647,15 @@ nav button { margin: 2px 0; padding-block: 8px; }
 .test-file {
   background: #dcf4f4;
   color: #076462;
+}
+@media (min-width: 801px) and (max-height: 900px) {
+  aside { padding-block: 12px; }
+  nav small { margin: 10px 0 4px; }
+  nav button { margin: 0; padding-block: 6px; }
+}
+@media (max-width: 600px) {
+  .canvas:not(.large) svg { height: min(125vw, 480px); touch-action: pan-y; }
+  .canvas:not(.large) .controls { position: static; text-align: center; padding-bottom: 8px; }
 }
 .test-details {
   margin: 14px 0;

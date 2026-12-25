@@ -266,6 +266,10 @@ func f(){ c:=kafka.ReaderConfig{Topic:"paid"}; http.HandleFunc("GET /go",handler
     def test_dashboard(self):
         w = web.Workspace(self.home / "web")
         self.assertTrue(w.run("summary")["traces"])
+        for action in ("links", "api"):
+            edge = next(e for e in w.run(action) if e["relation"] == "handles")
+            review = w.run("file_review", args={k: edge[k] for k in ("path", "line", "digest")})
+            self.assertIn("/v1/orders/cancel", review["source"]["untrusted_lines"][0])
         self.assertTrue(
             w.run(
                 "plan_business_change",
@@ -282,6 +286,14 @@ func f(){ c:=kafka.ReaderConfig{Topic:"paid"}; http.HandleFunc("GET /go",handler
         self.assertTrue(path.exists())
         with self.assertRaises(ValueError):
             w.run("summary", key)
+
+    def test_dashboard_search_context(self):
+        w = web.Workspace(self.home / "web")
+        self.write("notes.py", "\n".join(f"value_{i} = {i}" for i in range(1, 15)))
+        key = w.run("add", value=str(self.root))["key"]
+        hit = w.run("search_code", key, args={"query": "value_9", "strategy": "literal"})["matches"][0]
+        self.assertEqual((hit["start"], hit["line"]), (7, 9))
+        self.assertEqual(hit["body"].splitlines()[2], "value_9 = 9")
 
     @unittest.skipUnless(installed("tree_sitter", "tree_sitter_kotlin"), "Kotlin grammar")
     def test_kotlin(self):

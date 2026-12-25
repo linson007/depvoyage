@@ -136,7 +136,7 @@ function edges(items) {
       .slice(0, 200)
       .map(
         (e) =>
-          `<details><summary>${esc(e.source)}　${badge(e.relation)}　${esc(e.target)}</summary><p>${esc(e.path)}:${esc(e.line)}</p>${e.body ? "<pre>" + esc(e.body) + "</pre>" : raw(e)}</details>`,
+          `<details><summary>${esc(e.source)}　${badge(e.relation)}　${esc(e.target)}</summary><p>${citation(e)}</p>${e.body ? "<pre>" + esc(e.body) + "</pre>" : raw(e)}</details>`,
       )
       .join("") || empty()
   );
@@ -172,7 +172,7 @@ function graph(items, large = false) {
   const groups = columns.map((col) =>
     [...nodes.values()].filter((n) => n.rank === col),
   );
-  const vertical = !large && preview?.narrow.matches;
+  const vertical = !large && matchMedia("(max-width: 600px)").matches;
   const w = vertical ? Math.max(...groups.map(g => g.length)) * 170 : columns.length * 186,
     h = vertical ? columns.length * 88 : Math.max(290, ...groups.map((g) => g.length * 96));
   groups.forEach((g, i) =>
@@ -337,7 +337,7 @@ function overview(items) {
       health +
         '<button class="list row" data-status="tests">Test files <span class="link">Browse tests →</span></button>' +
         "<p>Last indexed</p><b>" +
-        esc(new Date(s.last_completed_refresh).toLocaleString()) +
+        esc(s.last_completed_refresh ? new Date(s.last_completed_refresh).toLocaleString() : "Unavailable") +
         "</b><p>" +
         esc(info.coverage) +
         "</p>" +
@@ -479,7 +479,7 @@ function workspaces() {
       Object.entries(info.repos)
         .map(
           ([id, path]) =>
-            `<div class="list"><div class="row"><div><b>${esc(label(id))}</b><p>${esc(path)}</p></div><div><button data-open="${id}">Open</button> <button data-refresh="${id}">Reindex all</button> <button data-remove="${id}">Remove</button></div></div>${checkoutList(id)}</div>`,
+            `<div class="list"><div class="row"><div><b>${esc(label(id))}</b> ${id === key ? badge("Current workspace", "good") : ""}<p>${esc(path)}</p></div><div><button data-open="${id}">Open</button> <button data-refresh="${id}">Reindex all</button> <button data-remove="${id}">Remove</button></div></div>${checkoutList(id)}</div>`,
         )
         .join("") ||
         "<p>Start with the commerce demo or add your first local folder above.</p>",
@@ -508,7 +508,7 @@ function tools() {
               "</p>"
             : "<p>No active export in this index.</p>") +
             (key === "demo" || key === "shared"
-              ? "<p>Add a workspace to connect exports.</p>"
+              ? jump("repos", "Add a local workspace to import exports")
               : form(
                   provider,
                   '<label><input type="checkbox" name="attest" required> I verified this export matches these indexed files.</label>' +
@@ -542,6 +542,20 @@ function pager(offset, next, size) {
 
 function fileButton(file, title, line = 1) {
   return `<button class="link" data-file="${esc(file.path)}" data-digest="${esc(file.digest)}" data-line="${line}">${esc(title)}</button>`;
+}
+
+function citation(item) {
+  const label = item.path + ":" + item.line;
+  return item.digest && item.line > 0 && !item.path.startsWith("@")
+    ? fileButton(item, label, item.line) : esc(label);
+}
+
+function numberedLines(lines, start, target) {
+  return "<pre>" + lines.map((text, i) => {
+    const n = start + i;
+    const row = String(n).padStart(4) + "  " + esc(text);
+    return n === target ? "<mark>" + row + "</mark>" : row;
+  }).join("\n") + "</pre>";
 }
 
 function testBadge(file) {
@@ -627,7 +641,8 @@ function healthPage(r, section, query, offset) {
     "</div>" + support + reportTabs(titles, section) + panel(titles[section],
     `<p>${hints[section]}</p>` + form("filter",prompt("query","Filter paths",query,false),"Filter") +
     (rows || note(section==="changes" && !c.history ? "No history available. Reindex a local Git checkout with commits." : "No matching files in this view.")) +
-    pager(offset,r.next_offset,20) + `<p>${esc(r.scope)}</p>`, badge(r.total+" files"));
+    pager(offset,r.next_offset,20) + `<p>${esc(r.scope)}</p>`, badge(counted(r.total,"file")) +
+      (query ? `<button class="link" data-section="${section}">Clear filter</button>` : ""));
 }
 
 function architecturePage(r, section, query, offset) {
@@ -637,7 +652,8 @@ function architecturePage(r, section, query, offset) {
   const lane = (title, neighbors, total) => `<div><h3>${title} · ${total}</h3>${neighbors.map(unit).join("") || "<p>None indexed</p>"}</div>`;
   const contracts = u => u.contracts.map(c => `<div class="list">${badge(c.relation)} ${fileButton(c,c.target+" · "+c.path+":"+c.line,c.line)}</div>`).join("");
   const summary = u => `<strong>${esc(u.name)}</strong><small>${esc(u.owners.join(", ") || "No owner recorded")}</small>
-    <p>${counted(u.files,"file")} · ${counted(u.tests,"test file")}</p>${fileButton(u,u.path)}`;
+    <p>${counted(u.files,"file")} · ${counted(u.tests,"test file")}</p>${fileButton(u,u.path)}
+    <button class="link" data-folder="${esc(u.root)}">Browse ${u.root ? "folder" : "workspace"} files →</button>`;
   const first = r.items[0];
   const intro = panel(section==="guide" ? "Workspace guide" : "Explore by "+r.level,
     controls + `<p>${r.total} matches · ${r.links} links · ${r.clusters} connected groups across the workspace</p>${esc(r.scope)}`,
@@ -661,7 +677,8 @@ function comparePage() {
     form("compare",`<select aria-label="Repository" name="repository">${options}</select>` +
     '<label>Base<input name="base" list="branches" placeholder="Branch or commit" required></label>' +
     '<label>Head<input name="head" list="branches" value="HEAD" required></label>' +
-    '<datalist id="branches"></datalist>',"Compare revisions"));
+    '<datalist id="branches"></datalist>',"Compare revisions") +
+    '<button class="link" id="swap">Swap base and head</button>');
 }
 
 async function loadBranches() {
@@ -732,10 +749,13 @@ function reviewPage(data, offset, line) {
     ${impactBody(r, f.path)}
     <div class="row">${offset ? step(offset - 10, "← Previous") : ""}${r.next_offset != null ? step(r.next_offset, "Next →") : ""}</div>
     <h3>Indexed source preview</h3>
-    ${source ? "<pre>" + source.untrusted_lines.map((s, i) => String(i + line).padStart(4) + "  " + esc(s)).join("\n") + "</pre>" +
+    ${source ? numberedLines(source.untrusted_lines.slice(0,24), line, line) +
+      '<div class="row source-pages">' +
+      (line > 1 ? fileButton(f, "← Earlier lines", Math.max(1, line - 24)) : "") +
+      (source.untrusted_lines.length > 24 ? fileButton(f, "Later lines →", line + 24) : "") + "</div>" +
       (source.clipped ? "<p>Long lines clipped at 400 characters.</p>" : "") :
       "<p>Source was not retained for this file.</p>"}
-    ${data.symbols.items.length ? "<h3>Declarations</h3>"+symbolRows(data.symbols)+(data.symbols.next_offset ? jump("symbols","Browse more symbols") : "") : ""}
+    ${data.symbols.items.length ? "<h3>Declarations</h3>"+symbolRows(data.symbols)+(data.symbols.next_offset != null ? `<button data-symbols="${esc(f.path)}">Browse all declarations in this file →</button>` : "") : ""}
     ${data.companions.length ? "<h3>Often changed together</h3>"+data.companions.map(c => fileButton(c,c.path+" · "+c.commits+" commits")).join(" ") : ""}
     <details><summary>Recent commits · ${history.commits.length}</summary>
       ${commits || "<p>No history in this snapshot. Reindex a local Git checkout to refresh history.</p>"}</details>
@@ -753,7 +773,8 @@ function catalogPage(data, query, offset) {
   ).join("");
   return panel("Service catalog", form("filter", prompt("query", "Filter services", query, false), "Filter") +
     (items || empty()) + pager(offset, data.next_offset, 50),
-    badge(data.total + " services") + badge(data.unowned + " unowned", data.unowned ? "warn" : "good"));
+    badge(counted(data.total, "service")) + badge(data.unowned + " unowned", data.unowned ? "warn" : "good") +
+    (query ? jump("services","Clear filter") : ""));
 }
 
 function mapPage(data, offset) {
@@ -777,7 +798,8 @@ function mapPage(data, offset) {
   const local = r.own_service_evidence.map((f) =>
     fileButton(f, f.path + ":" + f.line + " · " + f.relation, f.line)
   ).join(" ");
-  return panel("Service dependencies", map + "<p>Arrows point from caller to provider. Select a service to explore its connections.</p>", jump("services", "Catalog")) +
+  return panel("Service dependencies", map + "<p>Arrows point from caller to provider. Select a service to explore its connections.</p>" +
+    `<button data-folder="${esc(data.root)}">Browse ${esc(data.root || "workspace")} files →</button>`, backToList("Catalog")) +
     panel("Impact coverage", (issues.length ? note(issues.join(" · "), "warn") : "") +
       (local ? `<p>Within this service · ${r.totals.own_service_files} files</p>${local}` : "") +
       `<p>${r.totals.services} other services · ${r.totals.teams} teams · ${r.totals.files} external files</p>` +
@@ -791,14 +813,17 @@ function packagesPage(data, query, offset) {
     const versions = Object.entries(data.services_by_version).map(([v, n]) =>
       `<div class="list row"><b>${esc(v)}</b>${badge(n + (n === 1 ? " service" : " services"))}</div>`).join("");
     const rows = data.usage.map((u) =>
-      `<button class="list row" data-filter="${esc(u.path)}"><span><b>${esc(u.service)}</b> · ${esc(u.owners.join(", ") || "No owner")}<br>${esc(u.path)}:${u.line}</span>${badge(u.version || "Unspecified")}</button>`).join("");
-    return panel(data.package, versions + "<p>" + esc(data.scope) + "</p>", jump("packages", "Inventory")) +
+      `<div class="list row"><span><b>${esc(u.service)}</b> · ${esc(u.owners.join(", ") || "No owner")}<br>${fileButton(u, u.path+":"+u.line, u.line)}</span>
+      ${badge(u.version || "Unspecified")}<button class="link" data-filter="${esc(u.path)}">Graph →</button></div>`).join("");
+    return panel(data.package, versions + "<p>" + esc(data.scope) + "</p>", backToList("Inventory")) +
       panel("Declarations", rows + pager(offset, data.next_offset, 50), badge(data.total));
   }
   return panel("Package inventory", form("filter", prompt("query", "Filter packages", query, false), "Filter") +
-    (data.packages.map((pkg) => `<button class="list row" data-package="${esc(pkg)}">${esc(pkg)}<span>Versions →</span></button>`).join("") ||
+    "<p>Declared versions and ranges from indexed manifests. Lock files may resolve to different versions.</p>" +
+    (data.packages.map((pkg) => `<button class="list row" data-package="${esc(pkg)}"><span>${esc(pkg)}</span>
+      <span>${data.versions[pkg].map(v => badge(v || "Unspecified")).join(" ")} →</span></button>`).join("") ||
       "<p>No matching package declarations. Include dependency manifests in the index.</p>") +
-    pager(offset, data.next_offset, 50));
+    pager(offset, data.next_offset, 50), query ? jump("packages","Clear filter") : "");
 }
 
 function freshnessPage(data) {
@@ -817,14 +842,22 @@ function freshnessPage(data) {
     (key === "shared" ? "<p>Read-only snapshot. Reload to see the latest local sync.</p>" :
       "<p>To inspect a synchronized graph, start the dashboard with <code>depvoyage web --graph /path/to/graph.sqlite</code>.</p>"),
     '<button data-page="freshness">Reload status</button>') +
-    panel("Repository freshness", rows || "<p>No repository records in this index.</p>",
+    panel("Repository freshness", (rows || "<p>No Git repository records in this index. See Overview for indexed folders.</p>") +
+      (key === "shared" ? jump("services","Inspect services") : jump("repos","Manage and reindex workspaces")),
       badge(data.repositories.length + " repositories") + badge(gaps + " need attention", gaps ? "bad" : "good"));
 }
 
-let currentFilter = "", currentDetail = false;
+const backToList = title => `<button class="link" data-list>← ${title}</button>`;
+let currentFilter = "", currentDetail = false, currentOffset = 0, listPosition;
 async function render(id = "home", filter = "", offset = 0, detail = false) {
+  if (!detail) listPosition = null;
+  else if ((id === "packages" || id === "services") && !currentDetail)
+    listPosition = {filter: currentFilter, offset: currentOffset};
+  const pathFields = id === "links" && page === "links" && $("#path")
+    ? new FormData($("#path")) : null;
   currentFilter = filter;
   currentDetail = detail;
+  currentOffset = offset;
   const token = ++serial;
   page = id;
   $("#error").textContent = "";
@@ -881,7 +914,8 @@ async function render(id = "home", filter = "", offset = 0, detail = false) {
               ),
               "Filter",
             ) +
-              (id === "links" ? graph(items, true) : "") +
+              (filter ? jump(id, "Clear filter") : "") +
+              (id === "links" && items.length ? graph(items, true) : "") +
               (items.length > 200
                 ? note("Showing 200 results. Filter to narrow the list.")
                 : "") +
@@ -892,7 +926,7 @@ async function render(id = "home", filter = "", offset = 0, detail = false) {
     body =
       panel(
         "Trace a path",
-        form(
+        "<p>Select a graph node to set either endpoint, or enter IDs below.</p>" + form(
           "path",
           prompt("node", "Start node ID") +
             prompt("end", "End node ID") +
@@ -904,8 +938,9 @@ async function render(id = "home", filter = "", offset = 0, detail = false) {
       body;
   if (id === "compare") body = comparePage();
   if (id === "symbols") {
-    const r = await api("list_symbols", {offset,limit:25,...(filter ? {query:filter} : {})});
-    body = panel("Declarations", form("filter",prompt("query","Function or class name",filter,false),"Search") +
+    const r = await api("list_symbols", {offset,limit:25,...(filter ? {query:filter} : {}),...(detail ? {path:detail} : {})});
+    body = panel("Declarations", (detail ? "<p>In <b>"+esc(detail)+"</b></p>" : "") +
+      form("filter",prompt("query","Function or class name",filter,false),"Search") +
       (symbolRows(r) || empty()) + pager(offset,r.next_offset,25), jump("symbols","Reset"));
   }
   if (id === "health" || id === "architecture") {
@@ -933,7 +968,10 @@ async function render(id = "home", filter = "", offset = 0, detail = false) {
   if (id === "repos") body = workspaces();
   if (id === "tools") body = tools();
   if (id === "search")
-    body = panel(
+    body = !info.status.native.source_search
+      ? panel("Source search unavailable", "<p>This index has no searchable source. Browse indexed paths or declarations instead.</p>" +
+        jump("files","Find files") + jump("symbols","Find symbols"))
+      : panel(
       "Search code",
       form(
         "search",
@@ -973,7 +1011,8 @@ async function render(id = "home", filter = "", offset = 0, detail = false) {
         .slice(0, 100)
         .map(
           (t, i) =>
-            `<button class="list row" data-trace="${i}">${badge(t.environment)} <code>${esc(t.trace)}</code> ${t.records} records →</button>`,
+            `<button class="list row" data-trace="${i}">${badge(t.environment)} <code>${esc(t.trace)}</code>
+            ${esc(new Date(t.latest / 1e6).toISOString())} · ${counted(t.records,"record")} →</button>`,
         )
         .join("") ||
         "<p>No indexed traces. Add normalized .incident.jsonl files under your repository folder and reindex.</p>",
@@ -995,7 +1034,16 @@ async function render(id = "home", filter = "", offset = 0, detail = false) {
       : "") +
     body +
     '<div id="results"></div>';
+  if (pathFields) {
+    for (const [name,value] of pathFields) $("#path").elements.namedItem(name).value = value;
+  }
   if ($("#compare select")) {
+    $("#swap").onclick = () => {
+      const base = $("#compare [name=base]"), head = $("#compare [name=head]");
+      [base.value, head.value] = [head.value, base.value];
+      $("#results").replaceChildren();
+      $("#error").textContent = "";
+    };
     $("#compare").oninput = () => $("#results").replaceChildren();
     $("#compare select").onchange = () => {
       $("#results").replaceChildren();
@@ -1008,7 +1056,8 @@ async function render(id = "home", filter = "", offset = 0, detail = false) {
   if (preview) preview.prepare(id);
   else followJobs();
   wireGraph();
-  if (id === "search") $("form input").focus();
+  if (id === "search") $("#search input")?.focus();
+  if (!preview) window.scrollTo(0, 0);
 }
 function fail(err) {
   $("#error").textContent = err.message;
@@ -1025,14 +1074,24 @@ document.onkeydown = (e) => {
     e.preventDefault();
     render("search").catch(fail);
   }
-  if (e.key === "Enter" && e.target.matches("[data-node]"))
+  if (["Enter"," "].includes(e.key) && e.target.matches("svg [data-node]")) {
+    e.preventDefault();
     e.target.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  }
 };
-let lastPaths;
+let lastPaths, requestId = 0;
+document.addEventListener("input", (e) => {
+  const form = e.target.form;
+  if (!form || !["search","impact","changed","path"].includes(form.id)) return;
+  requestId++;
+  $(form.id === "path" ? "#pathResult" : "#results").replaceChildren();
+  $("#error").textContent = "";
+});
 async function checkFiles(paths, offset = 0) {
   const token = serial;
+  const request = requestId;
   const r = await api("impact_summary", {paths, offset, limit: 10});
-  if (token !== serial) return;
+  if (token !== serial || request !== requestId) return;
   lastPaths = paths;
   const step = (pos, label) => `<button data-changed="${pos}">${label}</button>`;
   $("#results").innerHTML = panel("File impact",
@@ -1074,18 +1133,30 @@ document.onclick = async (e) => {
       return;
     }
     if (d.page) await render(d.page);
+    if ("list" in d) await render(page, listPosition?.filter, listPosition?.offset);
+    if (d.endpoint) {
+      const input = $("#path").elements.namedItem(d.endpoint);
+      input.value = d.value;
+      input.dispatchEvent(new Event("input", {bubbles:true}));
+      dialog.close();
+      input.focus();
+    }
+    if (d.symbols) await render("symbols", "", 0, d.symbols);
     if (d.section) await render(page,"",0,d.section);
     if (d.unit) await render("architecture",d.unit,0,currentDetail);
-    if ("changed" in d) await checkFiles(lastPaths, Number(d.changed));
+    if ("changed" in d) {
+      requestId++;
+      await checkFiles(lastPaths, Number(d.changed));
+    }
     if ("folder" in d) await render("files", {folder: d.folder});
     if ("status" in d) await render("files", {status: d.status});
     if ("file" in d) {
-      const methodLink = b.closest(".test-details");
+      const showSource = b.closest(".test-details, .source-pages") || Number(d.line) > 1;
       const line = Number(d.line || 1), offset = Number(d.start || 0);
       const review = await api("file_review", {path: d.file, line, offset, digest: d.digest || null});
       if (token !== serial) return;
       showDetail(reviewPage(review, offset, line));
-      if (methodLink) $(".file-review pre")?.scrollIntoView({block:"center"});
+      if (showSource) $(".file-review mark")?.scrollIntoView({block:"center"});
     }
     if ("service" in d) await render("services", d.service, 0, true);
     if ("package" in d) await render("packages", d.package, 0, true);
@@ -1145,20 +1216,25 @@ document.onclick = async (e) => {
         esc(d.node) +
         '">Focus graph</button> <button data-copy="' +
         esc(d.node) +
-        '">Copy node ID</button>');
+        '">Copy node ID</button>' +
+        ($("#path") ? ` <button data-endpoint="node" data-value="${esc(d.node)}">Use as start</button>
+          <button data-endpoint="end" data-value="${esc(d.node)}">Use as end</button>` : ""));
     }
     if (d.trace) {
+      const request = ++requestId;
       const { trace, environment } = info.traces[d.trace],
         r = await api("diagnose_incident", { trace, environment });
-      if (token !== serial) return;
+      if (token !== serial || request !== requestId) return;
       $("#results").innerHTML = panel(
         "Trace timeline",
-        limited(r) +
+        `<p>${esc(environment)} · <code>${esc(trace)}</code></p><p>${esc(r.scope)}</p>` + limited(r) +
+          r.analysis.findings.map(f => `<div class="list"><b>${esc(f.service)} · ${esc(f.cause || "Cause uncertain")}</b>
+            <p>${esc(f.explanation)}</p><p>Next check · ${esc(f.next_check)}</p></div>`).join("") +
           r.evidence
             .map(
               (f, i) =>
                 '<div class="list">' +
-                badge(f.service) +
+                `<time>${esc(new Date(f.at / 1e6).toISOString())}</time> ` + badge(f.service) +
                 " " +
                 esc(f.kind) +
                 " · " +
@@ -1173,11 +1249,12 @@ document.onclick = async (e) => {
             .join("") +
           r.reconciliation
             .flatMap((a) => a.callers)
-            .map((f) => "<p>Caller · " + esc(f.path) + ":" + f.line + "</p>")
+            .map((f) => "<p>Caller · " + citation(f) + "</p>")
             .join("") +
           more(r),
         badge(r.analysis.status),
       );
+      $("#results").scrollIntoView({block:"nearest"});
     }
   } catch (err) {
     if (d.file && dialog.open) dialog.close();
@@ -1192,6 +1269,7 @@ document.onsubmit = async (e) => {
   e.preventDefault();
   const f = e.target,
     id = f.id,
+    request = ++requestId,
     token = serial,
     a = Object.fromEntries(new FormData(f)),
     btn = f.querySelector("button"),
@@ -1200,6 +1278,7 @@ document.onsubmit = async (e) => {
   btn.textContent = id === "add" ? "Indexing…" : "Working…";
   $("#error").textContent = "";
   $("#results").innerHTML = "";
+  if (id === "path") $("#pathResult").replaceChildren();
   try {
     if (id === "add") {
       const r = await api("start_add", {repos_only: a.scope === "git"}, a.path);
@@ -1238,7 +1317,7 @@ document.onsubmit = async (e) => {
     }
     if (id === "path") {
       const r = await api("find_path", a);
-      if (token !== serial) return;
+      if (token !== serial || request !== requestId) return;
       $("#pathResult").innerHTML = panel(
         r.path_found ? "Path found" : "No path found in this search",
         limited(r) +
@@ -1249,7 +1328,7 @@ document.onsubmit = async (e) => {
     }
     if (id === "search") {
       const r = await api("search_code", { ...a, limit: 25 });
-      if (token !== serial) return;
+      if (token !== serial || request !== requestId) return;
       $("#results").innerHTML = panel(
         "Search results",
         limited(r) +
@@ -1260,9 +1339,8 @@ document.onsubmit = async (e) => {
                 esc(m.path) +
                 ":" +
                 m.line +
-                "</b> " + fileButton(m, "Review impact", m.line) + "<pre>" +
-                esc(m.body) +
-                "</pre></div>",
+                "</b> " + fileButton(m, "Open file", m.line) +
+                numberedLines(m.body.split("\n"), m.start, m.line) + "</div>",
             )
             .join("") || empty()),
       );
@@ -1275,7 +1353,7 @@ document.onsubmit = async (e) => {
           .map((s) => s.trim())
           .filter(Boolean),
       });
-      if (token !== serial) return;
+      if (token !== serial || request !== requestId) return;
       $("#results").innerHTML = panel(
         "Change review",
         limited(r) +
@@ -1295,7 +1373,7 @@ document.onsubmit = async (e) => {
       );
     }
   } catch (err) {
-    fail(err);
+    if (request === requestId && (token === serial || ["filter","files","import"].includes(id))) fail(err);
   } finally {
     btn.disabled = false;
     btn.textContent = old;

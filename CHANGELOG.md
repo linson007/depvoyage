@@ -1,5 +1,11 @@
 # Project updates
 
+## v0.10.3 · Dashboard navigation and package versions · 25 December 2026
+
+- See declared dependency versions in [Packages](README.md#open-the-local-dashboard), open the manifest and return to the filtered inventory. Restart the dashboard to use these changes with an existing index.
+- Open indexed files from API entries and incident callers, read the next source lines and search declarations within one file. Code search shows numbered context around each match.
+- Browse folders from architecture and service maps, select graph endpoints from nodes and swap Git revisions. Editing a search, path or impact request clears its previous result.
+
 ## v0.10.2 · Spring Java test discovery · 25 December 2026
 
 - [Browse test files](README.md#find-tests-in-a-spring-java-project) in the dashboard, CLI and MCP. Inspect JUnit annotations and method lines, and review Java test helpers separately.
