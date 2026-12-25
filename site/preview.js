@@ -171,7 +171,8 @@ window.commercePreview = (() => {
           t.trace === args.trace && t.environment === args.environment)];
       case "plan_business_change": {
         const conditions = Array.isArray(args.conditions) ? args.conditions : [];
-        const plan = data.plans.find(plan => plan.conditions.join() === conditions.join());
+        const plan = [...data.plans, ...data.unmapped].find(plan =>
+          plan.requirement === args.requirement && plan.conditions.join() === conditions.join());
         if (!plan) throw Error("Choose a sample order condition.");
         return plan;
       }
@@ -218,16 +219,8 @@ window.commercePreview = (() => {
     return select;
   }
 
-  let menu;
   function prepare(id) {
-    if (!menu) {
-      const buttons = [...document.querySelectorAll("nav button")];
-      menu = choices("view", "Dashboard section", buttons.map(b => [b.dataset.page, b.textContent]));
-      menu.id = "sections";
-      menu.onchange = () => buttons[menu.selectedIndex].click();
-      document.querySelector("aside").prepend(menu);
-    }
-    menu.value = id;
+    const menu = document.querySelector("#sections");
     const url = new URL(host.location.href);
     if (id === "home") url.searchParams.delete("view");
     else url.searchParams.set("view", id);
@@ -263,14 +256,13 @@ window.commercePreview = (() => {
       field.replaceWith(select);
     }
     if (id === "impact") {
-      const requirement = document.querySelector("#impact-requirement");
-      requirement.value = data.plans[0].requirement;
-      requirement.readOnly = true;
+      const requirement = choices("requirement", "Sample proposal",
+        [data.plans[0], data.unmapped[0]].map(p => [p.requirement, p.requirement]));
       const conditions = choices("conditions", "Order conditions",
         data.plans.map(p => [p.conditions.join(","), p.conditions.join(", ").replaceAll("_", " ") || "No conditions"]));
       const paths = choices("paths", "Sample changed files",
         data.changes.map(c => [c.paths.join("\n"), c.paths.join(" + ")]));
-      for (const [field, select] of [["impact-conditions", conditions], ["impact-paths", paths]]) {
+      for (const [field, select] of [["impact-requirement", requirement], ["impact-conditions", conditions], ["impact-paths", paths]]) {
         select.id = field;
         select.onchange = null;
         select.removeAttribute("aria-label");

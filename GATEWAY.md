@@ -73,6 +73,8 @@ The service binds to 127.0.0.1 unless you pass `--host`. It accepts 32 concurren
 
 This stateless [MCP HTTP transport](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports) accepts JSON requests with Accept listing both application/json and text/event-stream. It supports version 2025-06-18, JSON responses and 202 for accepted notifications. GET streams are disabled. [Resource discovery](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization) points to the configured issuer. Verify user revocation, key rollover and audit availability with the actual proxy and identity provider before rollout.
 
+Impact responses summarize visible parse errors and compiler gaps separately from traversal. `analysis.working_tree` remains `unchecked`. Gateway reads never check files on the operator’s disk. Local and remote views can differ with folder grants. For a required release decision, check the complete declared scope on the trusted query host with the [governance gate](architecture/ENTERPRISE.md#enforce-the-release-policy). Upgrade and restart clients and servers for the additional fields. Older gateways may lack timestamps or file membership detail.
+
 ## Limit tools and check service health
 
 A UID or federated subject may keep its existing folder array for all tools or use an object like this one.

@@ -164,7 +164,11 @@ It prints a report and posts nothing unless you pass `--post owner/repository#nu
 
 The report covers what static analysis can see. An empty report does not mean a change is safe.
 
-With `--gate`, the command exits 2 for an unknown starting point, incomplete traversal, stale repositories in the impact set, changed files with parse errors, parse errors in reached services or missing owners. Unresolved calls across the whole graph are advisory. Without the flag, the same gaps appear in the report.
+With `--gate`, the command exits 2 for an unknown starting point, incomplete traversal, stale repositories in the impact set, changed files with parse errors, parse errors anywhere in the visible graph queried for impact or missing owners. A broken subscriber can lose its only edge. This wider parse check can also hold on unrelated failures. Unresolved calls, compiler diagnostics and aggregate count limitations remain advisory here. Without the flag, the same gaps appear in the report.
+
+Review the visible parse errors before upgrading a required PR job. Use the [separate governance gate](#enforce-the-release-policy) with an explicit release inventory for release decisions. A scoped PR result cannot establish complete inventory coverage.
+
+A unique route that retains the same service boundary, method and normalized path appears under `route_moves`. Ambiguous matches remain candidates for review. Large local PRs read a single graph snapshot and merge affected paths across batches. With `nodes` grouped by service, `impact_summary` accepts `detail="files"` and returns whole `member_paths` lists within a 2,048-path page budget. Remote PRs use the aggregate interface for compatibility. When a repeated group lacks identities, its `files` count is a lower bound marked `files_lower_bound`. Retry if the graph timestamp changes between pages.
 
 ## Check expected revisions
 
@@ -204,7 +208,7 @@ Run `depvoyage web --graph graph.sqlite` as the operator. Choose **Enterprise re
 
 For each displayed consumer, select a status and record the owner decision or test reference. The progress count requires both **Verified** and nonempty evidence. These entries are operator notes. They do not run tests or grant approval.
 
-Choose **Save notes** before changing inputs, rerunning or leaving. **Restore notes** checks the path set, environment, sequence, age policy, repository rows and listed consumers. A changed snapshot may require a new review. The downloaded JSON is editable and unauthenticated. Verify its contents independently. Keep it and the separately downloaded Markdown private. Neither download changes the graph or shares data with other operators.
+Choose **Save notes** and **Download Markdown** separately. Rerunning or leaving with unsaved work prompts for confirmation. Cancel to keep editing. A failed rebuild leaves the previous draft available. **Restore notes** checks the path set, environment, sequence, age policy, repository rows and listed consumers. A changed snapshot may require a new review. The downloaded JSON is editable and unauthenticated. Verify its contents independently. Keep it and the separately downloaded Markdown private. Neither download changes the graph or shares data with other operators.
 
 ## Administer a shared review
 

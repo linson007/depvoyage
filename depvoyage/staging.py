@@ -10,6 +10,7 @@ from concurrent.futures import ProcessPoolExecutor
 from tempfile import TemporaryFile
 
 from depvoyage import engine, worktrees
+from depvoyage.relations import families
 
 
 def owner(path, checkouts):
@@ -60,45 +61,6 @@ def prepare_file(root, path, previous):
     if digest == previous:
         return None
     return digest, engine.parse_file(path, data)
-
-
-def families(roles, relations):
-    """Invalidate joins on both removal and insertion of their input facts."""
-    result = set()
-    for role in roles:
-        if role.startswith("rpc_"):
-            result.add("rpc")
-        if role.startswith("kit_") or role == "deploy_host":
-            result.add("go")
-        if role.startswith("deploy_"):
-            result.add("deployment")
-        if role in (
-            "definition",
-            "reexport",
-            "py_calls",
-            "alias_definition",
-            "package_definition",
-            "imports_symbol",
-            "py_receiver",
-            "type_check",
-            "py_argument",
-            "py_result",
-        ):
-            result.add("python")
-        if role == "http_route":
-            result.update(("http", "spring"))
-        if role.startswith("svc_") or role == "deploy_selector":
-            result.update(("http", "topics"))
-    for rel in relations:
-        if rel.startswith("calls_") or rel in ("handles", "context_path"):
-            result.add("http")
-        if rel in ("handles", "context_path", "application_name"):
-            result.add("spring")
-        if rel in ("application_name", "resolves_to", "feign_calls", "webclient_calls"):
-            result.add("http")
-        if rel in ("publishes", "consumes", "resolves_to", "reads_table", "writes_table", "defines_table"):
-            result.add("topics")
-    return result
 
 
 class Stage:

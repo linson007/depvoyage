@@ -218,10 +218,23 @@ class Catalog:
         self.cached[folder] = result
         return result
 
+    @staticmethod
+    def ancestors(path):
+        folder = path if path.endswith("/") else path.rpartition("/")[0] + ("/" if "/" in path else "")
+        while folder:
+            yield folder
+            folder = folder[:-1].rpartition("/")[0]
+            if folder:
+                folder += "/"
+        yield ""
+
     def entry(self, path):
         """The most specific declaration wins."""
-        found = [p for p in self.declared_paths if path.startswith(p)]
-        return self.declared_paths[max(found, key=len)] if found else None
+        if self.declared_paths:
+            for folder in self.ancestors(path):
+                if folder in self.declared_paths:
+                    return self.declared_paths[folder]
+        return None
 
     def root(self, path):
         """Return the prefix that identifies one service."""
@@ -263,8 +276,8 @@ class Catalog:
                 sites.extend(self.owner_sites["svc_declared", row["path"]])
             return [row["owner"]], "registry"
         # The last matching rule in the closest file wins, including an empty owner list.
-        for base in sorted((b for b in self.rules if path.startswith(b)), key=len, reverse=True):
-            for rule, owners, source, line in reversed(self.rules[base]):
+        for base in self.ancestors(path) if self.rules else ():
+            for rule, owners, source, line in reversed(self.rules.get(base, ())):
                 if pattern(rule).fullmatch(path[len(base) :]):
                     if owners:
                         if sites is not None:

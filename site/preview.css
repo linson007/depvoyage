@@ -1,4 +1,4 @@
-#sections, header[hidden] { display: none; }
+header[hidden] { display: none; }
 aside { padding: 4px 12px 12px; }
 nav button { padding-block: 8px; margin: 2px 0; }
 nav small { margin-top: 12px; }
@@ -23,8 +23,6 @@ nav small { margin-top: 12px; }
 }
 @media (max-width: 800px) {
   aside { display: block; padding: 8px; }
-  nav { display: none; }
-  #sections { display: block; margin: 0; font-weight: 600; }
   #content { padding: 12px; }
   .large svg { height: 340px; }
   .legend { gap: 8px; }

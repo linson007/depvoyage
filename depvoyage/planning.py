@@ -192,6 +192,37 @@ def review_tasks(relationships, owners):
     return tasks
 
 
+def discovery_leads(db, requirement, mode):
+    """Offer pointers for an unmapped request without making a policy inference."""
+    from depvoyage.context import locate_code
+    from depvoyage.graph import terms
+
+    if not terms(requirement):
+        return []
+    result = locate_code(db, requirement, mode=mode, limit=5)
+    leads = []
+    for match in result["matches"]:
+        lead = {key: match[key] for key in ("path", "line", "digest")}
+        if (
+            "native" in match.get("sources", ())
+            and len(requirement) <= 480
+            and len(requirement.splitlines()) == 1
+        ):
+            routes = db.execute(
+                "SELECT dst,line FROM edges WHERE path=? AND rel='handles' AND dst GLOB 'route:*' LIMIT 2",
+                (match["path"],),
+            ).fetchall()
+            if len(routes) == 1 and len(routes[0][0]) <= 486:
+                route, lead["line"] = routes[0]
+                lead["mapping_draft"] = {
+                    "source": "capability:" + requirement.strip(),
+                    "relation": "implements",
+                    "target": route,
+                }
+        leads.append(lead)
+    return leads
+
+
 def plan_business_change(
     db,
     requirement,
@@ -301,6 +332,11 @@ def plan_business_change(
             actions.append("Verify field coverage with contract owners.")
     if not result["matches"]:
         actions.append("Map the requirement to a visible capability before estimating impact.")
+        result["discovery"] = discovery_leads(db, requirement, mode)
+        if result["discovery"]:
+            actions.append(
+                "Verify suggested files with file_at and check impact_summary. Review any draft mapping before adding it."
+            )
     if result["truncated"] or result["coverage"]["native"]["parse_errors"]:
         actions.append("Resolve coverage gaps and inspect omitted paths.")
     if not endpoints:
@@ -377,6 +413,15 @@ def investigate_change(db, requirement, conditions=(), capability=None, token_bu
         add(dict(endpoint=url, status=decision["status"], proofs=proofs))
     for action in plan["actions"]:
         add(dict(action=action))
+    for lead in plan.get("discovery", []):
+        add(
+            {
+                "candidate_file": lead["path"],
+                "line": lead["line"],
+                "digest": lead["digest"],
+                "verified_policy": False,
+            }
+        )
     for owner in plan["owners"]:
         add(dict(entity=owner["entity"], owner=owner["owner"], proof=cite(evidence[owner["citation"]])))
     for f in evidence:

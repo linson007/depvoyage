@@ -12,9 +12,9 @@ Teams and Enterprise are both free and open source. These steps configure Teams 
 
 ## Review an indexed change
 
-Check `depvoyage serve --help` for `--compact`. Use it only when a smaller local tool set is requested. It still gives the agent access to the selected index. Keep the default for specialist tools. Check the connected client's tool list before using new features.
+For a new local change-review client, append `--compact` to the init or connect command below if that command lists it in `--help`. Preserve any existing profile. It still gives the agent access to the selected index. Keep the default for specialist tools. Check the connected client's tool list before using new features.
 
-When asked to review files, call `index_status`, then `list_files` if available. Pass exact indexed paths to `impact_summary` using `path` for one file or `paths` for up to 100 files when supported. Report unknown paths, incomplete results and unresolved calls. Verify citations with `file_at` using the returned digest as `revision_id`. Distinguish suggested tests from tests actually run.
+When asked to review files, call `index_status`, then `list_files` if available. Pass exact indexed paths to `impact_summary` using `path` for one file or `paths` for up to 100 files when supported. Inspect `analysis.indexed_at`, `analysis.working_tree`, `analysis.enabled_compilers` and `analysis.warnings` when available. Report unknown paths, incomplete results, visible parse errors even outside reached services, compiler gaps and unresolved calls. A complete traversal only covers indexed relationships. For an unchecked working tree, report that limitation and refresh an authorized managed workspace after edits. Verify citations with `file_at` using the returned digest as `revision_id`. Distinguish suggested tests from tests actually run.
 
 ## Choose the index scope
 

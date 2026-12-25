@@ -202,6 +202,7 @@ function render(page) {
       `<h2 id="compact-mode">Compact mode</h2>
       <p>Run
       <code>depvoyage serve --workspace shop --compact</code> with your workspace name.
+      Use <code>depvoyage connect --workspace shop --compact --print</code> to preview the configuration.
       The local stdio server exposes only these ${compact.length} tools. It retains access to the selected index.
       Use <a href="gateway.html">gateway grants</a> to restrict access.</p>
       <p>${compactLinks.join(" · ")}</p>
@@ -226,10 +227,11 @@ for (const page of catalog) {
 // Reuse the shipped dashboard UI with read-only data from the built-in sample.
 const demo = execFileSync("python3", ["-m", "scripts.dashboard_demo"], { cwd: "..", encoding: "utf8" });
 writeFileSync("dist/commerce.js", "window.commerceData=" + demo + ";");
-for (const name of ["web.css", "web.js"]) copy("../depvoyage/" + name, name);
+for (const name of ["web.css", "web.review.js", "web.js"]) copy("../depvoyage/" + name, name);
 for (const name of ["preview.css", "preview.js"]) copy(name, name);
 const workspace = read("depvoyage/web.html")
   .replace("<head>", `<head><meta name="robots" content="noindex"><meta http-equiv="Content-Security-Policy" content="connect-src 'none'">`)
+  .replace('src="/web.review.js"', `src="web.review.js?v=${rev}"`)
   .replace('href="/web.css"', `href="web.css?v=${rev}"`)
   .replace('<script defer src="/web.js"></script>', `<link rel="stylesheet" href="preview.css?v=${rev}">
     <script defer src="commerce.js?v=${rev}"></script>

@@ -48,7 +48,9 @@ def check(directory):
 
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
-        venv.create(root / "env", with_pip=True)
+        # A copied macOS standalone executable can no longer resolve its
+        # interpreter-relative libpython. Match the platform's venv CLI.
+        venv.create(root / "env", with_pip=True, symlinks=sys.platform == "darwin")
         binary = root / "env/bin"
         env = {k: v for k, v in os.environ.items() if k not in {"PYTHONPATH", "PYTHONHOME"}}
 
@@ -74,7 +76,7 @@ from importlib.resources import files
 from importlib.metadata import version
 import depvoyage
 assert depvoyage.__version__ == version('depvoyage')
-for asset in ('web.html', 'web.css', 'web.js', 'web.portal.js', 'web.portal.html', 'sample.jsonl', 'sample.incident.jsonl', 'dashboard.html', 'compiler/analyze.cjs', 'compiler/AnalyzeJava.java',
+for asset in ('web.html', 'web.css', 'web.js', 'web.review.js', 'web.portal.js', 'web.portal.html', 'sample.jsonl', 'sample.incident.jsonl', 'dashboard.html', 'compiler/analyze.cjs', 'compiler/AnalyzeJava.java',
               'compiler/analyze_go.go', 'compiler/package-lock.json', 'compiler/package.json'):
     assert files('depvoyage').joinpath(asset).is_file(), asset
 """,

@@ -11,7 +11,7 @@ import sqlite3
 import subprocess
 import threading
 import webbrowser
-from contextlib import closing
+from contextlib import closing, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -19,12 +19,12 @@ from tempfile import TemporaryDirectory
 from depvoyage import (
     dashboard_browse,
     dashboard_catalog,
-    insights,
     dashboard_search,
     dashboard_views,
     engine,
     folders,
     graph,
+    insights,
     jobs,
     onboarding,
     worktrees,
@@ -114,6 +114,7 @@ def summary(db, path, *, overview=True, trace_details=False):
 
 class Workspace:
     def __init__(self, home, demo=True, *, progress=None, shared=None, review_state=None):
+        self.reader = None
         self.shared = shared
         self.review_state = review_state
         self.progress = progress
@@ -269,6 +270,69 @@ class Workspace:
             lock.close()
             raise
 
+    def preview_scope(self, value, args) -> dict:
+        root = Path(value).expanduser()
+        if not root.is_absolute():
+            raise ValueError("Enter the full folder path.")
+        root = onboarding.root_for(root)
+        saved = next((k for k, v in self.catalog_entries().items() if v == str(root)), None)
+        scope = (self.selection(saved) if saved else None) or {}
+        if args.get("repos_only"):
+            scope = {"repos_only": True}
+        only = folders.selected(root, scope)
+        skipped = engine.skipped_counts()
+        skip = engine.SKIP.union(scope.get("exclude", ()))
+        samples = []
+        count = 0
+        previous = self.workspace_details(saved).get("worktrees", {}) if saved else {}
+        trees = worktrees.plan(root, skip, only, previous)
+        sources = (
+            source
+            for name in sorted(worktrees.roots(trees))
+            for source in engine.sources(
+                root, skipped, skip, only=only, inactive=worktrees.excluded(trees), subtree=root / name
+            )
+        )
+        for source in sources:
+            if source.is_symlink() or not source.is_file():
+                continue
+            count += 1
+            if len(samples) < 10:
+                samples.append(str(source.relative_to(root)))
+        return dict(
+            count=count,
+            repositories=sorted(trees),
+            examples=samples,
+            skipped=skipped,
+            exclude=sorted(skip),
+            only=sorted(only) if only is not None else None,
+        )
+
+    def change_review(self, db, key, args) -> dict:
+        from depvoyage import change_report
+
+        engine.require_current_index(db)
+        manifest = args.get("manifest")
+        if key == "shared" and db.execute("SELECT 1 FROM metadata WHERE key='hub_synced_at'").fetchone():
+            if not isinstance(manifest, str) or not manifest.strip():
+                raise ValueError("Paste the expected repository manifest for Enterprise review.")
+        elif manifest is not None:
+            raise ValueError("Open a synchronized graph to check repository revisions.")
+        root = Path(self.repos[key]) if key in self.repos else None
+        report = change_report.build(db, args["paths"], manifest, root=root)
+        markdown = change_report.markdown(report, provenance=args.get("provenance"))
+        return {"report": report, "markdown": markdown}
+
+    @contextmanager
+    def read_snapshot(self, path, action):
+        if self.reader and action in ("browse", "summary"):
+            with self.reader.snapshot(path) as snapshot:
+                yield snapshot
+        else:
+            with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+                db.execute("BEGIN")
+                yield db, {}
+
     def _run(self, action, key, value, args):
         if key == "shared" and (
             not self.shared
@@ -282,42 +346,7 @@ class Workspace:
         if action == "cancel":
             return jobs.cancel(self.home, key, value)
         if action == "preview_scope":
-            root = Path(value).expanduser()
-            if not root.is_absolute():
-                raise ValueError("Enter the full folder path.")
-            root = onboarding.root_for(root)
-            saved = next((k for k, v in self.catalog_entries().items() if v == str(root)), None)
-            scope = (self.selection(saved) if saved else None) or {}
-            if args.get("repos_only"):
-                scope = {"repos_only": True}
-            only = folders.selected(root, scope)
-            skipped = engine.skipped_counts()
-            skip = engine.SKIP.union(scope.get("exclude", ()))
-            samples = []
-            count = 0
-            previous = self.workspace_details(saved).get("worktrees", {}) if saved else {}
-            trees = worktrees.plan(root, skip, only, previous)
-            sources = (
-                source
-                for name in sorted(worktrees.roots(trees))
-                for source in engine.sources(
-                    root, skipped, skip, only=only, inactive=worktrees.excluded(trees), subtree=root / name
-                )
-            )
-            for source in sources:
-                if source.is_symlink() or not source.is_file():
-                    continue
-                count += 1
-                if len(samples) < 10:
-                    samples.append(str(source.relative_to(root)))
-            return dict(
-                count=count,
-                repositories=sorted(trees),
-                examples=samples,
-                skipped=skipped,
-                exclude=sorted(skip),
-                only=sorted(only) if only is not None else None,
-            )
+            return self.preview_scope(value, args)
         if action in ("summary", "import", "compare", "branches", "compare_source", "remove_export"):
             self.repos = self.catalog_entries()
         if key not in ("demo", "shared") and key not in self.repos:
@@ -394,50 +423,9 @@ class Workspace:
                     expected=args.get("artifact"),
                     generation=args.get("generation"),
                 )
-        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
-            db.execute("BEGIN")
+        with self.read_snapshot(path, action) as (db, cache):
             if action == "change_review":
-                from depvoyage import change_report
-
-                engine.require_current_index(db)
-                manifest = args.get("manifest")
-                if (
-                    key == "shared"
-                    and db.execute("SELECT 1 FROM metadata WHERE key='hub_synced_at'").fetchone()
-                ):
-                    if not isinstance(manifest, str) or not manifest.strip():
-                        raise ValueError("Paste the expected repository manifest for Enterprise review.")
-                elif manifest is not None:
-                    raise ValueError("Open a synchronized graph to check repository revisions.")
-                report = change_report.build(db, args["paths"], manifest)
-                markdown = change_report.markdown(report)
-                if key in self.repos:
-                    snapshot = dashboard_views.review_snapshot(db, Path(self.repos[key]), report["paths"])
-                    report["snapshot"] = snapshot
-                    notes = [
-                        f"Indexed evidence · {change_report.code(snapshot['indexed'])} · selected files checked at draft time."
-                    ]
-                    if args.get("provenance"):
-                        for item in snapshot["files"]:
-                            values = [
-                                item["path"],
-                                item["indexed"],
-                                item["branch"],
-                                item["commit"],
-                                item["digest"],
-                            ]
-                            notes.append(
-                                "Indexed · " + " · ".join(change_report.code(v) for v in values if v)
-                            )
-                    for item in snapshot["files"]:
-                        if item["state"] != "unchanged":
-                            notes.append(
-                                f"WARNING · {item['state']} since indexing or inaccessible · "
-                                + change_report.code(item["path"])
-                            )
-                    title, body = markdown.split("\n", 1)
-                    markdown = title + "\n\n" + "\n".join("> " + line + "  " for line in notes) + "\n" + body
-                return {"report": report, "markdown": markdown}
+                return self.change_review(db, key, args)
             if action == "find_in_files":
                 engine.require_current_index(db)
                 return dashboard_search.find(db, **args)
@@ -453,7 +441,9 @@ class Workspace:
                     ]
                     if not repos or any(r.get("error") for r in repos):
                         warning = "Git status unavailable for some or all checkouts. Check Local Changes in Team review."
-                return dict(dashboard_browse.browse(db, LINKS, changed=changed, **args), warning=warning)
+                return dict(
+                    dashboard_browse.browse(db, LINKS, changed=changed, cache=cache, **args), warning=warning
+                )
             if action == "components":
                 section = args.get("section", "architecture")
                 if section not in ("architecture", "services", "folders", "files", "guide"):
@@ -498,8 +488,15 @@ class Workspace:
                 )
                 return result
             if action == "summary":
+                overview = args.get("overview", True)
+                if overview or args.get("traces"):
+                    base = summary(db, path, overview=overview, trace_details=args.get("traces"))
+                else:
+                    if "summary" not in cache:
+                        cache["summary"] = summary(db, path, overview=False)
+                    base = cache["summary"]
                 result = dict(
-                    summary(db, path, overview=args.get("overview", True), trace_details=args.get("traces")),
+                    base,
                     repos=self.repos,
                     shared=bool(self.shared),
                     governance=key == "shared" and bool(self.review_state),
@@ -617,6 +614,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         files = {
             "/": ("web.html", "text/html"),
+            "/web.review.js": ("web.review.js", "text/javascript"),
             "/web.js": ("web.js", "text/javascript"),
             "/web.css": ("web.css", "text/css"),
         }
@@ -680,8 +678,9 @@ def start(args, key=None):
         server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     except OSError as exc:
         raise SystemExit(f"{exc}. Try --port 0 for a free port.")
-    with server:
+    with server, closing(dashboard_browse.Reader()) as reader:
         server.workspace = Workspace(args.home, shared=shared, review_state=review_state)
+        server.workspace.reader = reader
         server.token = secrets.token_urlsafe(32)
         url = f"http://127.0.0.1:{server.server_port}/#{server.token}"
         if key:

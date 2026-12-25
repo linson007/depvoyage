@@ -66,7 +66,8 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     page.on("pageerror", (err) => errors.push(err.message));
     const click = (s) => page.locator(s).first().click();
     const route = async (id) => {
-      await click("nav [data-page=" + id + "]");
+      if (await page.locator("#sections").isVisible()) await page.selectOption("#sections", id);
+      else await click("nav [data-page=" + id + "]");
       await page.waitForSelector("h1");
     };
     await page.goto(url);
@@ -275,8 +276,27 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     await first.locator("select").selectOption("Verified");
     await first.locator("input").fill("CI run 15");
     assert.match(await page.innerText("#progress"), /1 of 2/);
-    const notes = await download("#saveNotes");
+    const editor = page.locator("#markdown");
+    await editor.fill("Handwritten notes");
+    await page.fill("#draft [name=manifest]", "{}");
     await click("#draft button");
+    await page.locator("#error").filter({hasText:/./}).waitFor();
+    assert.equal(await editor.inputValue(), "Handwritten notes");
+    assert.equal(await first.locator("input").inputValue(), "CI run 15");
+    await page.fill("#draft [name=manifest]", JSON.stringify(policy));
+    page.once("dialog", dialog => dialog.dismiss());
+    await click("#draft button");
+    await page.getByRole("button",{name:"Check coverage",exact:true}).waitFor();
+    assert.equal(await editor.inputValue(),"Handwritten notes");
+    assert.equal(await first.locator("input").inputValue(),"CI run 15");
+    page.once("dialog", dialog => dialog.dismiss());
+    await click("nav [data-page=home]");
+    assert.equal(await first.locator("input").inputValue(),"CI run 15");
+    const notes = await download("#saveNotes");
+    await download("#saveReview");
+    const previousEditor = await editor.elementHandle();
+    await click("#draft button");
+    await previousEditor.waitForElementState("hidden");
     await page.waitForSelector("#loadNotes");
     const restore = buffer => page.setInputFiles("#loadNotes", {name:"notes.json", mimeType:"application/json", buffer});
     await restore(notes);

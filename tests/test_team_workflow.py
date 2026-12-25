@@ -129,9 +129,9 @@ class TeamWorkflow(unittest.TestCase):
         query = {"paths": ["orders/src/pricing.py"]}
         review = dashboard.run("change_review", key, args=query)
         self.assertEqual(review["report"]["snapshot"]["files"][0]["state"], "unchanged")
-        header, evidence, body = review["markdown"].split("\n\n", 2)
+        _, evidence, _ = review["markdown"].split("\n\n", 2)
         self.assertIn("Indexed evidence", evidence)
-        self.assertEqual(header + "\n\n" + body, draft.rstrip())
+        self.assertEqual(review["markdown"], draft.rstrip())
         with self.assertRaisesRegex(ValueError, "synchronized graph"):
             dashboard.run("change_review", key, args=dict(query, manifest="{}"))
         report = json.loads(self.cli(*args, "missing.py", "--json"))
@@ -172,12 +172,15 @@ class TeamWorkflow(unittest.TestCase):
         self.assertEqual(result["total"], 4)
         self.assertEqual([repo["name"] for repo in result["repositories"]], ["orders"])
         changes = {entry["path"]: entry for entry in result["repositories"][0]["changes"]}
-        self.assertEqual({p: (f["code"], f["indexed"]) for p, f in changes.items()}, {
-            "orders/api.py": ("MM", True),
-            "orders/src/pricing.py": (" D", True),
-            "orders/new name.py": ("R ", False),
-            "orders/new file.py": ("??", False),
-        })
+        self.assertEqual(
+            {p: (f["code"], f["indexed"]) for p, f in changes.items()},
+            {
+                "orders/api.py": ("MM", True),
+                "orders/src/pricing.py": (" D", True),
+                "orders/new name.py": ("R ", False),
+                "orders/new file.py": ("??", False),
+            },
+        )
         self.assertEqual(changes["orders/new name.py"]["previous"], "orders/old name.py")
         self.assertEqual(git("diff", "--cached", "--name-status", "-z"), before)
         for number in range(100):
@@ -189,6 +192,27 @@ class TeamWorkflow(unittest.TestCase):
         last_paths = {entry["path"] for entry in last["repositories"][0]["changes"]}
         self.assertTrue(first_paths.isdisjoint(last_paths))
         self.assertEqual(len(first_paths | last_paths), 104)
+
+    def test_team_review_marks_modified_and_missing_selections(self):
+        self.team()
+        path = self.orders / "api.py"
+        for state in ("unchanged", "modified", "missing"):
+            with self.subTest(state):
+                if state == "modified":
+                    path.write_text("def changed(): pass\n")
+                elif state == "missing":
+                    path.unlink()
+                args = ("team-review", "--workspace", "shop", "orders/api.py")
+                report = json.loads(self.cli(*args, "--json"))
+                self.assertEqual(report["snapshot"]["files"][0]["state"], state)
+                self.assertEqual("working_tree_changed" in report["gaps"], state != "unchanged")
+                self.assertEqual(report["impact"]["totals"]["services"], 2)
+                self.assertEqual("WARNING" in self.cli(*args), state != "unchanged")
+
+    def test_compact_connect(self):
+        self.team()
+        config = json.loads(self.cli("connect", "--workspace", "shop", "--compact", "--print"))
+        self.assertEqual(config["mcpServers"]["depvoyage"]["args"][-1], "--compact")
 
     def test_compact_stdio(self):
         self.team()
@@ -298,7 +322,10 @@ class TeamWorkflow(unittest.TestCase):
         self.assertEqual([g["service"] for g in after["groups"]], ["support"])
         self.home = self.root / "rebuilt"
         self.init(self.shop, "--repos-only")
-        self.assertEqual(impact(), after)
+        rebuilt = impact()
+        for result in (rebuilt, after):
+            self.assertTrue(result["analysis"].pop("indexed_at"))
+        self.assertEqual(rebuilt, after)
 
     def test_dashboard_cli_and_mcp_agree(self):
         self.team()

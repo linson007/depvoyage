@@ -1,5 +1,11 @@
 # Project updates
 
+## v0.10.18 · Review coverage and freshness · 26 December 2026
+
+- [Team review](architecture/SMALL_TEAM.md) checks selected files in the managed CLI and dashboard. Drafts identify unchecked working trees. Impact results separate traversal from evidence gaps. **CI change** — [depvoyage-pr --gate](architecture/ENTERPRISE.md#report-on-pull-requests) now holds on parse failures anywhere in the visible graph queried for impact.
+- Review unique route moves separately from deletions. Large PRs count distinct affected files when identities are available and label lower bounds otherwise. Enterprise review prompts before replacing edited notes or Markdown.
+- Try the mobile view picker, investigate unmapped proposals and use `init --compact` for new local agent configurations. The private dashboard reuses file and history results between writes. Restart running services after upgrading. Existing indexes work without migration. Refresh to add the test filename index.
+
 ## v0.10.17 · Verify dashboard evidence before sharing · 26 December 2026
 
 - [Team review](architecture/SMALL_TEAM.md) flags selected files that changed after indexing and can rebuild the draft. [Branch comparison](README.md#compare-branches-and-review-suggested-tests) respects single-checkout boundaries and opens source at each commit.

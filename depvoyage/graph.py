@@ -12,7 +12,8 @@ from depvoyage.flow import inspect_flow
 from depvoyage.impact import impact_summary, list_files, list_services, package_usage, stale_repositories
 from depvoyage.incidents import diagnose_incident
 from depvoyage.insights import list_symbols, workspace_report
-from depvoyage.java_context import neighbors as scip_neighbors, symbol_occurrences
+from depvoyage.java_context import neighbors as scip_neighbors
+from depvoyage.java_context import symbol_occurrences
 from depvoyage.planning import (
     MODES,
     explore_dependencies,
@@ -21,65 +22,9 @@ from depvoyage.planning import (
     provider_evidence,
     provider_status,
 )
+from depvoyage.relations import PROVENANCE, REVERSE
 from depvoyage.semantic import discover
 
-REVERSE = {"consumes", "handles", "mentions", "java_overrides"}
-PROVENANCE = {
-    "scip_calls": "compiler",
-    "scip_references": "compiler",
-    "scip_defined_in": "compiler",
-    "scip_implemented_by": "compiler",
-    "py_receiver": "inferred",
-    "type_check": "inferred",
-    "imports_symbol": "declared",
-    "go_http_handler": "inferred",
-    "java_http": "inferred",
-    "configured_address": "configuration",
-    "service_dns": "configuration",
-    "selects_workload": "inferred",
-    "ts_workflow": "inferred",
-    "feign_calls": "inferred",
-    "webclient_calls": "inferred",
-    "application_name": "configuration",
-    "http_handler": "inferred",
-    "http_client": "inferred",
-    "spring_handler": "inferred",
-    "declares_rpc": "contract",
-    "declares_avro": "contract",
-    **{key: "declared" for key in ("provided_by", "depends_on", "provides_version", "requests_version")},
-    "grpc_calls": "inferred",
-    "grpc_handler": "inferred",
-    "grpc_go_handler": "inferred",
-    **{key: "compiler" for key in ("ts_calls", "ts_flows", "ts_controls", "ts_returns", "ts_http")},
-    **{
-        key: "contract"
-        for key in (
-            "defines_operation",
-            "includes_schema",
-            "declares_field",
-            "requires_field",
-            "accepts_body",
-            "declares_type",
-        )
-    },
-    **{key: "compiler" for key in ("java_calls", "java_flows", "java_returns", "java_overrides")},
-    **{key: "compiler" for key in ("uses_symbol", "defined_in")},
-    "internally_calls": "inferred",
-    **{key: "compiler" for key in ("go_calls", "go_flows", "go_returns")},
-    "implemented_by": "inferred",
-    "mentions": "documented",
-    "observed_call": "observed",
-    "declared_call": "declared",
-    "resolves_to": "configuration",
-    "timeout_for": "configuration",
-    "timeout_value": "configuration",
-    **{key: "declared" for key in ("blocks", "supports", "owned_by")},
-    "alias": "declared",
-    "implements": "declared",
-    "requires": "declared",
-    "constraint": "declared",
-    "maps_to": "declared",
-}
 LIMIT = 50
 SEARCH_LIMIT = 5000
 COVERAGE = (
@@ -585,7 +530,7 @@ TOOLS = [
     ),
     tool(
         impact_summary,
-        "Trace visible dependents of a file, changed paths, service or node set. Files include suggested tests. Repeat --paths in the CLI. Check search_incomplete and page with offset.",
+        "Trace visible dependents of a file, changed paths, service or node set. Files include suggested tests. Inspect analysis.warnings, indexed_at and working_tree even when complete. Verify citations with file_at. Use detail=files with nodes for bounded service membership.",
         {
             "node": STRING,
             "nodes": {"type": "array", "items": STRING, "maxItems": 200},
@@ -594,6 +539,7 @@ TOOLS = [
             "service": STRING,
             "depth": DEPTH,
             "group_by": {"type": "string", "enum": ["service", "team"]},
+            "detail": {"type": "string", "enum": ["files"]},
             "offset": OFFSET,
             "limit": PAGE,
         },

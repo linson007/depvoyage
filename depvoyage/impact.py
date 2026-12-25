@@ -3,82 +3,20 @@
 import json
 import re
 from collections import defaultdict
+from typing import Any
 
+from depvoyage.assessment import ImpactOptions, ImpactResult, assess
+from depvoyage.relations import PROVENANCE, PROVIDER, SOURCE_DEPENDS, TARGET_DEPENDS
 from depvoyage.services import Catalog
 from depvoyage.test_selection import is_support, is_test, java_tests, recommendations, test_info
 
-# For each relation, record which side depends on the other.
-SOURCE_DEPENDS = {
-    "calls",
-    "py_calls",
-    "py_receiver",
-    "imports_symbol",
-    "ts_calls",
-    "java_calls",
-    "go_calls",
-    "uses_symbol",
-    "defined_in",
-    "internally_calls",
-    "http_client",
-    "http_handler",
-    "spring_handler",
-    "go_http_handler",
-    "grpc_calls",
-    "grpc_handler",
-    "grpc_go_handler",
-    "feign_calls",
-    "webclient_calls",
-    "consumes",
-    "observed_call",
-    "declared_call",
-    "depends_on",
-    "requests_version",
-    "provided_by",
-    "accepts_body",
-    "defines_operation",
-    "declares_field",
-    "includes_schema",
-    "ts_http",
-    "reads_table",
-    "uses_operation",
-    "resolves_field",
-    "implements",
-    "resolves_to",
-}
-TARGET_DEPENDS = {
-    "handles",
-    "publishes",
-    "declares_rpc",
-    "maps_to",
-    "writes_table",
-    "resolves_to",
-    "defines_table",
-    "java_overrides",
-}
-# These rows describe the provider, so they never add an affected service.
-PROVIDER = {
-    "http_handler",
-    "spring_handler",
-    "go_http_handler",
-    "grpc_handler",
-    "grpc_go_handler",
-    "provided_by",
-    "defined_in",
-    "declares_field",
-    "includes_schema",
-    "accepts_body",
-    "defines_operation",
-    "resolves_field",
-    "implements",
-    "resolves_to",
-}
 LANGUAGES = ("java", "kotlin", "typescript", "javascript", "go", "python")
 TESTS = re.compile(r"(?:^|/)(?:tests?|__tests__|testdata)/|\.(?:test|spec)\.[a-z]+$|_test\.(?:go|py)$")
 EDGE_LIMIT = 100000
 SEEDS = 20000
 
 
-def source_depends(rel):
+def source_depends(rel: str) -> bool:
     return rel in SOURCE_DEPENDS or rel.startswith("calls_")
 
 
@@ -199,9 +137,11 @@ def stale_repositories(metadata):
     return stale
 
 
-def summarize(db, seeds, depth=8, group_by="service", offset=0, limit=50, origin=(), suggest=False):
+def summarize(
+    db, seeds, depth=8, group_by="service", offset=0, limit=50, origin=(), suggest=False, *, detail=None
+) -> ImpactResult:
     catalog = Catalog(db)
-    seen, rows, reasons = traverse(db, seeds, depth, catalog)
+    _, rows, reasons = traverse(db, seeds, depth, catalog)
     discover_origins = not origin
     origin = set(origin)
     if discover_origins:
@@ -217,7 +157,7 @@ def summarize(db, seeds, depth=8, group_by="service", offset=0, limit=50, origin
                 if rel in TARGET_DEPENDS or path in src:
                     origin.add(path)
     home = {catalog.root(path) for path in origin}
-    affected = {}
+    affected: dict[str, dict[str, Any]] = {}
     for (path, line, src, rel, dst), level in rows.items():
         if rel in PROVIDER or rel in TARGET_DEPENDS or path.startswith("@"):
             continue
@@ -266,6 +206,7 @@ def summarize(db, seeds, depth=8, group_by="service", offset=0, limit=50, origin
                     "digest": digest[0] if digest else None,
                     "source": src,
                     "relation": rel,
+                    "provenance": PROVENANCE.get(rel, "static"),
                     "target": dst,
                 }
             )
@@ -276,7 +217,7 @@ def summarize(db, seeds, depth=8, group_by="service", offset=0, limit=50, origin
         for entry in external:
             for owner in entry["owners"] or {"(no owner found)"}:
                 by_team[owner].append(entry)
-        ordered = sorted(by_team.items(), key=lambda kv: (-len(kv[1]), kv[0]))
+        ordered_teams = sorted(by_team.items(), key=lambda kv: (-len(kv[1]), kv[0]))
         groups = [
             {
                 "team": team,
@@ -285,9 +226,9 @@ def summarize(db, seeds, depth=8, group_by="service", offset=0, limit=50, origin
                 "files": len({path for entry in entries for path in entry["files"]}),
                 "evidence": cite(min(entries, key=lambda e: (e["hops"], e["root"])), 2),
             }
-            for team, entries in ordered[offset : offset + limit]
+            for team, entries in ordered_teams[offset : offset + limit]
         ]
-        count = len(ordered)
+        count = len(ordered_teams)
     else:
         ordered = sorted(external, key=lambda e: (e["hops"], -len(e["files"]), e["service"], e["root"]))
         groups = [
@@ -304,22 +245,30 @@ def summarize(db, seeds, depth=8, group_by="service", offset=0, limit=50, origin
             for entry in ordered[offset : offset + limit]
         ]
         count = len(ordered)
-    unresolved = defaultdict(int)
+        if detail == "files":
+            # Bound extra response size even for very large fan-out.
+            remaining = 2048
+            for group, entry in zip(groups, ordered[offset : offset + limit]):
+                if len(entry["files"]) <= remaining:
+                    group["member_paths"] = sorted(entry["files"])
+                    remaining -= len(entry["files"])
+    unresolved: dict[str, int] = defaultdict(int)
     for path, unresolved_count in db.execute(
         "SELECT path,count(*) FROM edges WHERE dst GLOB 'unresolved:*' GROUP BY path"
     ):
         unresolved[catalog.root(path)] += unresolved_count
     metadata = dict(
-        db.execute("SELECT key,value FROM metadata WHERE key IN ('hub_pending','hub_rejected','shards')")
+        db.execute(
+            "SELECT key,value FROM metadata WHERE key IN ('hub_pending','hub_rejected','shards','refreshed_at','compilers')"
+        )
     )
     stale = stale_repositories(metadata)
     if any(root.partition("/")[0] in stale for root in home | set(affected)):
         reasons.append("stale_repository")
-    errors = defaultdict(int)
+    errors: dict[str, int] = defaultdict(int)
     for (path,) in db.execute("SELECT path FROM files WHERE error IS NOT NULL"):
         errors[catalog.root(path)] += 1
-    return {
-        **({"tests": recommendations(db, catalog, origin, rows)} if suggest and origin else {}),
+    result: ImpactOptions = {
         "totals": totals,
         "group_by": group_by,
         "groups": groups,
@@ -340,28 +289,47 @@ def summarize(db, seeds, depth=8, group_by="service", offset=0, limit=50, origin
         },
         "scope": "Candidate dependents. Totals count every match before paging. Missing links do not establish safety.",
     }
+    compiler_gaps = db.execute("SELECT coalesce(sum(total),0) FROM call_gaps").fetchone()[0]
+    if suggest and origin:
+        result["tests"] = recommendations(db, catalog, origin, rows)
+    analysis = assess(
+        result, metadata.get("refreshed_at"), json.loads(metadata.get("compilers", "[]")), compiler_gaps
+    )
+    return ImpactResult(**result, analysis=analysis)
 
 
 def impact_summary(
-    db, node=None, nodes=None, path=None, service=None, depth=8, group_by="service", offset=0, limit=50,
+    db,
+    node=None,
+    nodes=None,
+    path=None,
+    service=None,
+    depth=8,
+    group_by="service",
+    offset=0,
+    limit=50,
     paths=None,
-):
+    detail=None,
+) -> ImpactResult:
     """Accept one starting point so totals describe a single change."""
     if sum(value is not None for value in (node, nodes, path, paths, service)) != 1:
         raise ValueError("Choose exactly one of node, nodes, path, paths or service")
+    if detail and (nodes is None or group_by != "service"):
+        raise ValueError("File membership detail requires nodes grouped by service")
     if paths is not None:
         if not paths:
             raise ValueError("Provide at least one indexed path")
         requested = sorted(set(paths))
         marks = ",".join("?" * len(requested))
-        visible = [p for (p,) in db.execute(
-            f"SELECT path FROM files WHERE path IN ({marks}) ORDER BY path", requested
-        )]
+        visible = [
+            p
+            for (p,) in db.execute(f"SELECT path FROM files WHERE path IN ({marks}) ORDER BY path", requested)
+        ]
         result = from_paths(db, visible, depth, group_by, offset, limit, suggest=True)
         result["unknown_paths"] = sorted(set(requested) - set(visible))
         if visible and result["unknown_paths"]:
             result["search_incomplete"].append("unknown_start")
-            result["complete"] = False
+            sync_coverage(result)
         catalog = Catalog(db)
         result["changed_services"] = sorted({catalog.service(p) for p in visible})
         result["changed_owners"] = sorted({owner for p in visible for owner in catalog.owners(p)[0]})
@@ -385,42 +353,51 @@ def impact_summary(
     else:
         if path:
             origin = [path]
-            known = db.execute("SELECT 1 FROM files WHERE path=?", (path,)).fetchone()
+            known = bool(db.execute("SELECT 1 FROM files WHERE path=?", (path,)).fetchone())
         else:
             catalog = Catalog(db)
             # A leaf module can contain only definitions. Match the same files
             # as list_services and the dashboard, even without outgoing edges.
             origin = [
-                p for (p,) in db.execute("SELECT path FROM files WHERE path NOT GLOB '@*'")
+                p
+                for (p,) in db.execute("SELECT path FROM files WHERE path NOT GLOB '@*'")
                 if catalog.service(p) == service
             ]
             if len({catalog.root(p) for p in origin}) > 1:
                 raise ValueError(
                     "Several folders use this service name. Choose a path or declare the services."
                 )
-            known = origin
+            known = bool(origin)
         return from_paths(db, origin if known else [], depth, group_by, offset, limit, suggest=bool(path))
-    result = summarize(db, seeds, depth, group_by, offset, limit)
+    result = summarize(db, seeds, depth, group_by, offset, limit, detail=detail)
     if unknown and known:
         result["search_incomplete"].append("unknown_start")
     result["unknown_nodes"] = unknown
     return coverage(result, known, len(seeds), 0)
 
 
-def from_paths(db, paths, depth=8, group_by="service", offset=0, limit=50, *, suggest=False):
+def from_paths(db, paths, depth=8, group_by="service", offset=0, limit=50, *, suggest=False) -> ImpactResult:
     candidates = sorted(path_nodes(db, paths))
     seeds = candidates[:SEEDS]
     result = summarize(db, seeds, depth, group_by, offset, limit, paths, suggest)
     return coverage(result, bool(paths), len(seeds), len(candidates) - len(seeds))
 
 
-def coverage(result, known, examined, omitted):
+def sync_coverage(result: ImpactResult) -> None:
+    result["complete"] = not result["search_incomplete"]
+    analysis = result["analysis"]
+    result["analysis"] = assess(
+        result, analysis["indexed_at"], analysis["enabled_compilers"], analysis["compiler_gaps"]
+    )
+
+
+def coverage(result: ImpactResult, known: bool, examined: int, omitted: int) -> ImpactResult:
     result["status"] = "ok" if known else "unknown_start"
     if omitted:
         result["search_incomplete"].append("seed_limit")
     if not known:
         result["search_incomplete"].append("unknown_start")
-    result["complete"] = not result["search_incomplete"]
+    sync_coverage(result)
     result["omitted_seeds"] = omitted
     result["seeds"] = examined
     return result

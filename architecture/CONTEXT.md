@@ -18,7 +18,7 @@ The SQLite tools implement these workflows in the existing engine. Local queries
 
 ## Review changed files with an agent
 
-After [installing DepVoyage](../README.md#install-it-yourself), run `depvoyage workspaces list` and verify the root. Start a local MCP client with `depvoyage serve --workspace shop --compact` as its server command, replacing `shop` with your workspace. Use **Integrations → Copy compact configuration** for a ready-made entry. Omit `--compact` for specialist tools such as `python_impact` and `find_path`. The compact option changes which tools the client can call. It leaves folder access unchanged.
+After [installing DepVoyage](../README.md#install-it-yourself), run `depvoyage workspaces list` and verify the root. Start a local MCP client with `depvoyage serve --workspace shop --compact` as its server command, replacing `shop` with your workspace. For a new client, try `depvoyage connect --workspace shop --compact --print`. Use **Integrations → Copy compact configuration** for a ready-made entry. Omit `--compact` for specialist tools such as `python_impact` and `find_path`. The compact option changes which tools the client can call. It leaves folder access unchanged.
 
 | Step | MCP tool and example arguments | What to verify |
 | --- | --- | --- |
@@ -30,7 +30,7 @@ After [installing DepVoyage](../README.md#install-it-yourself), run `depvoyage w
 | Verify a citation | `file_at` with the returned `path`, its `digest` as `revision_id`, and the cited `line` | If the digest changed, repeat the lookup. Source must have been retained. |
 | Explain the wider system | `workspace_report` with `{"section":"guide"}` | Check the guide against the indexed services and follow pagination for larger workspaces. |
 
-Use exactly one starting input for `impact_summary`. For a file set, pass up to 100 paths in one array or [repeat the CLI flag](../README.md#review-files-before-changing-them). Duplicates count once. Inspect `unknown_paths` and `search_incomplete` even when results are present. Missing and inaccessible paths look alike. Follow `next_offset` for more groups. A complete traversal covers only visible indexed links. Check unresolved calls and run the relevant tests before merging.
+Use exactly one starting input for `impact_summary`. For a file set, pass up to 100 paths in one array or [repeat the CLI flag](../README.md#review-files-before-changing-them). Duplicates count once. Inspect `unknown_paths` and `search_incomplete` even when results are present. Missing and inaccessible paths look alike. Follow `next_offset` for more groups. A complete traversal covers only visible indexed links. Check `analysis.evidence`, `warnings`, `compiler_gaps`, `enabled_compilers`, `indexed_at` and `working_tree` separately. Even a parse error under `elsewhere` can hide a consumer. No compiler diagnostics can also mean no compiler was enabled. An MCP read never compares source on disk. Check unresolved calls and run the relevant tests before merging.
 
 For deleted files, use [Compare branches](../README.md#review-a-repository-or-a-small-workspace) or the pinned snapshots below. A current index alone cannot show a removed handler.
 

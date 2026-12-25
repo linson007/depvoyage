@@ -2,9 +2,11 @@
 
 **Your AI agent understands your code. Does it know what your change could break?**
 
-DepVoyage gives coding agents a way to trace dependencies across repositories and partner APIs through MCP. Before writing code, your agent can flag business rules that block a change, identify affected teams and show the evidence behind each finding.
+DepVoyage gives coding agents a way to trace dependencies across repositories and partner APIs through MCP. Before writing code, your agent can flag declared business rules that block a change, identify affected teams and show the evidence behind each finding.
 
 [Project site](https://linson007.github.io/depvoyage/) · [Interactive demos](https://linson007.github.io/depvoyage/dashboard.html) · [Documentation](https://linson007.github.io/depvoyage/walkthrough.html) · [Project updates](CHANGELOG.md)
+
+Start with a change that crosses repositories. Verify the caller at its cited line, identify the owner and run the suggested tests. Partner decisions require maintained capability mappings and policy declarations. When a proposal has no mapping, review the suggested source files and confirm any draft route mapping with its owner. The planner never writes a rule.
 
 ## Choose a deployment
 
@@ -216,6 +218,8 @@ depvoyage --db graph.sqlite enterprise-review --expect expected.json orders/api.
 
 In `depvoyage web --workspace shop`, use **Team review → Local Changes** to select staged, unstaged or untracked files from the active Git checkouts. Filter the visible changes by repository, extension or status. Choose **Build review draft** to see who to involve, follow source citations and check suggested tests. Git supplies the file list, and DepVoyage builds the Markdown from the selected index without an LLM. The dashboard checks selected indexed files against disk. For changed files, choose **Reindex and rebuild draft**. Other files may have changed since refresh. Use **Edit draft** and **Download Markdown** to prepare a pull request handoff. The [Commerce sample](https://linson007.github.io/depvoyage/dashboard.html?view=review) offers preset changes and **Preview draft**. Open a synchronized hub with `depvoyage web --graph graph.sqlite` for **Enterprise review** and private migration notes. Restart the dashboard after upgrading.
 
+Managed `team-review --workspace shop` compares the selected indexed files against disk at draft time. Save evidence for deleted paths before refreshing. Scoped, standalone and shared reads leave the working tree unchecked. Inspect `impact.analysis` in review JSON or `analysis` in an impact response. A completed traversal can still miss callers when a file fails to parse. See the [PR gate change](architecture/ENTERPRISE.md#report-on-pull-requests) before enabling it in CI.
+
 Both commands accept 1–100 indexed paths and print to standard output. Add `--json` for structured results. They read one snapshot, execute no tests and post nothing. Exit zero means the report ran, even with gaps. Check `gaps` and the underlying evidence. The report shows up to 200 other services. For additional results, repeat the paths with `impact_summary --paths PATH` and use `--offset` with the reported next offset. For deleted files or removed contracts use [base and head comparison](architecture/ENTERPRISE.md#report-on-pull-requests).
 
 Share [portable checkout lists and HTTP aliases](architecture/SMALL_TEAM.md#share-a-portable-workspace) with `depvoyage init ~/shop --team-config team.json --client none`. Select citations and tests before regenerating a draft. For shared deployments, [register a release and enable the Enterprise portal](architecture/ENTERPRISE.md#administer-a-shared-review). The optional HTTP gateway portal checks access on each request. The separate administrator gate checks policy version, publication and review evidence.
@@ -268,7 +272,7 @@ depvoyage list_symbols --workspace shop --query cancel
 depvoyage serve --workspace shop --compact
 ```
 
-The last command starts an MCP stdio server. Use **Integrations → Copy compact configuration** for the same 10-tool interface in a local agent. Compact mode limits tool discovery and calls. It preserves full access to the selected local index. Use the [gateway](GATEWAY.md) for scoped team access.
+The last command starts an MCP stdio server. For a new local review client, run `depvoyage init --yes --client codex --compact` from the intended workspace, or inspect `depvoyage connect --workspace shop --compact --print`. Existing client entries are preserved. Omit `--compact` for the full registry. Use **Integrations → Copy compact configuration** for the same 10-tool interface in a local agent. Compact mode limits tool discovery and calls. It preserves full access to the selected local index. Use the [gateway](GATEWAY.md) for scoped team access.
 
 ## Explore services and packages
 
@@ -571,7 +575,7 @@ The table covers the full source registry. The [generated MCP reference](https:/
 | `workspace_report` | optional section, query, offset and limit | Health, debt, changes, architecture, folders or a Markdown guide for visible files |
 | `list_symbols` | optional query, path, offset and limit | Named declarations with source locations and candidate IDs for expand_node |
 | `list_files` | optional query, folder, status, offset and limit | Visible paths, test labels and method locations, service owners, source availability, digests and diagnostics |
-| `impact_summary` | node, nodes, path, paths or service, optional depth, group_by, offset and limit | [Total affected services and teams](architecture/ENTERPRISE.md#ask-who-is-affected), with evidence and paging |
+| `impact_summary` | node, nodes, path, paths or service, optional depth, group_by, offset, limit and detail (files for nodes grouped by service) | [Total affected services and teams](architecture/ENTERPRISE.md#ask-who-is-affected), with evidence and paging |
 | `list_services` | optional query, offset and limit | Services with their folders, hosts and owners |
 | `package_usage` | package, optional offset and limit | Repositories that depend on a package and the versions they request |
 | `find_path` | node, end, optional direction and depth | One shortest path within traversal limits |

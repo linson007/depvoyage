@@ -5,6 +5,11 @@ import re
 from collections import defaultdict
 from pathlib import PurePosixPath
 
+# A superset of every filename convention below. Annotated Java tests
+# are added separately. Keep the query identical to the partial index.
+CANDIDATE_SQL = "(instr(lower(path),'test') OR instr(lower(path),'spec') OR instr(path,'IT'))"
+
+
 TEST_NAME = re.compile(
     r"(^|/)(tests?|__tests__|spec|specs)/|(^|/)(test_|spec_)[^/]+\.py$"
     r"|(?:[._](?:test|spec)|Tests?|Spec)\.(?:go|py|[jt]sx?|mjs|cjs|java|kt)$"
@@ -157,7 +162,10 @@ def recommendations(db, catalog, paths, rows, limit=20):
             if path in annotated and (catalog.root(path), target.casefold()) in java_names:
                 add(path, 30, f"Spring test targets {target}", line)
         peers = {path: n for path, _, n in cochanges(db, paths)}
-        for (path,) in db.execute("SELECT path FROM files WHERE error IS NULL OR path LIKE '%.java'"):
+        filenames = db.execute(
+            f"SELECT path FROM files WHERE {CANDIDATE_SQL} AND (error IS NULL OR path LIKE '%.java')"
+        )
+        for path in annotated.union(p for (p,) in filenames):
             if not is_test(path, annotated):
                 continue
             if path in peers:

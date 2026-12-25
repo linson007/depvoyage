@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from depvoyage import graph, review
+from depvoyage.assessment import parse_warning
 from depvoyage.impact import TESTS, path_nodes, traverse
 from depvoyage.publish_index import reader
 from depvoyage.services import Catalog
@@ -100,6 +101,7 @@ def remote(url, token):
             raise ValueError("The shared graph rejected the impact query")
         return json.loads(result["content"][0]["text"])
 
+    run.remote = True
     return run
 
 
@@ -114,33 +116,56 @@ def dependents(run, nodes, own):
         notes.add("contract_limit")
         nodes = nodes[:MAX_NODES]
     errors = unresolved = 0
+    snapshots = set()
+    compiler_gaps = 0
+    memberships = {}
+    # The remote endpoint may run an older registry. Avoid requiring file
+    # detail there and explicitly label aggregate-only merges.
+    detail = {"detail": "files"} if len(nodes) > BATCH and not getattr(run, "remote", False) else {}
     for start in range(0, len(nodes), BATCH):
         offset = 0
         while offset is not None:
-            page = run(nodes=nodes[start : start + BATCH], offset=offset, limit=200)
+            page = run(nodes=nodes[start : start + BATCH], offset=offset, limit=200, **detail)
             notes.update(page["search_incomplete"])
             if page.get("status") == "unknown_start":
                 notes.add("unknown_start")
-            errors = max(errors, page["parse_errors"]["in_scope"])
+            compiler_gaps = max(compiler_gaps, page.get("analysis", {}).get("compiler_gaps", 0))
+            snapshots.add(page.get("analysis", {}).get("indexed_at"))
+            if len(snapshots) > 1:
+                raise ValueError("Impact snapshot changed during review. Retry.")
+            errors = max(errors, sum(page["parse_errors"].values()))
             unresolved = max(unresolved, page["unresolved_calls"]["total"])
             for group in page["groups"]:
                 if group["root"] in own:
                     continue
-                entry = services.setdefault(group["root"], dict(group, evidence=list(group["evidence"])))
-                if entry is not group:
-                    entry["hops"] = min(entry["hops"], group["hops"])
+                root = group["root"]
+                group = dict(group)
+                paths = group.pop("member_paths", None)
+                if root not in services:
+                    services[root] = dict(group)
+                    memberships[root] = set(paths) if paths is not None else None
+                    continue
+                entry = services[root]
+                if group["hops"] < entry["hops"]:
+                    entry.update(hops=group["hops"], evidence=group["evidence"])
+                entry["owners"] = sorted(set(entry["owners"]) | set(group["owners"]))
+                entry["relations"] = sorted(set(entry["relations"]) | set(group["relations"]))
+                if paths is not None and memberships[root] is not None:
+                    memberships[root].update(paths)
+                    entry["files"] = len(memberships[root])
+                else:
+                    memberships[root] = None
                     entry["files"] = max(entry["files"], group["files"])
-                    entry["owners"] = sorted(set(entry["owners"]) | set(group["owners"]))
-                    entry["relations"] = sorted(set(entry["relations"]) | set(group["relations"]))
+                    entry["files_lower_bound"] = True
             offset = page["next_offset"]
             if len(services) >= MAX_SERVICES:
                 notes.add("service_limit")
                 offset = None
     ordered = sorted(services.values(), key=lambda g: (g["hops"], g["service"], g["root"]))
-    return ordered, sorted(notes), errors, unresolved
+    return ordered, sorted(notes), errors, unresolved, next(iter(snapshots), None), compiler_gaps
 
 
-def build(base, head, run):
+def build(base, head, run) -> dict:
     """Compare two snapshots, then ask the shared graph who uses the touched contracts."""
     comparison = review.compare(base, head)
     changed = comparison["changed"]
@@ -148,19 +173,20 @@ def build(base, head, run):
     after, second = contracts(head, changed)
     catalog = Catalog(head)
     own = {catalog.root(path) for path in changed}
-    services, notes, errors, unresolved = (
-        dependents(run, before | after, own) if before | after else ([], [], 0, 0)
-    )
+    services, notes, errors, unresolved, indexed, compiler_gaps = dependents(run, before | after, own)
     return {
         "changed_files": len(changed),
         "contracts": sorted(n for n in before | after if not n.startswith("file:")),
         "candidates": comparison["candidates"],
+        "route_moves": comparison["route_moves"],
         "changed_parse_errors": comparison["changed_parse_errors"],
         "services": services,
         "teams": sorted({owner for item in services for owner in item["owners"]}),
         "unowned": [item["service"] for item in services if not item["owners"]],
         "incomplete": sorted({*first, *second, *notes}),
         "graph_parse_errors": errors,
+        "graph_indexed_at": indexed,
+        "compiler_gaps": compiler_gaps,
         "unresolved_calls": unresolved,
     }
 
@@ -171,7 +197,7 @@ def code(value, limit=120):
     return "`" + (value[: limit - 1] + "…" if len(value) > limit else value or " ") + "`"
 
 
-def markdown(report, rows=40):
+def markdown(report, rows=40) -> str:
     services = report["services"]
     lines = [MARKER, "## Dependency impact", ""]
     if services:
@@ -181,6 +207,8 @@ def markdown(report, rows=40):
         )
     else:
         lines.append("No dependent services were found. This does not prove the change is safe.")
+    for move in report.get("route_moves", [])[:20]:
+        lines.append(f"- Moved {code(move['route'])} from {code(move['before'])} to {code(move['after'])}")
     findings = [item for item in report["candidates"] if item["category"] != "added_dependency"]
     if findings:
         lines += ["", "### Contract changes", ""]
@@ -209,15 +237,21 @@ def markdown(report, rows=40):
             lines.append(f"| {code(item['service'], 60)} | {owners} | {link} | {cited} |")
         if len(services) > rows:
             lines += ["", f"{len(services) - rows} more services are in the JSON report."]
+    lines += [
+        "",
+        f"Shared graph · {code(report.get('graph_indexed_at') or 'time unavailable')} · working tree unchecked.",
+    ]
     warnings = []
+    if report.get("compiler_gaps"):
+        warnings.append(f"Compiler coverage gaps in the visible graph: {report['compiler_gaps']}.")
     if report["incomplete"]:
         warnings.append("Incomplete impact analysis " + code(", ".join(report["incomplete"])))
     if report["changed_parse_errors"]:
         warnings.append(f"Changed files that could not be parsed: {len(report['changed_parse_errors'])}.")
     if report["graph_parse_errors"]:
-        warnings.append(
-            f"Files in reached services that could not be parsed: {report['graph_parse_errors']}."
-        )
+        warnings.append(parse_warning(report["graph_parse_errors"]))
+    if any(service.get("files_lower_bound") for service in services):
+        warnings.append("Some per-service file totals are lower bounds. Check files_lower_bound in JSON.")
     if report["unresolved_calls"]:
         warnings.append(
             f"Calls in the shared graph whose target is unknown: {report['unresolved_calls']}. "
@@ -278,6 +312,7 @@ def main():
     with closing(reader(args.base)) as base, closing(reader(args.head)) as head:
         if args.graph:
             with closing(reader(args.graph)) as shared:
+                shared.execute("BEGIN")
                 report = build(base, head, lambda **query: graph.run(shared, "impact_summary", **query))
         else:
             report = build(base, head, remote(args.hub_url, os.environ["DEPVOYAGE_TOKEN"]))

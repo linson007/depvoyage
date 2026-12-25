@@ -294,6 +294,7 @@ async function checkDemo(page) {
   for (const width of [1280, 1024, 820, 390, 320]) {
     await page.setViewportSize({ width, height: 720 });
     await route("home");
+    assert.equal(await demo.getByLabel("Dashboard section").isVisible(), width <= 800);
     const bounds = await demo.locator(".canvas").boundingBox();
     if (process.env.DEMO_SHOTS) await page.screenshot({path: `/tmp/dv-home-${width}.png`});
     const topic = await demo.locator('[data-node="topic:order.cancelled"]').boundingBox();
@@ -438,6 +439,10 @@ async function checkDemo(page) {
     assert.equal(await demo.locator("#results .bad").count(), 0);
     assert.ok(await demo.locator("body").evaluate(b => b.scrollWidth <= b.clientWidth + 1), "proposal impact");
     if (process.env.DEMO_SHOTS) await page.screenshot({path: `/tmp/depvoyage-proposal-${width}.png`});
+    await demo.locator("#impact-requirement").selectOption("Audit cancellation endpoint");
+    await proposal.getByRole("button", {name:"Analyze proposal"}).click();
+    await demo.getByText("Review a suggested route mapping").first().click();
+    assert.match(await demo.locator("#results details pre").first().innerText(), /implements/);
     await demo.getByRole("button", {name:"Check changed files"}).click();
     assert.equal(await proposal.isVisible(), false);
     assert.equal(await demo.locator("#results h2").count(), 0);

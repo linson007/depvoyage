@@ -31,7 +31,7 @@ All four rows use the same curated five-repository fixture, explicit conditions 
 | + Repowise | 17 | 22 | 8 | 2 |
 | + Both | 19 | 26 | 9 | 3 |
 
-The combined plan retains 18 native, two Graphify and six Repowise citations. The extra open question is useful because it identifies an additional partner call that needs review. The blocker stays the same in all four views. Removing the declarations removes the explicit blocker. These are [recorded example results](../benchmarks/provider_example.json) for a fictional workspace.
+The combined plan retains 18 native, two Graphify and six Repowise citations. The extra open question is useful because it identifies an additional partner call that needs review. The blocker stays the same in all four views. Removing the declarations removes the explicit blocker. If no capability matches, inspect `discovery` for up to five visible source leads. A native file with a single unambiguous route can include a `mapping_draft`. Verify its digest with `file_at`, confirm the intended route with its owner and review the proposed declaration before adding it. Suggestions never authorize a partner action. These are [recorded example results](../benchmarks/provider_example.json) for a fictional workspace.
 
 Already have exports? [Import them](#use-existing-exports). To generate both from scratch, [run the five-repository lab](#reproduce-the-five-repository-lab). The optional [live queries](#live-lookups) display separate search results and never update the plan automatically.
 

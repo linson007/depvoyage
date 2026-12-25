@@ -1,7 +1,14 @@
 """Faceted, read-only dashboard views over a single index snapshot."""
 
 import re
+import sqlite3
+import threading
 from collections import Counter, defaultdict
+from contextlib import contextmanager
+from copy import deepcopy
+from dataclasses import dataclass
+from dataclasses import field as dataclass_field
+from functools import lru_cache
 from pathlib import PurePosixPath
 
 from depvoyage import context, insights, packages
@@ -40,11 +47,76 @@ def role(path, test, support):
     return "Config & metadata"
 
 
+class Reader:
+    """One private dashboard connection. Never shared with scoped or writable callers."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.db = self.identity = self.version = None
+        self.cache = {}
+
+    def close(self):
+        with self.lock:
+            if self.db is not None:
+                self.db.close()
+                self.db = None
+            self.cache.clear()
+
+    @contextmanager
+    def snapshot(self, path):
+        # SQLite data_version is comparable only on the same connection. Acquire
+        # the read snapshot first and drop derived rows on every external commit.
+        with self.lock:
+            stat = path.stat()
+            identity = path, stat.st_dev, stat.st_ino, stat.st_ctime_ns
+            if self.db is None or self.identity != identity:
+                if self.db is not None:
+                    self.db.close()
+                    self.db = None
+                self.db = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, check_same_thread=False)
+                self.identity, self.version = identity, None
+            try:
+                self.db.execute("BEGIN")
+                self.db.execute("SELECT 1 FROM files LIMIT 1").fetchone()
+                version = self.db.execute("PRAGMA data_version").fetchone()[0]
+                if version != self.version:
+                    self.cache.clear()
+                    self.version = version
+                yield self.db, self.cache
+            finally:
+                self.db.rollback()
+
+
+@dataclass(frozen=True)
+class Inventory:
+    """Only identical visible inputs may share derived results. No connections or source text."""
+
+    rows: tuple
+    tests: frozenset
+    catalog: Catalog = dataclass_field(compare=False)
+    rules: tuple = dataclass_field(hash=False)
+
+    @classmethod
+    def read(cls, db, catalog):
+        rows = tuple(db.execute("SELECT path,digest,error FROM files WHERE path NOT GLOB '@*' ORDER BY path"))
+        rules = (
+            catalog.checkout,
+            catalog.roots,
+            catalog.applications,
+            catalog.declared_paths,
+            catalog.rules,
+            catalog.catalog,
+        )
+        return cls(rows, frozenset(java_tests(db)), catalog, rules)
+
+
 def records(db, catalog):
-    tests = java_tests(db)
-    for path, digest, error in db.execute(
-        "SELECT path,digest,error FROM files WHERE path NOT GLOB '@*' ORDER BY path"
-    ):
+    return iter(_inventory(Inventory.read(db, catalog))[0])
+
+
+def _records(inputs):
+    catalog, tests = inputs.catalog, inputs.tests
+    for path, digest, error in inputs.rows:
         suffix = PurePosixPath(path).suffix
         owners, source = catalog.owners(path)
         test = is_test(path, tests)
@@ -66,10 +138,16 @@ def records(db, catalog):
 
 
 def coverage(db, catalog=None):
-    catalog = catalog or Catalog(db)
+    _, result, _ = _inventory(Inventory.read(db, catalog or Catalog(db)))
+    return dict(deepcopy(result), edge_count=db.execute("SELECT count(*) FROM edges").fetchone()[0])
+
+
+@lru_cache(maxsize=1)
+def _inventory(inputs):
+    files = list(_records(inputs))
     groups = {}
     languages, names, missing = Counter(), defaultdict(list), Counter()
-    for f in records(db, catalog):
+    for f in files:
         root = f["root"]
         if root not in groups:
             groups[root] = dict(
@@ -100,14 +178,14 @@ def coverage(db, catalog=None):
     for g in groups.values():
         g["owners"] = sorted(g["owners"])
         g["owner_source"] = ", ".join(sorted(g.pop("sources")))
-    return dict(
-        edge_count=db.execute("SELECT count(*) FROM edges").fetchone()[0],
+    result = dict(
         languages=languages,
         missing=missing,
         groups=list(groups.values()),
         conflicts={k: v for k, v in names.items() if len(v) > 1},
         **{k: sum(g[k] for g in groups.values()) for k in ("code", "tests", "unowned")},
     )
+    return files, result, facets(files)
 
 
 def matches(f, filters):
@@ -131,14 +209,23 @@ def facets(files):
     )
 
 
-def file_list(db, files, filters, offset, section, changed):
+@lru_cache(maxsize=1)
+def _file_page_data(inputs, history, gaps, unresolved, sources):
+    """Precompute statuses and the default ordering once per distinct visible inventory."""
+    files = _inventory(inputs)[0]
+    rows, counts = decorate(files, dict(history), dict(gaps), dict(unresolved), set(sources), {}, (), ())
+    rows.sort(key=lambda f: not f["code"])
+    return rows, counts
+
+
+def file_rows(db, inputs, filters, section, changed):
+    files = _inventory(inputs)[0]
     history = insights.activity(db)
     gaps = dict(db.execute("SELECT path,total FROM call_gaps JOIN files USING(path)"))
     unresolved = dict(
         db.execute("SELECT path,count(*) FROM edges WHERE dst GLOB 'unresolved:*' GROUP BY path")
     )
-    sources = {p for (p,) in db.execute("SELECT DISTINCT path FROM chunks")}
-    tests = {f["root"] for f in files if f["test"]}
+    sources = tuple(p for (p,) in db.execute("SELECT DISTINCT path FROM chunks"))
     flags = {}
     if section in ("health", "debt"):
         limits = [int(filters.get(k) or default) for k, default in (("lines", 60), ("blocks", 10))]
@@ -163,16 +250,86 @@ def file_list(db, files, filters, offset, section, changed):
                                 kind="drift", line=line, reason=f"{name} has {len(versions)} declared ranges"
                             )
                         )
+    if not section and not changed:
+        candidates, counts = _file_page_data(
+            inputs, tuple(history.items()), tuple(gaps.items()), tuple(unresolved.items()), sources
+        )
+    else:
+        ignored = set(filters.get("ignored", "").splitlines())
+        candidates, counts = decorate(files, history, gaps, unresolved, set(sources), flags, ignored, changed)
+    return candidates, counts, db.execute("SELECT min(at) FROM history").fetchone()[0]
+
+
+def file_list(db, inputs, filters, offset, section, changed, cache):
+    if section or changed:
+        candidates, counts, first = file_rows(db, inputs, filters, section, changed)
+    else:
+        if "file_rows" not in cache:
+            cache["file_rows"] = file_rows(db, inputs, filters, section, changed)
+        candidates, counts, first = cache["file_rows"]
+    query = filters.get("query", "").casefold()
+    status = filters.get("status", "all")
+    since = filters.get("since")
+    narrowed = any(
+        filters.get(k) for k in ("role", "language", "service", "owner", "folder", "path", "tests")
+    )
+    if not (query or narrowed or section or since or status not in ("", "all")):
+        rows = candidates
+    else:
+        rows = []
+        for f in candidates:
+            if query and query not in f["path"].casefold():
+                continue
+            if section == "debt" and not f["findings"] or section == "changes" and not f["commits"]:
+                continue
+            if section == "health" and not (f["code"] or f["error"] or f["unresolved"] or f["findings"]):
+                continue
+            if status not in ("", "all") and status not in f["statuses"]:
+                continue
+            if since and (f["last_change"] or "") < since:
+                continue
+            if not narrowed or matches(f, filters):
+                rows.append(f)
+    sort = filters.get("sort") or ("history" if section == "changes" else "risk" if section else "code")
+    sort_keys = {
+        "code": lambda f: not f["code"],
+        "service": lambda f: f["service"],
+        "owner": lambda f: f["owners"],
+        "history": lambda f: -f["commits"],
+        "recent": lambda f: -int((f["last_change"] or "0").replace("-", "")),
+        "risk": lambda f: (
+            not f["error"],
+            -f["unresolved"],
+            not f["hotspot"],
+            -len(f["findings"]),
+            not f["test_gap"],
+            bool(f["owners"]),
+            -f["commits"],
+        ),
+    }
+    if sort != "code" or section or changed:
+        key = sort_keys.get(sort, lambda f: ())
+        rows = sorted(rows, key=lambda f: (key(f), f["path"]))
+    return dict(
+        **insights.page(rows, offset, 20 if section else 25),
+        counts=counts,
+        files=len(inputs.rows),
+        history_start=first,
+    )
+
+
+def decorate(files, history, gaps, unresolved, sources, flags, ignored, changed):
     counts = Counter()
     rows = []
-    ignored = set(filters.get("ignored", "").splitlines())
+    tests = {f["root"] for f in files if f["test"]}
     for f in files:
         path = f["path"]
         n, date = history.get(path, (0, None))
         issues = [] if path in ignored else flags.get(path, [])
         hot = n >= 2 and any(i["kind"] == "complexity" for i in issues)
         gap = n and f["code"] and f["root"] not in tests
-        f.update(
+        f = dict(
+            f,
             commits=n,
             last_change=date,
             compiler_gaps=gaps.get(path, 0),
@@ -199,45 +356,8 @@ def file_list(db, files, filters, offset, section, changed):
         )
         f["statuses"] = [k for k, v in statuses.items() if v]
         counts.update(f["statuses"])
-        if section == "debt" and not issues or section == "changes" and not n:
-            continue
-        if section == "health" and not (f["code"] or f["error"] or f["unresolved"] or issues):
-            continue
-        if filters.get("status", "all") not in ("", "all", *f["statuses"]):
-            continue
-        if filters.get("since") and (date or "") < filters["since"]:
-            continue
-        if matches(f, filters) and filters.get("query", "").casefold() in path.casefold():
-            rows.append(f)
-    sort = filters.get("sort") or ("history" if section == "changes" else "risk" if section else "code")
-    rows.sort(
-        key=lambda f: (
-            {
-                "code": (not f["code"],),
-                "path": (),
-                "service": (f["service"],),
-                "owner": (f["owners"],),
-                "history": (-f["commits"],),
-                "recent": (-(int((f["last_change"] or "0").replace("-", ""))),),
-                "risk": (
-                    not f["error"],
-                    -f["unresolved"],
-                    not f["hotspot"],
-                    -len(f["findings"]),
-                    not f["test_gap"],
-                    bool(f["owners"]),
-                    -f["commits"],
-                ),
-            }.get(sort, ())
-            + (f["path"],)
-        )
-    )
-    return dict(
-        **insights.page(rows, offset, 20 if section else 25),
-        counts=counts,
-        files=len(files),
-        history_start=db.execute("SELECT min(at) FROM history").fetchone()[0],
-    )
+        rows.append(f)
+    return rows, counts
 
 
 def symbols(db, files, filters, offset, links):
@@ -353,7 +473,7 @@ def connections(db, files, filters, offset, links):
     )
 
 
-def browse(db, links, view, filters=None, offset=0, section="", changed=()):
+def browse(db, links, view, filters=None, offset=0, section="", changed=(), *, cache=None):
     filters = filters or {}
     if (
         not isinstance(filters, dict)
@@ -364,13 +484,18 @@ def browse(db, links, view, filters=None, offset=0, section="", changed=()):
         raise ValueError("Invalid dashboard filters.")
     if section not in ("", "health", "changes", "debt"):
         raise ValueError("Unknown report section.")
-    files = list(records(db, Catalog(db)))
+    if cache is None:
+        cache = {}
+    if "inventory" not in cache:
+        inputs = Inventory.read(db, Catalog(db))
+        cache["inventory"] = inputs, _inventory(inputs)
+    inputs, (files, _, options) = cache["inventory"]
     if view == "links":
         result = connections(db, files, filters, offset, links)
     elif view == "symbols":
         result = symbols(db, files, filters, offset, links)
     elif view in ("health", "files"):
-        result = file_list(db, files, filters, offset, section, changed)
+        result = file_list(db, inputs, filters, offset, section, changed, cache)
     else:
         raise ValueError("Unknown view.")
-    return dict(result, **facets(files))
+    return deepcopy(dict(result, **options))

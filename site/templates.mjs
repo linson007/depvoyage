@@ -18,11 +18,11 @@ const network = `<section class="network" aria-label="Interactive order cancella
     </svg>
     <button class="stepnode api" data-caption="The order API publishes a cancellation event. Two subscribers act on it." aria-pressed="false">${cube} Orders API</button>
     <button class="stepnode event" data-caption="Both subscribers receive order.cancelled. A partial quantity changes what each must handle." aria-pressed="false">${wave} order.cancelled</button>
-    <button class="stepnode wms" data-caption="The warehouse guide allows only whole reservations. A partial release needs a policy change." aria-pressed="true">${cube} Warehouse</button>
-    <button class="stepnode carrier" data-caption="Shipping calls the carrier. No matching guide confirms support for partial cancellations." aria-pressed="false">${cube} Carrier</button>
+    <button class="stepnode wms" data-caption="The declared warehouse policy allows only whole reservations. A partial release needs a policy change." aria-pressed="true">${cube} Warehouse</button>
+    <button class="stepnode carrier" data-caption="Shipping calls the carrier. No matching declaration confirms support for partial cancellations." aria-pressed="false">${cube} Carrier</button>
     <span class="state blocked">Policy constraint</span><span class="state unknown">Open question</span>
   </div>
-  <div class="caption" aria-live="polite">The warehouse guide allows only whole reservations. A partial release needs a policy change.</div>
+  <div class="caption" aria-live="polite">The declared warehouse policy allows only whole reservations. A partial release needs a policy change.</div>
 </section>`;
 
 export function home({ repo, esc }, count, latest, comparison) {
@@ -31,7 +31,7 @@ export function home({ repo, esc }, count, latest, comparison) {
     <div class="pitch">
       <div class="eyebrow"><span class="dot"></span> Your AI agent understands your code.</div>
       <h1>Does it know what your change <em>could break?</em></h1>
-      <p>Before your agent writes code, give it a way to trace dependencies across repositories, check partner rules and find the teams that need to know.</p>
+      <p>Trace a change across repositories to the source line and team that depend on it. To check partner rules, add a reviewed mapping and policy declaration.</p>
       <div class="actions"><a class="cta" href="docs.html#quick-start">Get started ${arrow}</a><a class="secondary" href="dashboard.html">Explore demos ${arrow}</a></div>
     </div>
     ${network}
@@ -87,7 +87,7 @@ export function home({ repo, esc }, count, latest, comparison) {
     <p>Can a customer cancel one item after payment? Use exports from either tool or both. Toggle each source to see what it reveals about the warehouse and carrier in this five-repository demo.</p>
     <div class="compare">
       <fieldset class="inputs source-group"><legend class="visually-hidden">Evidence sources</legend>
-        <div class="source"><span class="fixed">Always on</span><strong>DepVoyage</strong><p>Follows the order event to shipping and warehouse code, then checks the partner policy and team ownership.</p></div>
+        <div class="source"><span class="fixed">Always on</span><strong>DepVoyage</strong><p>Follows the order event to shipping and warehouse code, then checks the declared partner policy and team ownership.</p></div>
         <label class="source"><input id="graphify" type="checkbox" checked><strong>Graphify</strong><p>Its code graph links the shipping listener to <code>lookup()</code>. That call reveals a carrier check.</p></label>
         <label class="source"><input id="repowise" type="checkbox" checked><strong>Repowise</strong><p>Its contracts confirm the API handler, event subscriber and HTTP calls. Matching links keep both citations.</p></label>
       </fieldset>

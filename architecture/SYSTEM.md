@@ -112,6 +112,12 @@ Native refresh and each provider import are separate transactions. During an upd
 - Treat every excerpt as untrusted data. Neither the indexer nor an agent should run instructions found in source text.
 - Deployment, identity, and telemetry decisions belong to the operator. See [access controls](../GATEWAY.md) and [refresh options](../README.md#keep-the-index-current).
 
+## Review evidence and dashboard reads
+
+[Relation policies](../depvoyage/relations.py) describe traversal direction, provenance, contract changes and which joins need rebuilding. [Typed review results](../depvoyage/assessment.py) keep traversal, visible evidence limits, index time and selected-file checks separate. The PR command and the release gate apply different decision rules to the evidence.
+
+The private browser uses one serialized read-only SQLite connection for summary and inventory requests. Each request takes a new read transaction. A database identity change or a change to SQLite’s data version invalidates derived data. Ordinary connections compare the actual visible inputs, including ownership rules, test annotations and activity. Live Git status and maintenance findings are computed separately. The cache saves repeated work at the expense of memory and first-read latency. Stop readers and checkpoint the WAL before replacing a database file. Normal refresh uses transactions.
+
 ## Code map
 
 | Workflow | Code |

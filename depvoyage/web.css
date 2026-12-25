@@ -462,6 +462,7 @@ dialog::backdrop {
     display: none;
   }
 }
+#sections { display: none; }
 @media (max-width: 800px) {
   aside {
     position: static;
@@ -481,15 +482,12 @@ dialog::backdrop {
   #crumb {
     display: none;
   }
-  nav {
-    display: flex;
+  nav { display: none; }
+  #sections {
+    display: block;
     grid-column: 1/-1;
-    overflow: auto;
-  }
-  nav button {
-    white-space: nowrap;
-    flex: none;
-    width: auto;
+    margin: 0;
+    font-weight: 600;
   }
   main {
     margin: 0;

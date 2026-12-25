@@ -635,6 +635,11 @@ class Hub(Workspace):
         self.assertEqual(gate(self.graph), 0)
         self.assertEqual(gate(empty), 2)
         with closing(sqlite3.connect(self.graph)) as db, db:
+            db.execute("INSERT INTO files VALUES('elsewhere/bad.py','','SyntaxError')")
+        self.assertEqual(gate(self.graph), 2)
+        with closing(sqlite3.connect(self.graph)) as db, db:
+            db.execute("DELETE FROM files WHERE path='elsewhere/bad.py'")
+        with closing(sqlite3.connect(self.graph)) as db, db:
             db.execute("INSERT INTO files VALUES('orders/bad.py','','SyntaxError')")
         self.assertEqual(gate(self.graph), 2)
         body = pr_report.markdown(removed)

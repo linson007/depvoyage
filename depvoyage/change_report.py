@@ -5,6 +5,7 @@ import re
 from datetime import datetime, timezone
 
 from depvoyage import dashboard_views, graph, json_util, worktrees
+from depvoyage.assessment import ReviewReport, parse_warning
 from depvoyage.pr_report import code
 
 
@@ -81,14 +82,10 @@ def publication_review(db, content):
     )
 
 
-def build(db, paths, expect=None):
+def build(db, paths, expect=None, *, root=None) -> ReviewReport:
     publication = publication_review(db, expect) if expect is not None else None
     impact = graph.run(db, "impact_summary", paths=paths, limit=200)
-    gaps = list(impact["search_incomplete"])
-    if impact["parse_errors"]["in_scope"]:
-        gaps.append("parse_errors")
-    if impact["unresolved_calls"]["total"]:
-        gaps.append("unresolved_calls")
+    gaps = list(impact["analysis"]["warnings"])
     if impact["totals"]["unowned_services"]:
         gaps.append("missing_owners")
     if impact["next_offset"] is not None:
@@ -98,9 +95,7 @@ def build(db, paths, expect=None):
             gaps.append("check_sync_time")
         if any(r["status"] != "matched" for r in publication["repositories"]):
             gaps.append("check_publications")
-        if impact["parse_errors"]["elsewhere"]:
-            gaps.append("other_parse_errors")
-    return dict(
+    report = ReviewReport(
         product="Enterprise" if publication else "Team",
         advisory=True,
         paths=sorted(set(paths)),
@@ -109,9 +104,27 @@ def build(db, paths, expect=None):
         publication=publication,
         skipped=graph.skipped_inputs(db),
     )
+    if root is not None:
+        if (
+            expect is not None
+            or db.execute("SELECT 1 FROM sqlite_temp_master WHERE name='permitted'").fetchone()
+        ):
+            raise ValueError("Disk checks require a private managed workspace")
+        snapshot = dashboard_views.review_snapshot(db, root, report["paths"])
+        report["snapshot"] = snapshot
+        changed = any(item["state"] != "unchanged" for item in snapshot["files"])
+        if snapshot["files"]:
+            impact["analysis"]["working_tree"] = (
+                "changed_or_unavailable" if changed else "selected_files_checked"
+            )
+        if changed:
+            gaps.append("working_tree_changed")
+            impact["analysis"]["warnings"].append("working_tree_changed")
+            impact["analysis"]["evidence"] = "limited"
+    return report
 
 
-def compare_baseline(db, report, content):
+def compare_baseline(db, report: ReviewReport, content) -> None:
     """Compare saved local checkout commits with a scoped portal export, without network access."""
     if db.execute("SELECT 1 FROM sqlite_temp_master WHERE name='permitted'").fetchone():
         raise ValueError("Compare a baseline only in a private workspace")
@@ -155,14 +168,16 @@ def names(values):
     return ", ".join(map(code, values)) or "none found"
 
 
-def markdown(report):
+def markdown(report: ReviewReport, *, provenance=False) -> str:
     impact = report["impact"]
     totals = impact["totals"]
     lines = [
         f"# DepVoyage {report['product']} change review",
         "",
-        "**Private advisory draft.** Verify citations and access before sharing. "
-        "Visible dependencies cannot establish release safety.",
+        (
+            "**Private advisory draft.** Verify citations and access before sharing. "
+            "Visible dependencies cannot establish release safety."
+        ),
         "",
         f"Changed paths: {names(report['paths'])}",
         "",
@@ -177,6 +192,30 @@ def markdown(report):
         f"- Unresolved calls across visible services: {impact['unresolved_calls']['total']}",
         f"- Other affected services without owners: {totals['unowned_services']}",
     ]
+    analysis = impact["analysis"]
+    snapshot = report.get("snapshot")
+    if snapshot and snapshot["files"]:
+        notes = [
+            f"Indexed evidence · {code(snapshot['indexed'])} · selected indexed files checked at draft time."
+        ]
+        for item in snapshot["files"]:
+            if provenance:
+                values = [item[k] for k in ("path", "indexed", "branch", "commit", "digest")]
+                notes.append("Indexed · " + " · ".join(code(v) for v in values if v))
+            if item["state"] != "unchanged":
+                notes.append(
+                    f"WARNING · {item['state']} since indexing or inaccessible · " + code(item["path"])
+                )
+    else:
+        notes = [
+            f"Indexed evidence · {code(analysis['indexed_at'] or 'time unknown')} · working tree unchecked."
+        ]
+    failures = sum(impact["parse_errors"].values())
+    if failures:
+        notes.append(parse_warning(failures))
+    lines[2:2] = [*("> " + line + "  " for line in notes), ""]
+    lines.append(f"- Enabled compilers recorded by the index: {names(analysis['enabled_compilers'])}")
+    lines.append(f"- Compiler gaps in visible files: {analysis['compiler_gaps']}")
     skipped = report["skipped"]
     if skipped is not None:
         lines.append(

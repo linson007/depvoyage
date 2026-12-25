@@ -4,48 +4,18 @@ import argparse
 import hashlib
 import http.client
 import json
+import re
 import sqlite3
 import subprocess
 import sys
+from collections import defaultdict
 from contextlib import closing
 from pathlib import Path
 
 from depvoyage import behavior, compatibility, context, engine, grading
 from depvoyage.publish_index import reader
-
-REMOVED = {
-    "accepts_body": "removed_body",
-    "includes_schema": "removed_schema_link",
-    "requires": "removed_requirement",
-    "owned_by": "removed_owner",
-    "alias": "removed_alias",
-    "feign_calls": "removed_feign_target",
-    "webclient_calls": "removed_webclient_target",
-    "grpc_handler": "removed_rpc_handler",
-    "grpc_go_handler": "removed_rpc_handler",
-    "depends_on": "removed_dependency",
-    "handles": "removed_route",
-    "defines_operation": "removed_operation",
-    "declares_field": "removed_field",
-    "consumes": "removed_subscription",
-    "publishes": "removed_publisher",
-    "declares_rpc": "removed_rpc",
-    "declares_avro": "removed_avro_record",
-}
-ADDED = {
-    "requires": "added_requirement",
-    "owned_by": "added_owner",
-    "accepts_body": "added_body",
-    "includes_schema": "added_schema_link",
-    "alias": "added_alias",
-    "feign_calls": "added_feign_target",
-    "webclient_calls": "added_webclient_target",
-    "grpc_handler": "added_rpc_handler",
-    "grpc_go_handler": "added_rpc_handler",
-    "depends_on": "added_dependency",
-    "requires_field": "required_field",
-    "blocks": "policy_block",
-}
+from depvoyage.relations import ADDED, REMOVED
+from depvoyage.services import Catalog
 
 
 def snapshot(db):
@@ -84,6 +54,48 @@ def candidates(before, after):
             yield ADDED[key[1]], key, "head", after[key]
 
 
+def route_sites(db) -> dict:
+    """Key handlers by service boundary and effective verb/path, including scoped duplicates."""
+    catalog = Catalog(db)
+    sites = defaultdict(list)
+    for path, dst, line in db.execute("SELECT path,dst,line FROM edges WHERE rel='handles'"):
+        kind, _, raw = dst.partition(":")
+        verb, _, route = raw.partition(" ")
+        if kind == "scoped-route" and route.startswith(path + " "):
+            route = route[len(path) + 1 :]
+        elif kind != "route":
+            continue
+        # Traversal permits wildcard matches on partial segments. Contract
+        # comparison must retain literal suffixes and parameter constraints.
+        normalized = tuple(
+            "{}" if re.fullmatch(r"(?:\{\w+\}|<\w+>|:\w+)", part) else part for part in route.split("/")
+        )
+        key = (catalog.root(path), catalog.component_name(path), verb, normalized)
+        sites[key].append((path, dst, line))
+    return sites
+
+
+def reconcile_routes(base, head, findings) -> list:
+    """Remove only uniquely preserved contracts. Keep true and ambiguous removals for review."""
+    if not any(row["category"] == "removed_route" for row in findings):
+        return []
+    before, after = route_sites(base), route_sites(head)
+    preserved = {
+        sites[0]: after[key][0] for key, sites in before.items() if len(sites) == len(after.get(key, ())) == 1
+    }
+    retained, moves = [], []
+    for row in findings:
+        target = preserved.get((row["path"], row["target"], row["line"]))
+        if row["category"] != "removed_route" or not target:
+            retained.append(row)
+        elif target[0] != row["path"]:
+            moves.append(
+                {"route": row["target"], "before": row["path"], "after": target[0], "line": target[2]}
+            )
+    findings[:] = retained
+    return moves
+
+
 def compare(base, head, report=None, checks=(), *, live=None, guards=False):
     old, old_errors, v = snapshot(base)
     new, new_errors, w = snapshot(head)
@@ -115,6 +127,7 @@ def compare(base, head, report=None, checks=(), *, live=None, guards=False):
                     "target": dst,
                 }
             )
+    moves = reconcile_routes(base, head, findings)
     external = []
     if report is not None:
         for change in report["changes"]:
@@ -165,6 +178,7 @@ def compare(base, head, report=None, checks=(), *, live=None, guards=False):
             if (related := context.review_neighbors(head, item)) is not None
         ],
         "changed": changed,
+        "route_moves": moves,
         "parse_errors": errors,
         "resolved_parse_errors": sorted(old_errors.keys() & new.keys()),
         "check_errors": failures,

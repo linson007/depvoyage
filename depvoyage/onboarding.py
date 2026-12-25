@@ -119,7 +119,7 @@ def parsers(root, args, selection, progress, trees):
         raise ValueError("Missing parser packages after installation. Check the Python environment.")
 
 
-def server(path):
+def server(path, *, compact=False) -> dict:
     checkout = Path(__file__).resolve().parents[1]
     launcher = checkout / "engine.py"
     args = (
@@ -127,7 +127,10 @@ def server(path):
         if (checkout / "pyproject.toml").is_file() and launcher.is_file()
         else ["-I", "-m", "depvoyage"]
     )
-    return {"command": sys.executable, "args": [*args, "--db", str(path), "serve"]}
+    return {
+        "command": sys.executable,
+        "args": [*args, "--db", str(path), "serve", *(["--compact"] if compact else [])],
+    }
 
 
 def probe(config):
@@ -160,11 +163,19 @@ def configure(root, client, config, *, check_only=False):
     if path.parent.is_symlink() or path.is_symlink() or (path.exists() and not path.is_file()):
         raise ValueError(f"Refusing unsafe configuration path {path}")
     original = path.read_text() if path.exists() else ""
+    alternate = None
+    if check_only and config.get("args"):
+        args = config["args"]
+        alternate = dict(config, args=args[:-1] if args[-1] == "--compact" else args + ["--compact"])
     if client == "codex":
-        addition = "\n[mcp_servers.depvoyage]\n" + "".join(
-            f"{key} = {json.dumps(value, ensure_ascii=False)}\n" for key, value in config.items()
-        )
-        if original == addition:
+
+        def entry(settings):
+            return "\n[mcp_servers.depvoyage]\n" + "".join(
+                f"{key} = {json.dumps(value, ensure_ascii=False)}\n" for key, value in settings.items()
+            )
+
+        addition = entry(config)
+        if original == addition or (alternate and original == entry(alternate)):
             return path
         if original:
             try:
@@ -183,6 +194,9 @@ def configure(root, client, config, *, check_only=False):
         raise ValueError(f"Invalid server table in {path}")
     if "depvoyage" in data:
         if data["depvoyage"] != config:
+            # Both generated profiles are healthy. Keep existing choices intact.
+            if alternate and data["depvoyage"] == alternate:
+                return path
             raise ValueError(f"Preserved conflicting entry in {path}. Review depvoyage connect --print.")
         return path
     if check_only:
@@ -429,6 +443,12 @@ def register(actions):
     ):
         cmd = actions.add_parser(name, help=help_text)
         workspace_options(cmd)
+        if name in ("init", "connect"):
+            cmd.add_argument(
+                "--compact",
+                action="store_true",
+                help="Use 10 local review tools for new MCP entries. Existing entries are preserved.",
+            )
         if name == "connect":
             cmd.add_argument(
                 "client", nargs="*", metavar="CLIENT", help="claude, codex or cursor (multiple allowed)"
@@ -627,7 +647,7 @@ def run(args):
             print("Skipped refresh:", exc, flush=True)
     if not path.is_file():
         raise ValueError("Index missing. Run depvoyage refresh.")
-    config = server(path)
+    config = server(path, compact=getattr(args, "compact", False))
     if args.action == "connect" and args.print:
         print(json.dumps({"mcpServers": {"depvoyage": config}}, indent=2))
         return
@@ -669,6 +689,9 @@ def run(args):
         if example and example[0].isprintable():
             print(f"  Check the caller at {example[1]!r}:{example[2]}")
             print(f"  depvoyage team-review {target} -- {shlex.quote(example[0])}")
+        print(
+            "Agent review: index_status → list_files → impact_summary → file_at. Report coverage gaps and refresh after edits."
+        )
         print(f"  depvoyage web {target}")
         print(f"  depvoyage refresh {target}")
         print(f"  depvoyage refresh --watch {target}")
