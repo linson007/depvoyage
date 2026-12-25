@@ -20,7 +20,7 @@ From this source checkout, run the [workflow tests](../tests/test_team_workflow.
 uv run --no-project --python 3.13 --with-requirements requirements/identity.txt python -m unittest -v tests.test_team_workflow
 ```
 
-The suite creates temporary Git repositories, builds private indexes, launches MCP over stdio and uses a temporary Unix socket. Ten synthetic identities use one OS account. Five see both callers and five can see only Cart. Each request must have a distinct audit identity. Without the optional identity dependencies the ten-reader test skips.
+The suite creates temporary Git repositories, builds private indexes, launches MCP over stdio and uses a temporary Unix socket. Ten synthetic identities use one OS account. Five see both callers and five can see only Cart. Each request must have a distinct audit identity. Without the optional identity dependencies the federated load test skips.
 
 ## Check one real checkout
 

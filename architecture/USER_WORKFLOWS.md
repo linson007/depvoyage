@@ -17,7 +17,7 @@ This review covers a developer working in one checkout and a team of five to ten
 | MCP agent working under grants | No browsable inventory for paths without edges. Scope can hide callers. | list_files returns permitted paths, owners, availability and digests. impact_summary covers changed paths. Source retrieval requires a visible digest or revision. | The default offers 36 tools. Local stdio supports 10 with `--compact`. Ordinary scoped results cannot establish organization-wide safety. |
 | Team lead deciding where to focus | Aggregate coverage numbers did not explain which files to inspect | Parse errors and unresolved targets lead to filtered lists. Services surface missing owners. | The review queue includes maintenance findings and a Git activity ranking. A commit count cannot predict failures. Test discovery cannot measure coverage. |
 
-[View the file review in the commerce demo](file-review.png). The private dashboard can read the entire selected index. Never share its URL or direct database command as a team access mechanism. Use the [gateway](../GATEWAY.md) for scoped agents.
+[View the local dashboard’s Commerce file review](file-review.png) or [open the public Commerce demo](https://linson007.github.io/depvoyage/dashboard.html). The private dashboard can read the entire selected index. Never share its URL or direct database command as a team access mechanism. Use the [gateway](../GATEWAY.md) for scoped agents.
 
 ## How the products compare
 
@@ -35,14 +35,14 @@ This review covers a developer working in one checkout and a team of five to ten
 2. In the commerce demo, find `cancel_order` in Symbols. Follow the caller to `orders/tests/test_cancel.py`. Return to the declaration and check the suggestion in file review.
 3. Open Architecture. Select Shipping and follow the event back to Orders. Copy the onboarding guide and verify a contract against a file and line.
 4. In a local checkout, compare a branch that removes a route with its base. Check the base-side evidence, reviewer list and missing checks. Verify that the active workspace stays unchanged.
-5. Repeat with the CLI and a local compact MCP session. Confirm that the same visible declarations and guide are returned. Use full mode for specialist tools. See [review commands](../README.md#review-a-repository-or-a-small-workspace) and [fixture assertions](../tests/test_insights.py).
+5. Repeat with the CLI and a local compact MCP session. Confirm that the same visible declarations and guide are returned. Use full mode for specialist tools. See [review commands](../README.md#review-a-repository-or-a-small-workspace) and [compact stdio regression](../tests/test_team_workflow.py#L143).
 
 ## Before observing users
 
 1. **Dashboard developer.** Start the commerce demo. Ask who depends on orders/api.py, which teams own those callers and where the event is consumed. Expect Shipping and Warehouse, two owners and a cited line in each. Open one citation. Repeat from Code search.
 2. **Reviewer.** Paste orders/api.py twice and a missing file. Expect two other services and an incomplete warning. A reviewer who interprets this as approval has identified a UX failure.
 3. **CLI and MCP.** On the same snapshot and grants use index_status, list_files, impact_summary and file_at. Compare paths, owners, totals, line numbers and digests. Edit a source and refresh. Reject the old citation. The copied CLI command reruns a live query and does not pin the snapshot.
-4. **Access boundaries.** Give one reader just Orders and Cart and another all three repositories in the [team fixture](../tests/test_team_workflow.py). The restricted reader should see Cart only. A request naming a hidden path must behave like one naming an absent path. A user must never learn about hidden files from totals or suggestions.
+4. **Access boundaries.** Give one reader just Orders and Cart and another all three repositories in the [team fixture](../tests/test_team_workflow.py). Cart should be the restricted reader’s only downstream service. A request naming a hidden path must behave like one naming an absent path. A user must never learn about hidden files from totals or suggestions.
 5. **On-call developer.** Ask whether the warehouse timeout proves a production cause. Expect the user to identify the staging environment and distinguish observed calls from inferred paths.
 
 Run the [small-team tests](SMALL_TEAM.md) and the browser check in [site/check-dashboard.cjs](../site/check-dashboard.cjs). The browser test needs Chrome and the site's development dependencies. Automated checks cover navigation, file filtering, mobile width, evidence, unknown paths, search and the existing dashboard flows. They do not measure human comprehension.
@@ -51,4 +51,4 @@ Run the [small-team tests](SMALL_TEAM.md) and the browser check in [site/check-d
 
 Use the same frozen repositories, commits, permissions and provider settings. First run both tools without optional models, then evaluate opt-in features separately. Ask owners to label expected callers, tests, unknowns and evidence before showing predictions. Include a deleted endpoint, duplicate service names, a dynamic call and an unrelated change. Alternate product order across participants. Record setup time, task success without coaching, time to a verified citation, missed and incorrect callers, false assurances, agent requests and tokens. Report raw counts by task and avoid broad conclusions from a small sample.
 
-Prioritize the next iteration by observed failures. A user overlooking incomplete coverage or indexing the wrong folder takes precedence over cosmetic issues. Prioritize a hosted PR workflow, contributor history or deeper maintainability analysis only after measuring where the local workflow falls short.
+Use the [self-hosted CI example](../examples/ci/pull-request-impact.yml) to test PR comments with `depvoyage-pr --post`. Prioritize the next iteration by observed failures. A user overlooking incomplete coverage or indexing the wrong folder takes precedence over cosmetic issues. Prioritize hosted PR metadata and Checks integration, contributor history or deeper maintainability analysis only after measuring where the local workflow falls short.

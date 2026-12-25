@@ -293,7 +293,7 @@ The browser opens a private loopback link. Keep the terminal running. If the bro
 5. **Integrations** provides the MCP configuration and imports Graphify or Repowise exports. Verify the export was built from the exact same files before attesting it. Repeat after changes.
 6. Open **Packages** in an indexed workspace to see each dependency’s declared versions and ranges. **Unspecified** means at least one manifest has no readable version for that dependency. Select a package to see which services request each version and open the declaring manifest. Returning to the inventory keeps your filter and page. Lock files and installed versions are outside this view.
 
-[![DepVoyage dashboard showing the order cancellation route, message topic, two consumers and their external calls](architecture/dashboard.png)](architecture/dashboard.png)
+[![Local DepVoyage dashboard showing the Commerce order cancellation route, message topic, two consumers and their external calls](architecture/dashboard.png)](architecture/dashboard.png)
 
 Select the screenshot to view it at full size. The **Overview** shows a sample of connections. Use **Dependency graph** to filter by node, file path or relationship. **API & events** lists routes, schemas, RPCs and topics. Press **Ctrl+K** or **⌘K** to search indexed code.
 
@@ -324,7 +324,7 @@ DepVoyage also runs independently. The native engine indexes local sources in SQ
 
 [Product walkthrough](architecture/README.md) · [System diagrams](architecture/SYSTEM.md) · [Roadmap](architecture/ROADMAP.md)
 
-[Plan a business change with Graphify and Repowise](architecture/PROVIDERS.md) · [Preview the interactive report](architecture/change-review.png)
+[Plan a business change with Graphify and Repowise](architecture/PROVIDERS.md) · [See the offline report screenshot](architecture/change-review.png)
 
 ## DepVoyage vs. Repowise vs. Graphify
 
@@ -433,7 +433,7 @@ With `--typescript`, the MCP tool `index_status` reports `typescript_unresolved_
 
 Add `--java` with JDK 17+ on PATH for [Java method resolution](architecture/COMPILER.md#java-method-resolution). Add `--go` with Go on PATH for [Go package resolution](architecture/COMPILER.md#go-package-resolution). Both compilers work within top-level directories. Check [unresolved calls](architecture/COMPILER.md#unresolved-java-and-go-calls) before treating a missing path as evidence of no impact.
 
-For large Java repositories, `--java-modules` runs javac separately per conventional `src/<source-set>/java` tree. Use the same flag on subsequent refreshes. It reduces the number of files recompiled after edits and can miss calls between source sets. To resolve calls between selected source sets, pass `--java-group shop/api/src/main/java,shop/core/src/main/java` to `index` or `sync`. See the [Kafka run](architecture/PUBLIC_BENCHMARK.md#java-source-sets).
+For large Java repositories, `--java-modules` runs javac separately per conventional `src/<source-set>/java` tree. Use the same flag on subsequent refreshes. It reduces the number of files recompiled after edits and can miss calls between source sets. To resolve calls between selected source sets, pass `--java-group shop/api/src/main/java,shop/core/src/main/java` to `depvoyage index` or `depvoyage-sync`. See the [Kafka run](architecture/PUBLIC_BENCHMARK.md#java-source-sets).
 
 ## Plan a business change
 
@@ -563,7 +563,7 @@ python3 -m depvoyage --db "$work/code.sqlite" references topic:order.cancelled -
 
 **Review and traces** Add `--guards` to `python3 -m depvoyage.review` for simple comparison changes in retained code. Treat these as review prompts. For HTTP observations, `reconcile` labels unique visible whole-segment template matches. Check concrete citations before attributing a failure to a service.
 
-**Source retention** The optional `--code` setting retains complete supported source files in SQLite and enables `file_at` for authorized readers. Keep it off for evidence-only deployments. Repeat indexing options during refreshes.
+**Source retention** The optional `--code` setting retains [supported source, configuration and schema files](architecture/CONTEXT.md#locate-code-and-request-small-slices) in SQLite and enables `file_at` for authorized readers. Keep it off for evidence-only deployments. Repeat indexing options during refreshes.
 
 ## Index local repositories
 

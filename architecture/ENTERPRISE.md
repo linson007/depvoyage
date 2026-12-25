@@ -56,7 +56,7 @@ Only `name` and `path` are required. Paths are relative to the file. A repositor
 
 Create one key per repository and give the public half to the hub administrator.
 
-Install the latest release with the hub extra from PyPI in a dedicated Python 3.13 environment. Run these commands from a private directory outside the source checkout.
+Install the latest release with the hub extra from PyPI in a dedicated Python 3.9 or newer environment. Run these commands from a private directory outside the source checkout.
 
 ```sh
 python3 -m pip install --upgrade "depvoyage[hub]"
@@ -136,7 +136,7 @@ depvoyage --db graph.sqlite impact_summary --service orders
 
 Choose one starting input for `impact_summary` from `node`, `nodes`, `path` or `service`. It also accepts [a set of changed paths](CONTEXT.md#review-changed-files-with-an-agent) through `paths`. It returns total counts and one entry for each affected service or team, with its owners and a cited line. Follow `next_offset` for more pages. If `search_incomplete` lists a reason, more services may be affected.
 
-`unresolved_calls` counts calls in the visible folders whose target could not be worked out. While it is above zero, a service missing from the list may still be affected.
+`unresolved_calls` counts edges from visible folders whose target node is unresolved. While it is above zero, a service missing from the list may still be affected.
 
 `file_history` lists recent commits for a file or folder. Fetch enough commits in CI, because a shallow clone has less history.
 
@@ -318,9 +318,9 @@ A sync compares the repository manifest with local state, including revisions an
 
 ## Operate it
 
-Publishers send complete fact bundles for their repositories. On sync, each query host stores the whole graph for its selected environment in SQLite. Sync compares repository manifests, applies changed bundles and refreshes links across the graph. Measure memory, storage and sync latency with representative bundles before expanding the pilot. The test matrix exercises the hub with SQLite, and the chart checks do not deploy a PostgreSQL-backed cluster.
+Publishers send complete fact bundles for their repositories. On sync, each query host stores the whole graph for its selected environment in SQLite. Sync compares repository manifests, applies changed bundles and refreshes links across the graph. Measure memory, storage and sync latency with representative bundles before expanding the pilot. The test matrix exercises the hub with SQLite. Cluster validation with PostgreSQL is a staging step.
 
-- **Freshness** `index_status` lists `stale_repositories`, where a newer commit is known or the last facts were unusable. `depvoyage-hub status` shows every stored repository.
+- **Freshness** `index_status` lists `stale_repositories`, where a newer commit is known or the last facts were unusable. `depvoyage-hub status` lists published bundles under `repositories`. Check `pending` and `deployments` separately for repositories without a published bundle.
 - **Metrics** Watch request errors, latency, graph age and `depvoyage_hub_sync_age_seconds` on the metrics port. An idle sync updates only the sync timestamp.
 - **Audit** `python3 -m depvoyage.audit_export` writes each record to standard output as JSON lines or CEF and remembers its position. After a crash it can repeat a record, so remove duplicates downstream if that matters.
 - **Upgrades** The hub accepts facts only from the same index format. Upgrade the hub and builds together when the format changes, then republish each repository.
@@ -331,4 +331,4 @@ Publishers send complete fact bundles for their repositories. On sync, each quer
 - C#, Ruby, PHP, Scala, Rust, Swift and Terraform are not analyzed. Repositories in those languages appear only through formats such as OpenAPI, GraphQL and SQL.
 - Calls whose address is known only at run time stay unresolved. Add [trace evidence](../README.md#add-partner-and-runtime-evidence) for those.
 - URL prefixes kept in a separate Spring Cloud Config repository are not applied, so calls to those services can be missed. A URL variable that is assigned more than once also stays unresolved.
-- The chart was rendered and linted. The image and the chart have not been run on a cluster. Test both in staging, along with your identity provider.
+- Render and lint the Helm chart, then validate the image, chart, PostgreSQL and your identity provider together in staging.

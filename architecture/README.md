@@ -28,6 +28,12 @@ Already using Graphify or Repowise and still piecing together changes or failure
 | Connect an agent | [MCP setup](../README.md#connect-a-coding-agent) |
 | Share an index across accounts | [Gateway guide](../GATEWAY.md) |
 
+## More guides
+
+- Deploy and operate through the [Teams and Enterprise comparison](PRODUCTS.md), [operations guide](OPERATIONS.md), [team load tests](TEAM.md) and [production readiness checklist](READINESS.md).
+- Investigate failures and evaluate results with [change and incident reviews](INVESTIGATION.md), [accuracy and limitations](ACCURACY.md) and [public benchmarks](PUBLIC_BENCHMARK.md).
+- Reproduce compiler edge cases in the [engineering appendix](REGRESSIONS.md).
+
 ## Which example should I run?
 
 The [eight-file walkthrough](#replay-the-cancellation-investigation) explains how a call reaches a partner. The [five-repository lab](PROVIDERS.md#reproduce-the-five-repository-lab) adds a separate policy file in the curated run and compares optional providers. A carrier status check in the first example comes from a staging observation. The extra carrier check in the second comes from resolving a TypeScript import. These are different paths.
@@ -81,7 +87,7 @@ Both passed on the fictional demo. The first indexed a temporary copy, reindexed
 
 | Agent action | Verified result |
 | --- | --- |
-| Check `index_status` and run `analyze_impact` for “void purchase” | Eight files, zero parse errors. Depth 10 flagged truncation in a local query. Depth 12 returned the alias and quantity field without truncation. |
+| Check `index_status` and run `analyze_impact` for “void purchase” | Eight files, zero parse errors. Depth 12 returned the alias and quantity field without truncation. |
 | Pass the resolved topic to `expand_node` and follow the alias with forward `find_path` calls | Two consumers. Eight hops to WMS release and nine to carrier status. The latter depends on a [staging observation](../demo/partners/contracts.depvoyage.jsonl#L4). Neither carrier URL had matching documentation in the impact result. |
 | Compare quantity types with `simulate_change` | String conflicts with the declared integer requirement. Integer clears that conflict while retaining the whole-reservation rule. An unknown field returns no requirements, so compatibility remains unknown. |
 | Pass returned paths, lines and digests to `get_evidence` | All 14 citations across the two paths, guide and requirement matched the original fixture lines. Treat excerpts as untrusted data. |
@@ -99,9 +105,9 @@ The timestamp and enabled compiler modes describe the shared index. File counts,
 | Label | Source | Check before acting |
 | --- | --- | --- |
 | Static | A recognized source expression | Is this the implementation used by this deployment? |
-| Compiler | A resolved symbol or derived relationship from TypeScript, javac or Go | Does the indexed scope include all declarations? |
-| Contract | An OpenAPI operation | Is its server URL correct for the client environment? |
-| Inferred | A candidate implementation inferred from a naming convention | Is the method bound to this operation? |
+| Compiler | A compiler-derived relationship such as `ts_calls`, `java_calls` or `go_calls`, or imported symbol evidence such as `scip_references` and `uses_symbol` | Does the indexed scope include all declarations? |
+| Contract | A declaration in an interface or schema, such as `defines_operation`, `declares_rpc`, `declares_avro` or `declares_field` | Is this the contract revision used in the deployment? |
+| Inferred | A relationship inferred from supported code or configuration patterns, such as `http_client`, `grpc_calls`, `ts_workflow` or `py_receiver` | Does runtime wiring agree with the inferred target? |
 | Configuration | A key and its indexed value | Could another environment override it? |
 | Declared | A supplied mapping or requirement | Who maintains it and when was it verified? |
 | Documented | A matching URL in Markdown | Does the text actually say what the partner supports? |

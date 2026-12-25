@@ -26,11 +26,11 @@ The harness uses the actual Unix gateway, one OS UID, distinct signed JWT subjec
 
 Each round submits one request per identity while a writer refreshes the index. The first round synchronizes the first group of client threads at a barrier. Subsequent rounds use the thread pool without a start barrier. `--clients` is an upper bound. Mixed requests rotate by identity through dependency expansion, Python control flow, change investigation and incident triage. The expanded fixture starts with 5,665 files across 55 folders, including 5,500 unrelated Python files. Each user sees one team. Real organizations may have wider grants, larger graphs, slower filesystems and more expensive queries.
 
-The separate Git benchmark used 100 synthetic repositories and 10,000 files. Cold indexing took 3.42 s. An unchanged refresh took 145 ms and read zero source blobs. A one-file edit took 156 ms and read one blob. The 500 in-process queries recovered the expected endpoints. Those timings exclude gateway overhead.
+A historical manual run of the separate Git benchmark used 100 synthetic repositories and 10,000 files. Cold indexing took 3.42 s. An unchanged refresh took 145 ms and read zero source blobs. A one-file edit took 156 ms and read one blob. The 500 in-process queries recovered the expected endpoints. Those timings exclude gateway overhead.
 
 ## Measured results
 
-Four overlapping local workloads on 23 December 2026 exercised 342,400 requests. The operator checked results and reconciled gateway audit counts. There were 333,270 successful calls, 9,130 expected denials and no unexpected failures in these runs. The first workload began during development, before the relay retry change. The other workloads used admission retries. An earlier synchronized burst without retries hit connection refusals and is excluded from these totals.
+Four overlapping manual workloads on one host on 23 December 2026 exercised 342,400 requests. The operator checked results and reconciled gateway audit counts. There were 333,270 successful calls, 9,130 expected denials and no unexpected failures in these runs. The first workload began during development, before the relay retry change. The other workloads used admission retries. An earlier synchronized burst without retries hit connection refusals and is excluded from these totals.
 
 | Workload | Subjects / client limit | Rounds | Requests | Median round p95 | Worst round p95 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -41,18 +41,13 @@ Four overlapping local workloads on 23 December 2026 exercised 342,400 requests.
 
 Times include connecting, server processing, response transfer and client checks, excluding time waiting to start a client thread. Each row summarizes per-round percentiles. The four-hour tests included idle intervals. The back-to-back test averaged about 286 requests per second, with a refresh per round. Its fixture used 100 teams and 10,300 initial files. The worst mixed burst coincided with other workloads. Allow capacity for overlapping work.
 
-<details>
-<summary>Engineering appendix · Revocation and audit workload</summary>
-
-With `--rotate-grants`, the harness replaces the issuer policy atomically before each round, moves users between team grants and removes every tenth subject on a rotating basis. The same signed tokens are reused. Revoked subjects must receive an access denial. Permitted users must see evidence from their new team. The harness reconciles both outcomes against the audit log.
-
-</details>
+See the engineering appendix for [gateway grant revocation and audit workload](REGRESSIONS.md#gateway-grant-revocation-and-audit-workload).
 
 These measurements support a staged pilot. They cover one local OS account and synthetic identities. They do not certify remote latency, organization-wide authorization, production availability or concurrent model inference. Re-run with representative repositories, restrictions and traffic before setting service objectives.
 
 ## Repeated synchronized requests
 
-For a representative synchronized run, use the last command in the appendix below. The [recorded gateway results](../benchmarks/distributed_results.json) use 550 synthetic identities, 55 teams, 16 gateway workers and 180 extra Python files per team. Each team also has a handler, a policy file and incident evidence. That gives 10,065 initial files and one version file added during refresh. A writer reindexes on every round. Assignments rotate every five seconds, revoking 55 users per round. Each client checks its visible evidence or expected denial, and the harness reconciles the final audit counts.
+For a representative synchronized run, use the last command in the [engineering appendix](REGRESSIONS.md#synchronized-gateway-run-commands). The [recorded gateway results](../benchmarks/distributed_results.json) use 550 synthetic identities, 55 teams, 16 gateway workers and 180 extra Python files per team. Each team also has a handler, a policy file and incident evidence. That gives 10,065 initial files and one version file added during refresh. A writer reindexes on every round. Rounds are scheduled at five-second intervals. Assignments rotate at the start of each round, revoking 55 users. Each client checks its visible evidence or expected denial, and the harness reconciles the final audit counts.
 
 | Client limit | Start barrier | Duration | Rounds | Verified requests | Expected denials | Median round p95 | Worst round p95 |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -62,13 +57,4 @@ For a representative synchronized run, use the last command in the appendix belo
 
 The three local runs verified 90,750 requests, including 9,075 expected denials. Some runs overlapped with one another and with other development work. The first began on the previous index version. These measurements describe one host with small synthetic files and a local socket. Client latency starts after the barrier and excludes time waiting for a client thread. A barrier releases waiting clients together while the gateway processes up to 16 requests at a time. Allow for queueing and additional network latency when planning a pilot.
 
-<details>
-<summary>Engineering appendix · Synchronized run commands</summary>
-
-```sh
-python -m benchmarks.benchmark_team --users 550 --clients 48 --teams 55 --mixed --extra 180 --rotate-grants --duration 600 --interval 5
-python -m benchmarks.benchmark_team --users 550 --clients 550 --teams 55 --mixed --extra 180 --rotate-grants --duration 30 --interval 5
-python -m benchmarks.benchmark_team --users 550 --clients 550 --teams 55 --mixed --extra 180 --rotate-grants --synchronize --duration 180 --interval 5
-```
-
-</details>
+See the engineering appendix for [synchronized gateway run commands](REGRESSIONS.md#synchronized-gateway-run-commands).

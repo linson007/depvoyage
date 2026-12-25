@@ -1,5 +1,10 @@
 # Project updates
 
+## Unreleased · Architecture documentation corrections · 25 December 2026
+
+- Clarify [source and embedding retention](architecture/CONTEXT.md#locate-code-and-request-small-slices), [replica publication](architecture/OPERATIONS.md#separate-indexing-workers-and-replicas) and [release gate decisions](architecture/PRODUCTS.md#enterprise-pilot-limits).
+- Correct [compiler coverage](architecture/COMPILER.md), [evidence labels](architecture/README.md#how-to-read-an-answer) and [benchmark results](architecture/SHADOW.md). The walkthrough links all architecture guides, and documentation checks compare benchmark figures and evidence labels with their sources.
+
 ## Unreleased · Documentation and Commerce demo improvements · 25 December 2026
 
 - [Start from the documentation walkthrough](architecture/README.md) and find setup, dashboard and MCP guides by task. The deployment comparison now distinguishes pilot limits from deployment options. The site exposes searchable headings, accessible comparison controls and shareable Commerce demo views.

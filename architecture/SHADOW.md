@@ -8,8 +8,8 @@ The [recorded experiment snapshot](https://github.com/linson007/depvoyage/blob/b
 | --- | ---: | ---: | ---: |
 | Literal | 2/5 | 2/5 | 1,748 |
 | BM25 | 4/5 | 3/5 | 2,960 |
-| Semantic | 4/5 | 4/5 | 3,130 |
-| Hybrid | 3/5 | 4/5 | 3,590 |
+| Semantic | 4/5 | 4/5 | 3,590 |
+| Hybrid | 3/5 | 4/5 | 3,130 |
 | Native graph | 4/5 | 5/5 | 2,341 |
 | Native + Graphify | 4/5 | 5/5 | 5,209 |
 | Native + Repowise | 4/5 | 5/5 | 3,087 |
@@ -19,12 +19,12 @@ With free choice the local model never called the graph. Two incomplete trials c
 
 ### Direct route lookup after the experiment
 
-A separate replay of the same five questions through `locate_code` used the updated extractor and no model. Native matched all five expected file sets. Combined returned all expected files and added a JavaScript client to the controller-only question. Filtering that query with `--kind implementations` returned just the controller. The broader file inventory included profile files and admitted 1,069 Graphify links and 47 Repowise links. These numbers belong to the direct replay, separate from the recorded model trials.
+A separate manual local replay of the same five questions through `locate_code` used the updated extractor and no model. Native matched all five expected file sets. Combined returned all expected files and added a JavaScript client to the controller-only question. Filtering that query with `--kind implementations` returned just the controller. That replay used an updated file inventory that included profile files. The linked JSON records the earlier model trials.
 
 ### Repeat the comparison
 
 1. Check out the pinned tree as `petclinic` under an isolated workspace. To initialize the Repowise workspace, the experiment also included a second Git checkout named `contracts` with an empty OpenAPI paths object. The folder grant excluded this second checkout.
-2. Prepare the [local embedding model](DISCOVERY.md). Index the workspace with `--git --code --semantic`. For provider arms follow the [export and import guide](PROVIDERS.md). The run used Graphify 0.9.132 with `graphify extract . --code-only` and Repowise 0.65.0 with `repowise init . --no-prose --no-editor-setup --yes --embedder mock`. The operator attested Graphify's exact snapshot. There were 1,021 active Graphify links and 47 active Repowise links. Review skipped records and extraction warnings before drawing conclusions.
+2. Prepare the [local embedding model](DISCOVERY.md). Index the workspace with `--git --code --semantic`. For provider arms follow the [export and import guide](PROVIDERS.md). The run used Graphify 0.9.132 with `graphify extract . --code-only` and Repowise 0.65.0 with `repowise init . --no-prose --yes --embedder mock`. The operator attested Graphify's exact snapshot. There were 1,021 active Graphify links and 47 active Repowise links. Review skipped records and extraction warnings before drawing conclusions.
 3. Set `MODEL_URL` to the approved chat API base ending in /v1 and `DEPVOYAGE_MODEL_TOKEN` if needed. We used a local Qwen3.6-35B-A3B-Q4_K_M model with reasoning disabled and alias `local-review`. Run once as shown and once with `--first-lookup`. Seed 42 controls arm order. The CLI exits 2 if any trial is incomplete. For native-only testing omit the three provider arms.
 
 ```sh

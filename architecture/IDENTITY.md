@@ -51,7 +51,7 @@ Suppose the Unix account can read orders and fulfilment. Its federated subject c
 
 ## Token and key requirements
 
-The supported profile follows [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068.html) with a fixed RS256 algorithm. The [PyJWT verifier](https://pyjwt.readthedocs.io/en/stable/api.html) checks signature, issuer, audience and temporal claims. The gateway requires an access-token type, a unique trusted key ID, an integer issue and expiry time, a subject, client ID, token ID and the space-delimited scope `depvoyage:read`. Use this dedicated scope for all read tools. ID tokens and opaque access tokens are unsupported.
+The supported profile follows [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068.html) with a fixed RS256 algorithm. The [PyJWT verifier](https://pyjwt.readthedocs.io/en/stable/api.html) checks signature, issuer, audience and temporal claims. The gateway requires an access-token type, a unique trusted key ID, an integer issue and expiry time, a subject, client ID, token ID and a scope claim containing `depvoyage:read`. The claim can be a space-delimited string or a list of strings. Use this dedicated scope for all read tools. ID tokens and opaque access tokens are unsupported.
 
 Only configured public keys are consulted. Obtain the JWKS through your trusted administrative process. Each call reloads the policy. There is no introspection or online revocation check. The default maximum lifetime is 3,600 seconds. Set `max_token_seconds` to a positive integer on the issuer policy to change it. Use `revoked_jti` with an array of token IDs for immediate offline denial. Remove expired IDs during regular policy maintenance. The verifier checks an optional integer `nbf` with no clock tolerance. Keep clocks synchronized. Subject grants accept the same [tool restrictions](../GATEWAY.md#limit-tools-and-check-service-health) as UID grants.
 
@@ -85,7 +85,7 @@ To follow your provider automatically, run `python3 -m depvoyage.jwks --policy /
 3. For routine retirement, allow the last old tokens to expire. Remove the old key by another atomic replacement. Confirm a fresh token works. For a compromised key, remove it immediately and expect even unexpired tokens signed with it to fail.
 4. If reads return `Access denied`, check policy availability, permissions, JSON and the token's matching key ID. Duplicate matches deny that token. A missing or unreadable policy denies all federated requests. Restore a complete policy with only still-trusted keys and retry. No restart is needed. Keep federation enabled throughout recovery.
 
-Audit records identify the Unix account and tool outcome. They omit tokens, subjects, inputs and results. A local user who can read the token file can use the token. Keep separate OS accounts, protect the socket directory and avoid sharing token files.
+Unix gateway audit records include the account and tool outcome. Federated records include a pseudonymous `caller_id` derived from the subject. HTTP records also identify the environment when an environment graph is selected. Audit records omit raw tokens, raw subjects, tool inputs and results. A local user who can read the token file can use the token. Keep separate OS accounts, protect the socket directory and avoid sharing token files.
 
 ## Validation boundary
 

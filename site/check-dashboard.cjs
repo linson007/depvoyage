@@ -6,18 +6,38 @@ const path = require("node:path");
 const os = require("node:os");
 const assert = require("node:assert/strict");
 const { once } = require("node:events");
+const { pathToFileURL } = require("node:url");
 const root = path.dirname(__dirname);
+const python = process.env.PYTHON || "python3";
+
+async function captureChangeReview(browser, home, graph, output) {
+  const html = path.join(home, "change-review.html");
+  execFileSync(python, ["-m", "depvoyage.dashboard", "--db", graph, "Allow partial order cancellation",
+    "--conditions", "paid", "--conditions", "before_dispatch", html], {cwd: root});
+  const page = await browser.newPage({viewport: {width: 1350, height: 890}});
+  try {
+    await page.goto(pathToFileURL(html).href);
+    await page.selectOption("#mode", "native");
+    await page.getByRole("button", {name: "Inspect policy"}).first().waitFor();
+    await page.screenshot({path: output});
+    await page.setViewportSize({width: 390, height: 840});
+    assert(await page.evaluate(() => document.body.scrollWidth <= window.innerWidth));
+  } finally {
+    await page.close();
+  }
+}
+
 async function check() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "depvoyage-web-"));
   const graph = path.join(home, "graph.sqlite");
-  execFileSync(process.env.PYTHON || "python3", ["-c", `
+  execFileSync(python, ["-c", `
 import sys
 from pathlib import Path
 from tests.test_governance import fixture
 graph, state, plan = fixture(Path(sys.argv[1]).parent)
 `, graph], {cwd:root});
   const proc = spawn(
-    process.env.PYTHON || "python3",
+    python,
     ["-m", "depvoyage", "web", "--home", home, "--graph", graph, "--review-state", path.join(home,"governance.sqlite"), "--port", "0", "--no-browser"],
     { cwd: root, stdio: ["ignore", "pipe", "inherit"] },
   );
@@ -37,6 +57,7 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
       403,
     );
     browser = await chromium.launch({ channel: "chrome", headless: true });
+    if (process.env.CHANGE_PREVIEW) await captureChangeReview(browser, home, graph, process.env.CHANGE_PREVIEW);
     const page = await browser.newPage({
       viewport: { width: 1350, height: 890 },
     });

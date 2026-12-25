@@ -88,7 +88,7 @@ npm run build --prefix site
 python3 -m http.server 8000 --directory site/dist --bind 127.0.0.1
 ```
 
-Open [the local preview](http://127.0.0.1:8000/). With Chrome installed and the preview running, use `npm run check --prefix site` in another terminal to check the layout, navigation, search and diagrams. The Pages workflow checks pull requests and runs inside Tests on pushes to `main`. It regenerates the three Commerce screenshots in its disposable checkout before publishing the site. The browser tests compare the public navigation against the local view registry and explicit local-only exceptions. You can rerun the Pages workflow manually on `main`. Build output and local databases stay out of Git.
+Open [the local preview](http://127.0.0.1:8000/). With Chrome installed and the preview running, use `npm run check --prefix site` in another terminal to check the layout, navigation, search and diagrams. The Pages workflow checks pull requests and runs inside Tests on pushes to `main`. It regenerates the four Commerce screenshots in its disposable checkout before publishing the site. The browser tests compare the public navigation against the local view registry and explicit local-only exceptions. You can rerun the Pages workflow manually on `main`. Build output and local databases stay out of Git.
 
 ## Dashboard and release checks
 
@@ -96,12 +96,13 @@ Run `npm ci --prefix site --ignore-scripts` and `node site/check-dashboard.cjs` 
 
 With the identity extra installed, run `node site/check-portal.cjs` to exercise the authenticated shared review UI against disposable identities and an in-memory ASGI fixture. The portal never runs in the public sample.
 
-To refresh the public screenshots, use the built-in Commerce demo. Inspect the images before committing them, then rebuild the site.
+To refresh the tracked screenshots, use the bundled disposable Commerce sample. The dashboard, file review and architecture map show the local dashboard, including local-only navigation. The change review shows the offline HTML report generated from the same synthetic workflow. Inspect the images before committing them, then rebuild the site.
 
 ```sh
 PREVIEW=architecture/dashboard.png \
 FILE_PREVIEW=architecture/file-review.png \
 MAP_PREVIEW=architecture/architecture-map.png \
+CHANGE_PREVIEW=architecture/change-review.png \
 node site/check-dashboard.cjs
 ```
 

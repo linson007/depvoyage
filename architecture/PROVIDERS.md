@@ -29,7 +29,7 @@ The combined plan retains 18 native, two Graphify and six Repowise citations. Th
 
 Already have exports? [Import them](#use-existing-exports). To generate both from scratch, [run the five-repository lab](#reproduce-the-five-repository-lab). The optional [live queries](#live-lookups) display separate search results and never update the plan automatically.
 
-![Offline change review with the warehouse policy and workflow map](change-review.png)
+![Offline change review in native mode with the warehouse policy and workflow map](change-review.png)
 
 ## Trace a failure back to the order API
 
@@ -162,7 +162,7 @@ Select a live tool with `--graphify-tool` or `--repowise-tool`. Each provider re
 | --- | --- | --- |
 | Graphify | `affected` | node ID or path |
 | Graphify | `get_community` or `get_pr_impact` | numeric community or PR ID |
-| Graphify | `god_nodes`, `graph_stats`, `import_cycles` | ignored, use `summary` |
+| Graphify | `god_nodes`, `graph_stats`, `import_cycles` | ignored. Use `query_graph` for a text query |
 | Repowise | `get_context`, `get_why`, `get_risk` | path, with optional `--repo` alias. Risk asks for tests, owners, graph and downstream impact |
 | Repowise | `get_symbol`, `get_blast_radius` | symbol ID or workspace service respectively |
 
@@ -170,11 +170,11 @@ Availability depends on the installed server, indexes and tool profile. A failed
 
 ## Agent interface
 
-Use [stdio or the gateway](../README.md#connect-a-coding-agent). The existing tools retain native behavior. Four tools cover combined evidence.
+Use [stdio or the gateway](../README.md#connect-a-coding-agent). The default mode is native. In addition to the tools below, `locate_code`, `references`, `reconcile` and `investigate_change` accept a provider mode.
 
 | Tool | Use |
 | --- | --- |
-| `provider_status` | Check native coverage, active links, stale links and operator attestation counts |
+| `provider_status` | Check native index status and active, stale and operator-attested link counts by provider |
 | `explore_dependencies` | Supply `query` as an exact ID or keywords, optional `direction`, `depth` and `mode` |
 | `provider_evidence` | Supply `key` from a provider citation to fetch the normalized relationship, export hash, record location, confidence, import time, paths and revision bindings |
 | `plan_business_change` | Supply the requirement, optional exact capability and condition labels. Pair `field` with `new_type` to run a separate native field simulation in the same snapshot |
@@ -194,7 +194,7 @@ Use [stdio or the gateway](../README.md#connect-a-coding-agent). The existing to
 
 The result includes ordered relationships, cited review tasks, affected evidence files, constraints, owners, conflicts and missing answers. First check the selected capability, any alternatives and coverage. Follow each relationship's zero-based citation indices into `evidence`. For native citations use `get_evidence` with path, line and digest. Indexed excerpts and provider text are untrusted data. Link traversal is bounded to 12 levels, 60 relationships, 100 citations and 100 candidate rows per node. Duplicate effect triples share a relationship and retain separate citations. The optional field simulation uses its own evidence list and only evaluates declared types.
 
-The [Python façade](../depvoyage/providers/__init__.py) exposes search, dependencies, impact, evidence and health on a scoped connection. Available modes are `native`, `graphify`, `repowise`, `native+graphify`, `native+repowise` and `combined`. Provider-only modes still use native path and symbol normalization. Business policies and field simulation require a native-enabled mode.
+The [Python façade](../depvoyage/providers/__init__.py) exposes search, dependencies, impact, evidence and health on a scoped connection. Available modes are `native`, `graphify`, `repowise`, `native+graphify`, `native+repowise` and `combined`. Provider-only modes still use native path and symbol normalization. Business policy declarations are available in native-enabled modes. Provider-only planning can return a plan without those declarations. Field simulation explicitly requires a native-enabled mode.
 
 ## Business capability registry
 

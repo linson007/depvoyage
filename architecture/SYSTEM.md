@@ -42,7 +42,7 @@ The [local dashboard](../depvoyage/web.py) and project commands use a private ca
 
 [Repository reports](../depvoyage/insights.py) derive health, architecture and Git activity from visible facts. [File impact](../depvoyage/impact.py) groups dependents and adds [test suggestions](../depvoyage/test_selection.py). Branch comparison builds two temporary indexes for one repository and leaves the active workspace unchanged.
 
-In a [shared deployment](ENTERPRISE.md), CI publishes signed repository facts to the hub. Query hosts synchronize a local SQLite graph. The private dashboard can open the full graph read-only with `web --graph PATH`. Use the gateway to enforce reader grants.
+In a [shared deployment](ENTERPRISE.md), CI publishes signed repository facts to the hub. Query hosts synchronize a local SQLite graph. The private dashboard can open the full graph read-only with `depvoyage web --graph PATH`. Use the gateway to enforce reader grants.
 
 ## Why an index is useful
 
@@ -58,8 +58,10 @@ These tables illustrate how the index answers common questions.
 | edges | A directed fact and its source location | handler consumes topic |
 | words | Terms used to discover starting nodes | cancellation → cancel |
 | excerpts | Up to 400 characters from an evidence line | HTTP call at line 9 |
-| bindings | Join Python references to declarations and argument slots | imported function → named parameter |
-| regions | Group evidence by enclosing syntax | function → if block |
+| bindings | Store typed facts used to join declarations, calls, routes, service ownership, deployment metadata and RPCs | imported function → named parameter |
+| regions, flows | Group evidence by enclosing syntax and store bounded control and value flow | function → if block |
+| incidents | Normalized runtime observations | trace span → service and revision |
+| changes_at_head, file_stats | Changed paths at HEAD and per-file statistics | changed checkout file |
 | concepts | Authorized label candidates and optional embeddings | order cancellation |
 | call_gaps | Unresolved compiler calls and bounded location samples | external library call |
 | chunks, code_search, code_trigrams | Optional source slices, full-text search and substring lookup | Up to 16 lines with a declaration header and optional region alignment |
@@ -100,7 +102,7 @@ An edge records the source expression. Traversal follows potential effects. For 
 
 `analyze_impact` and `find_path` use native facts. [Combined exploration and planning](PROVIDERS.md#agent-interface) also read current imported relationships from SQLite. An agent can inspect one normalized link through `provider_evidence`. An operator can separately [query the live provider servers](PROVIDERS.md#live-lookups). Their search results stay outside the policy registry.
 
-Native refresh and each provider import are separate transactions. During an update, an agent may see new source facts before the corresponding provider export arrives. Check `provider_status` and both endpoint revisions. A failed import preserves the previous provider generation.
+Native refresh and each provider import are separate transactions. During an update, an agent may see new source facts before the corresponding provider export arrives. Check `provider_status` for active, stale and attested counts. Inspect both endpoint revisions with `provider_evidence`. A failed import preserves the previous provider generation.
 
 ## Failure and trust boundaries
 
@@ -112,4 +114,4 @@ Native refresh and each provider import are separate transactions. During an upd
 
 ## Code map
 
-[engine.py](../depvoyage/engine.py) owns indexing and MCP dispatch. [git_sources.py](../depvoyage/git_sources.py) reads Git snapshots. [extractors.py](../depvoyage/extractors.py) and [languages.py](../depvoyage/languages.py) emit facts. [graph.py](../depvoyage/graph.py) queries the index. [gateway.py](../depvoyage/gateway.py) controls shared access. [Provider adapters](../depvoyage/providers/) normalize exports. [Planning](../depvoyage/planning.py) groups citations and evaluates policies. [The dashboard generator](../depvoyage/dashboard.py) writes a self-contained report. [sync.py](../depvoyage/sync.py) and [import_traces.py](../depvoyage/import_traces.py) handle scheduled refresh and observations.
+[engine.py](../depvoyage/engine.py) owns indexing and MCP dispatch. [git_sources.py](../depvoyage/git_sources.py) reads Git snapshots. [extractors.py](../depvoyage/extractors.py) and [languages.py](../depvoyage/languages.py) emit facts. [graph.py](../depvoyage/graph.py) queries the index. [gateway.py](../depvoyage/gateway.py) controls shared access. [Provider adapters](../depvoyage/providers/) normalize exports. [Planning](../depvoyage/planning.py) groups citations and evaluates policies. [The dashboard generator](../depvoyage/dashboard.py) writes a self-contained report. [sync.py](../depvoyage/sync.py) handles scheduled refresh. [incidents.py](../depvoyage/incidents.py) normalizes runtime observations, and [correlation.py](../depvoyage/correlation.py) finds prior failures. [flow.py](../depvoyage/flow.py) inspects structured flow. [views.py](../depvoyage/views.py) selects pinned snapshots, and [compatibility.py](../depvoyage/compatibility.py) compares their interfaces.

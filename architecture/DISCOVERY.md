@@ -11,7 +11,7 @@ If you know a topic or function, start with the MCP tool `analyze_impact` or the
 | A symbol or topic from a provider report | `explore_dependencies` | Inspect source, revision and confidence with `provider_evidence` |
 | A declared capability or ticket alias | `plan_business_change` | Confirm the selected capability and supply the applicable condition labels |
 
-The `discover` tool ranks native labels. For [source search](CONTEXT.md#locate-code-and-request-small-slices), index with `--code --semantic` and use `search_code` with `--strategy semantic`, `hybrid` or `rerank`. This retains complete supported source files. The [planner](PROVIDERS.md#business-capability-registry) matches terms and exact aliases, so a paraphrase found here may need an explicit `--capability` in the plan. Imported graph terms use keyword lookup. Live provider search is a separate [operator command](PROVIDERS.md#live-lookups).
+The `discover` tool ranks native labels. For [source search](CONTEXT.md#locate-code-and-request-small-slices), index with `--code --semantic` and use `search_code` with `--strategy semantic`, `hybrid` or `rerank`. This retains [supported source, configuration and schema files](CONTEXT.md#locate-code-and-request-small-slices). The [planner](PROVIDERS.md#business-capability-registry) matches terms and exact aliases, so a paraphrase found here may need an explicit `--capability` in the plan. Imported graph terms use keyword lookup. Live provider search is a separate [operator command](PROVIDERS.md#live-lookups).
 
 ## Try a paraphrase
 
@@ -29,9 +29,9 @@ The request and the capability name share no words. In the example, the model re
 
 ## Where the data goes
 
-The explicit fetch command downloads the tokenizer and a quantized ONNX model from a pinned [MiniLM revision](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/tree/1110a243fdf4706b3f48f1d95db1a4f5529b4d41). The loader checks both files against pinned SHA-256 digests. Store the files in the ignored `.depvoyage/minilm` folder. Model files are not distributed with the repository. After setup the encoder runs locally. No code, database or query is sent to a model provider.
+The explicit fetch command downloads the tokenizer and a quantized ONNX model from a pinned [MiniLM revision](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/tree/1110a243fdf4706b3f48f1d95db1a4f5529b4d41). The loader checks both files against pinned SHA-256 digests. The cache is `.depvoyage/minilm` in a source checkout and `~/.cache/depvoyage/minilm` for an installed package. Set `DEPVOYAGE_CACHE` to choose the parent of the `minilm` folder. Model files are not distributed with the repository. After setup the encoder runs locally. No code, database or query is sent to a model provider.
 
-- The indexer collects labels from capability, alias, service, route and topic nodes and from handlers found in code. It splits identifier words, embeds the labels and keeps vectors with the source paths in SQLite. It does not embed raw source or documentation.
+- The indexer collects labels from capability, alias, service, route and topic nodes and from handlers found in code. It splits identifier words, embeds the labels and keeps vectors with the source paths in SQLite. Label discovery embeds those labels. With `--code --semantic`, source search also embeds retained chunk headers and bodies.
 - Repeat `--semantic` during refresh and sync. Replacing or deleting a file invalidates its vectors. An index run without the flag clears vectors. A model revision change requires refreshing embeddings.
 - Each query ranks visible labels using cosine similarity and returns up to five above a 0.25 cutoff. Folder grants apply before scoring. Scores indicate model similarity, not probability of impact. Names, scores and the threshold need validation on your vocabulary.
 - Query cost grows with the number of visible label vectors. The implementation batches an exact scan of those vectors, with no repository reads. Use keyword search where that cost is too high. No matches or missing optional dependencies should trigger a targeted search, never an assumption of safety.
@@ -44,7 +44,7 @@ Run `.venv/bin/python -m benchmarks.benchmark_discovery` from the checkout with 
 
 [The benchmark](../benchmarks/benchmark_discovery.py) indexes ten travel and ten payroll capabilities together. Only the catalog enters the index. Each folder grant gets a fresh copy of that index and the same 16 requests through `discover`. Twelve requests have one manually assigned target each. Each counts once as a positive and once as a negative under the other grant. Four unsupported requests count twice each. A positive succeeds when the exact node appears within the stated rank. A negative succeeds only on an empty list. A hidden node, wrong source path or line, or unverifiable digest fails the run.
 
-Two local runs with the pinned quantized MiniLM model and unchanged 0.25 cutoff gave the same counts.
+Two historical local runs with the pinned model gave the same counts. The benchmark prints the result JSON, and the [regression test](../tests/test_benchmark_discovery.py) checks minimum coverage.
 
 | Measure | Result |
 | --- | --- |

@@ -44,7 +44,7 @@ Python import resolution now visits methods in top-level classes, using the meth
 
 ## Java source sets
 
-`index` and `sync` accept `--java-modules` to run javac per `src/<source-set>/java` tree within each top-level access scope. Other Java files share their scope's fallback group. This directory heuristic does not evaluate Maven or Gradle. Calls between groups can be missed. Use `--java` for one compilation per scope when cross-module resolution matters. Changing modes rebuilds the index.
+`depvoyage index` and `depvoyage-sync` accept `--java-modules` to run javac per `src/<source-set>/java` tree within each top-level access scope. Other Java files share their scope's fallback group. This directory heuristic does not evaluate Maven or Gradle. Calls between groups can be missed. Use `--java` for one compilation per scope when cross-module resolution matters. Changing modes rebuilds the index.
 
 For known dependencies across source sets, pass a comma-separated group to either command. Paths are relative to the indexed root. Each group must stay within one top-level directory. Repeat the flag for disjoint groups. It implies `--java-modules`. Membership changes rebuild the index. An edit or deletion reanalyzes the affected group, including its unchanged callers. Keep the same flags on each refresh.
 
@@ -54,7 +54,7 @@ depvoyage --db /tmp/shop.sqlite index ./repos --git --java-group shop/api/src/ma
 
 This grants mutual visibility to the selected sources. Check the actual build dependencies before grouping. The analyzer does not enforce directed build rules or load external jars. The [cross-module test](../tests/test_phase_validation.py) resolves a method in a sibling module, excludes a competing test definition and removes the edge when the callee disappears.
 
-Kafka was split into 118 groups. A JDK 17 compiler assertion interrupted analysis of a switch expression. JDK 27 completed the full repository and recovered the expected call. The repeat run indexed 6,720 file records in 264.69 seconds and refreshed in 14.2 ms. Separate compiler invocations have a cold-start cost. An unchanged refresh processed zero files. The [incremental test](../tests/test_priority.py) edits one file in a two-file source set, then checks Git blob reads and compiler batches against the adjacent module and test source set.
+In a historical manual run, Kafka was split into 118 groups. A JDK 17 compiler assertion interrupted analysis of a switch expression. JDK 27 completed the full repository and recovered the expected call. The repeat run indexed 6,720 file records in 264.69 seconds and refreshed in 14.2 ms. Separate compiler invocations have a cold-start cost. An unchanged refresh processed zero files. The [incremental test](../tests/test_priority.py) edits one file in a two-file source set, then checks Git blob reads and compiler batches against the adjacent module and test source set.
 
 The current module mode compiles the bundled analyzer once per dirty refresh and caches method lookups by compiler identity inside each isolated javac task. On the pinned Kafka snapshot, the helper alone took 260.31 seconds cold. With method caching the run took 155.67 seconds cold and 11.59 ms unchanged. The same 6,720 file records, selected call target and three archetype template errors were recorded. These are single runs with other local jobs active. They do not establish a portable speedup or full graph equivalence.
 
@@ -105,25 +105,7 @@ See the [pinned inputs and labels](../benchmarks/benchmark_public.py) and [recor
 
 ## Standard indexing
 
-<details>
-<summary>Engineering appendix · Per-project indexing and error counts</summary>
-
-One local run on macOS with Python 3.13.15 and optional language grammars. File counts include files with errors. Unsupported extensions and skipped directories are outside these counts. Timings exclude downloads and vary with machine load.
-
-| Project | File records | File errors | Cold index | Unchanged refresh |
-| --- | ---: | ---: | ---: | ---: |
-| Online Boutique | 91 | 0 | 324 ms | 7 ms |
-| OpenTelemetry Astronomy Shop | 192 | 3 | 803 ms | 15 ms |
-| Sock Shop orders, payment and shipping | 80 | 0 | 125 ms | 20 ms |
-| Spring PetClinic Microservices | 74 | 0 | 69 ms | 9 ms |
-| Saleor | 4,433 | 0 | 45.13 s | 8 ms |
-| Medusa | 9,317 | 3 | 15.54 s | 17 ms |
-| Apache Kafka | 6,706 | 3 | 19.66 s | 16 ms |
-| **Total** | **20,893** | **9** | | |
-
-Every unchanged refresh reindexed and removed zero files. The parser reported syntax errors in three Astronomy Shop styled TypeScript files, three Medusa TypeScript files and three Kafka Java archetype templates. The standard index recovered one of the 18 selected calls, Saleor's order cancellation event.
-
-</details>
+See the engineering appendix for [standard public-project baseline results](REGRESSIONS.md#standard-public-project-baseline-results).
 
 ## Call recovery with optional analysis
 
@@ -144,7 +126,7 @@ The [earlier Angular and Spring evaluation](EVALUATION.md) covered explicit Open
 
 ### How to interpret misses
 
-A hit requires a direct compiler or Python import binding from the labeled source line to the expected file and function name, or a TypeScript HTTP call resolved through an OpenAPI operation to that implementation. Target line numbers verify the source labels. Overloads with the same name in one file are not distinguished. A generated client, matching string or URI getter cannot establish the remote implementation. The benchmark does not measure free-text discovery, arbitrary graph paths or false-positive rates. These hand-selected cases cannot estimate accuracy across the projects.
+A hit starts at the labeled source line and ends at the expected file and function name. The scorer accepts direct compiler calls, Python import bindings, supported TypeScript workflow links and TypeScript HTTP calls resolved through OpenAPI. It also checks two-hop gRPC and Java HTTP paths, including Spring WebClient, through `find_path`. Target line numbers verify the source labels. Overloads with the same name in one file are not distinguished. A generated client, matching string or URI getter cannot establish the remote implementation. The benchmark does not measure free-text discovery, arbitrary graph paths or false-positive rates. These hand-selected cases cannot estimate accuracy across the projects.
 
 ## Synthetic incident replay
 
@@ -168,11 +150,11 @@ To retry the whole Kafka Java analysis, run `python -m benchmarks.benchmark_publ
 1. Expand gRPC coverage to additional client languages and check generated code against contract revisions.
 2. Test service-name collisions, middleware and dynamic host selection on independently labeled workloads.
 3. Measure false links on unseen commerce workflows and dynamically dispatched methods.
-4. Measure lost Java calls across source sets and reduce repeated compiler startup cost.
+4. Compare missed Java calls and cold-start costs with per-source-set and grouped compilation on more pinned projects.
 
 ## Independent Python checks
 
-The [site labels](../benchmarks/holdout.json) were committed in [d814eb2](https://github.com/linson007/depvoyage/commit/d814eb2) before the first scoring run. Each row records file, line, expected implementation and one specific incorrect implementation. The three repositories were outside the original development set. These hand-selected examples now serve as regressions. Future accuracy claims need fresh samples.
+The table below reports the original baseline from [validation_results.json](../benchmarks/validation_results.json). See the [updated receiver results](#reviewing-a-proposed-python-edit) for the later run. The [site labels](../benchmarks/holdout.json) were committed in [d814eb2](https://github.com/linson007/depvoyage/commit/d814eb2) before the first scoring run. Each row records file, line, expected implementation and one specific incorrect implementation. The three repositories were outside the original development set. These hand-selected examples now serve as regressions. Future accuracy claims need fresh samples.
 
 | Pinned project | Imported functions recovered | Object or proxy calls recovered | Incorrect targets selected |
 | --- | ---: | ---: | ---: |
@@ -184,7 +166,7 @@ The scorer checks direct indexed call edges and resolved Python import bindings 
 
 ### Historical change prediction
 
-The [replay](../benchmarks/benchmark_holdout.py) starts from one manually chosen production file per PR and indexes the first parent in a fresh repository. It predicts direct caller and callee files within the package before fetching the merged commit. It then verifies the parent and compares against other changed Python files under the same package. The PR title informed the seed choice. Tests outside the package and documentation are excluded.
+The table below shows the original pre-edit replay. The [replay](../benchmarks/benchmark_holdout.py) starts from one manually chosen production file per PR and indexes the first parent in a fresh repository. It predicts direct caller and callee files within the package before fetching the merged commit. It then verifies the parent and compares against other changed Python files under the same package. The PR title informed the seed choice. Tests outside the package and documentation are excluded.
 
 | Merged PR | Seed | Predicted | Other files changed | Matches |
 | --- | --- | ---: | ---: | ---: |
@@ -234,7 +216,7 @@ python -m benchmarks.benchmark_team --users 550 --clients 32 --teams 55 --mixed 
 
 The [updated results](../benchmarks/symbol_results.json) retain the original labels and use them as a development regression. HTTPX and Requests now resolve context-managed clients. Flask's dynamic application proxy remains unresolved. Total recovery rose to 14/15, with zero selections of the 15 named distractors.
 
-The pre-edit baseline above uses only the original snapshot. With the added receiver edges, the same pre-edit rule suggests 15 unchanged files and still misses all ten edits. A second experiment supplies the proposed version of **one seed file**. It compares that file's old and new ASTs, ignores location changes and queries [python_impact](COMPILER.md#python-symbol-impact) for changed or removed functions, classes and methods on the parent index. Editing a method also changes its containing class. The review can therefore surface unrelated importers. Only after the queries finish does the harness read the list of other changed files.
+The original pre-edit baseline uses only the parent snapshot. With the added receiver edges, the same pre-edit rule suggests 15 unchanged files and still misses all ten edits. A second experiment supplies the proposed version of **one seed file**. It compares that file's old and new ASTs, ignores location changes and queries [python_impact](COMPILER.md#python-symbol-impact) for changed or removed functions, classes and methods on the parent index. Editing a method also changes its containing class. The review can therefore surface unrelated importers. Only after the queries finish does the harness read the list of other changed files.
 
 | PR | Suggested files | Matching edits | Missed edits |
 | --- | ---: | ---: | ---: |
