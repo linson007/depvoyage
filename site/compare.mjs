@@ -45,7 +45,7 @@ export function compare({ repo }, { exports, modes }, plans) {
     <div class="choices">
       <div><a href="https://github.com/Graphify-Labs/graphify">Graphify ↗</a><p>Explore connections between symbols, documents and subsystems in a knowledge graph.</p></div>
       <div><a href="https://github.com/repowise-dev/repowise">Repowise ↗</a><p>Check service contracts and find consumers affected by an API change.</p></div>
-      <div><a href="docs.html#quick-start">DepVoyage →</a><p>Trace callers locally or coordinate a release across service owners. <a href="products.html">Compare Team and Enterprise →</a></p></div>
+      <div><a href="docs.html#quick-start">DepVoyage →</a><p>Trace callers locally or coordinate a release across service owners. <a href="products.html">Compare Teams vs Enterprise →</a></p></div>
     </div>
     <section id="demo">
       <div class="eyebrow">Interactive demo · Recorded results</div>

@@ -59,7 +59,7 @@ export function home({ repo, esc }, count, latest, comparison) {
   </section>
   <section class="wrap quick" id="teams" aria-labelledby="teams-title">
     <div>
-      <div class="eyebrow">DepVoyage Team</div>
+      <div class="eyebrow">DepVoyage Teams</div>
       <h2 id="teams-title">Who calls the code you changed?</h2>
       <p>Review a change across local checkouts. Follow callers to source lines, choose tests and share an edited Markdown draft with your team.</p>
       <a href="dashboard.html?view=review">Try Team review ${arrow}</a>
@@ -72,7 +72,10 @@ export function home({ repo, esc }, count, latest, comparison) {
       <a href="enterprise.html">Set up a shared graph ${arrow}</a>
       <a href="enterprise.html#administer-a-shared-review">Run a release review ${arrow}</a>
     </div>
-    <a class="compare-products" href="products.html">Compare Team and Enterprise ${arrow}</a>
+    <div class="compare-products">
+      <strong>Both deployments are free and open source under the MIT license.</strong>
+      <a href="products.html">Compare Teams vs Enterprise ${arrow}</a>
+    </div>
   </section>
   <section class="wrap integrations" id="integrations" aria-labelledby="compare-title">
     <div class="eyebrow">Already using Graphify or Repowise?</div>
@@ -111,7 +114,7 @@ export function home({ repo, esc }, count, latest, comparison) {
   </section>
   <section class="wrap paths"><h2>Explore DepVoyage</h2>
   <div class="cards">${[
-    [cube, "DepVoyage Team", "Start with one checkout, then add callers across repositories.", "small-team.html"],
+    [cube, "DepVoyage Teams", "Start with one checkout, then add callers across repositories.", "small-team.html"],
     [branch, "Workspace selection", "Choose a saved index and refresh individual repositories.", "docs.html#select-a-workspace"],
     [lens, "Compact MCP", "Connect an agent with ten tools for everyday reviews.", "tools.html#compact-mode"],
     [
@@ -186,7 +189,7 @@ export function layout({ catalog, repo, rev, esc, groups }, page, landing) {
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header><div class="wrap top">${brand}<nav id="primary" aria-label="Main">
-${link("docs.html", "Docs")}${link("dashboard.html", "Dashboard")}${link("compare.html", "Compare")}${link("providers.html", "Integrations")}${link("system.html", "Architecture")}${link("public-benchmark.html", "Benchmarks")}${link("changelog.html", "Updates")}
+${link("docs.html", "Docs")}${link("products.html", "Deployments")}${link("dashboard.html", "Dashboard")}${link("compare.html", "Compare")}${link("providers.html", "Integrations")}${link("system.html", "Architecture")}${link("public-benchmark.html", "Benchmarks")}${link("changelog.html", "Updates")}
 </nav><button class="search" aria-label="Search documentation">${lens}<span>Search</span><kbd>/</kbd></button>
 <a class="github" href="${repo}">GitHub ${outward}</a>
 <button class="toggle" aria-label="Main menu" aria-expanded="false" aria-controls="primary">${icon('<path d="M3 5h18M3 12h18M3 19h18"/>', 22)}</button></div></header>

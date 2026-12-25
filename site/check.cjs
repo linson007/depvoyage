@@ -60,6 +60,24 @@ const { chromium } = require("playwright-core"),
       assert.equal(await page.locator(`.cards a[href="${url}"]`).count(), 1);
     }
     await page.click(".toggle");
+    await page.click('#primary a[href="products.html"]');
+    await page.waitForURL("**/products.html");
+    assert.equal(await page.locator(".deployments h1").innerText(), "Teams vs Enterprise");
+    assert.match(await page.locator(".deployments h1 + p").innerText(), /both deployments are free and open source/i);
+    assert.equal(await page.locator('.deployments a[href$="/LICENSE"]').count(), 1);
+    assert.deepEqual(await page.locator(".deployments th").allTextContents(), ["Capability", "Teams", "Enterprise"]);
+    for (const section of ["review-a-change-with-teams", "coordinate-a-release-with-enterprise"]) {
+      await page.click(`.deployments a[href="#${section}"]`);
+      await page.waitForURL(`**/products.html#${section}`);
+      await page.locator("#" + section).waitFor();
+    }
+    await page.click('.deployments a[href="enterprise.html#start-the-shared-portal"]');
+    await page.waitForURL("**/enterprise.html#start-the-shared-portal");
+    await page.click(".search");
+    await page.fill("dialog input", "teams vs enterprise");
+    await page.locator('.results a[href="products.html#teams-vs-enterprise"]').click();
+    await page.waitForURL("**/products.html#teams-vs-enterprise");
+    await page.click(".toggle");
     await page.click('#primary a[href="dashboard.html"]');
     await page.waitForURL("**/dashboard.html");
     await checkDemo(page);

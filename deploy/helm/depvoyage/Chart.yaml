@@ -3,4 +3,4 @@ name: depvoyage
 description: Shared dependency graph with signed publishing and scoped MCP access
 type: application
 version: 0.1.0
-appVersion: "0.10.4"
+appVersion: "0.10.5"

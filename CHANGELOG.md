@@ -1,5 +1,9 @@
 # Project updates
 
+## Unreleased · Teams vs Enterprise · 25 December 2026
+
+- [Compare Teams and Enterprise](architecture/PRODUCTS.md) and follow separate setup paths for local reviews and self-hosted release coordination. Both are free under the MIT license. The Enterprise install and image examples now use v0.10.4. This documentation update requires no migration.
+
 ## v0.10.4 · Team and Enterprise reviews · 25 December 2026
 
 - Draft a [Team review](architecture/SMALL_TEAM.md#draft-a-team-review) with citations, owners and suggested tests. Setup suggests a starting path when it finds a handler or publisher linked to a caller.

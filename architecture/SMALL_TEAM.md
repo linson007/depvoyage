@@ -1,5 +1,15 @@
 # From one repository to a team of five to ten
 
+**DepVoyage Teams** runs locally and is free under the [MIT license](../LICENSE). [Start with one checkout](#check-one-real-checkout) or [reuse a team configuration](#share-a-portable-workspace). For shared release decisions, [compare Teams and Enterprise](PRODUCTS.md).
+
+```mermaid
+flowchart LR
+    A[Selected checkouts] --> B[Private SQLite index]
+    B --> C[Local dashboard]
+    B --> D[Agent via MCP]
+    B --> E[Markdown review]
+```
+
 Start with a change whose callers you already know. For example, Orders calculates a price in `src/pricing.py`. Its HTTP handler in `api.py` returns that price to Cart and Support. The goal is to follow the same change locally and across all three repositories.
 
 ## Run the disposable example

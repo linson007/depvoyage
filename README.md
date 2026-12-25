@@ -6,7 +6,16 @@ DepVoyage gives coding agents a way to trace dependencies across repositories an
 
 [Project site](https://linson007.github.io/depvoyage/) · [Interactive dashboard](https://linson007.github.io/depvoyage/dashboard.html) · [Documentation](https://linson007.github.io/depvoyage/docs.html#quick-start) · [Project updates](CHANGELOG.md)
 
-Use [DepVoyage Team](architecture/SMALL_TEAM.md#draft-a-team-review) to trace a change and share a review draft. Use [DepVoyage Enterprise](architecture/ENTERPRISE.md#administer-a-shared-review) to coordinate service owners and check a release in protected CI. Both workflows ship in v0.10.4. [Compare workflows and upgrade requirements](architecture/PRODUCTS.md).
+## Choose a deployment
+
+**Free and open source for everyone.** [Teams and Enterprise](architecture/PRODUCTS.md) share the same [MIT-licensed codebase](LICENSE). Every feature is available without a license key, subscription or per-seat fee. You choose where to run DepVoyage and cover your infrastructure costs.
+
+| Start with | When you need to | Setup |
+| --- | --- | --- |
+| [Teams](architecture/SMALL_TEAM.md) | Trace callers, choose tests and share a pull request draft | [Index local checkouts](#quick-start) with the core CLI |
+| [Enterprise](architecture/ENTERPRISE.md) | Verify revisions and coordinate service owners across releases | [Install the hub extra](architecture/PRODUCTS.md#coordinate-a-release-with-enterprise), configure signed publications and synchronize a query host |
+
+The authenticated Enterprise portal is an optional self-hosted pilot. The [release gate](architecture/ENTERPRISE.md#enforce-the-release-policy) runs separately in protected CI.
 
 ## Quick start
 
@@ -194,7 +203,7 @@ depvoyage impact_summary --workspace shop --paths orders/api.py --paths orders/s
 
 ### Team and Enterprise change reviews
 
-Use [this checkout](#install-from-this-checkout) if your CLI lacks these commands. No index migration is required. **Team** drafts a private Markdown checklist with owners, sample caller citations, suggested tests and coverage gaps. **Enterprise** adds a [repository revision and sync check](architecture/ENTERPRISE.md#check-expected-revisions) for authorized query host operators.
+Use [this checkout](#install-from-this-checkout) if your CLI lacks these commands. No index migration is required. **Teams** drafts a private Markdown checklist with owners, sample caller citations, suggested tests and coverage gaps. **Enterprise** adds a [repository revision and sync check](architecture/ENTERPRISE.md#check-expected-revisions) for authorized query host operators.
 
 ```sh
 depvoyage team-review --workspace shop orders/api.py orders/src/pricing.py
@@ -205,7 +214,7 @@ In the [Commerce sample](https://linson007.github.io/depvoyage/dashboard.html?vi
 
 Both commands accept 1–100 indexed paths and print to standard output. Add `--json` for structured results. They read one snapshot, execute no tests and post nothing. Exit zero means the report ran, even with gaps. Check `gaps` and the underlying evidence. The report shows up to 200 other services. For additional results, repeat the paths with `impact_summary --paths PATH` and use `--offset` with the reported next offset. For deleted files or removed contracts use [base and head comparison](architecture/ENTERPRISE.md#report-on-pull-requests).
 
-Share [portable Team checkout lists and HTTP aliases](architecture/SMALL_TEAM.md#share-a-portable-workspace) with `depvoyage init ~/shop --team-config team.json --client none`. Select citations and tests before regenerating a draft. For shared deployments, [register a release and enable the Enterprise portal](architecture/ENTERPRISE.md#administer-a-shared-review). The optional HTTP gateway portal checks access on each request. The separate administrator gate checks policy version, publication and review evidence.
+Share [portable checkout lists and HTTP aliases](architecture/SMALL_TEAM.md#share-a-portable-workspace) with `depvoyage init ~/shop --team-config team.json --client none`. Select citations and tests before regenerating a draft. For shared deployments, [register a release and enable the Enterprise portal](architecture/ENTERPRISE.md#administer-a-shared-review). The optional HTTP gateway portal checks access on each request. The separate administrator gate checks policy version, publication and review evidence.
 
 ## Review a repository or a small workspace
 

@@ -4,11 +4,13 @@
 
 Enterprise is the shared review workflow for organizations where several teams own the evidence needed to review a change. Platform engineers operate the shared graph, service owners verify dependencies, and engineering leaders use the findings to plan migrations.
 
-**Current status.** DepVoyage is a developer preview suitable for controlled, advisory pilots. The optional operator policy gate can block a CI step. Service owners retain final approval. Managed hosting and a production SLA remain commercial proposals.
+**Current status.** DepVoyage is a developer preview suitable for controlled, advisory pilots. The optional operator policy gate can block a CI step. Service owners retain final approval. All features are free under the [MIT license](../LICENSE). Organizations host the services and cover their own infrastructure and support costs.
+
+[Compare deployments and setup](../architecture/PRODUCTS.md).
 
 ## A change across teams
 
-Orders plans to remove a price field. A developer uses [DepVoyage Team](teams.md) to inspect the local diff. Cart appears in the shared graph, Support has an outdated publication, and another business unit has separate access rules.
+Orders plans to remove a price field. A developer uses [DepVoyage Teams](teams.md) to inspect the local diff. Cart appears in the shared graph, Support has an outdated publication, and another business unit has separate access rules.
 
 | Participant | Decision to make | Evidence needed |
 | --- | --- | --- |
@@ -46,7 +48,7 @@ Open **Enterprise review** on the [private query host](../architecture/ENTERPRIS
 
 One portal instance owns the review state for one active release. Validate the deployment and backup workflow before expanding to more teams.
 
-Keep the parsers, graph semantics, citations and MCP contracts shared with Team. A developer should be able to investigate an uncommitted change locally without publishing their working tree.
+Keep the parsers, graph semantics, citations and MCP contracts shared with Teams. A developer should be able to investigate an uncommitted change locally without publishing their working tree.
 
 ## Pilot and expansion criteria
 
@@ -56,9 +58,3 @@ Start with [20–50 connected services](../architecture/ENTERPRISE.md#start-with
 2. Repeat a review with different permissions. Verify revocation across replicas and check that reports reveal only evidence approved for their audience.
 3. Simulate a failed publication, stale replica and backup restore. Measure snapshot age, recovery time, error rate and tail latency under expected concurrency.
 4. Agree on acceptance thresholds with service owners before the pilot. Expand only after reviewing results against the [readiness checklist](../architecture/READINESS.md). Keep release authority with service owners.
-
-## Commercial hypothesis
-
-Test an annual self-hosted subscription with platform leaders for centralized administration, governance, deployment assistance and support. Explore a starting range of USD 15,000–50,000 per year, with active contributors as a sizing measure. Validate the range against pilot outcomes and support costs before quoting customers. Evaluate managed hosting separately with customers whose data policies allow it.
-
-Existing [MIT-licensed capabilities](../LICENSE) remain available. The proposed commercial value comes from operating the graph across teams and coordinating decisions at organizational scale.

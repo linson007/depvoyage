@@ -23,8 +23,8 @@ const groups = {
   "Get started": {
     "README.md": "Overview & setup",
     "architecture/README.md": "Product walkthrough",
-    PRODUCTS: "Team or Enterprise?",
-    SMALL_TEAM: "DepVoyage Team",
+    PRODUCTS: "Teams vs Enterprise",
+    SMALL_TEAM: "DepVoyage Teams",
     CONTEXT: "Agent context",
     tools: "MCP reference",
     "CHANGELOG.md": "Project updates",
@@ -209,7 +209,12 @@ function render(page) {
 for (const page of catalog) page.html = render(page);
 const common = { catalog, repo, rev, esc, groups: Object.keys(groups) };
 const output = new Map();
-for (const page of catalog) output.set(page.url, layout(common, page));
+for (const page of catalog) {
+  const deploymentsPage = page.base === "products"
+    ? `<main id="main" class="deployments wrap"><article id="depvoyage-team-or-enterprise">${page.html}</article></main>`
+    : undefined;
+  output.set(page.url, layout(common, page, deploymentsPage));
+}
 // Reuse the shipped dashboard UI with read-only data from the built-in sample.
 const demo = execFileSync("python3", ["-m", "scripts.dashboard_demo"], { cwd: "..", encoding: "utf8" });
 writeFileSync("dist/commerce.js", "window.commerceData=" + demo + ";");

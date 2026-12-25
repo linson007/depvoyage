@@ -1,5 +1,7 @@
 # One service graph for many teams
 
+**DepVoyage Enterprise** is free, self-hosted and [MIT-licensed](../LICENSE). Platform operators run the shared graph and service owners review releases. [Compare deployments](PRODUCTS.md) or [start with local Team reviews](SMALL_TEAM.md). For a first deployment, [configure publishers](#publish-from-each-repository), [run the hub](#run-the-shared-service) and [check revisions](#check-expected-revisions) before enabling the optional [review portal](#start-the-shared-portal).
+
 Each repository publishes its own dependency facts after a merge. A central store keeps the latest good copy of each one. Query hosts combine them into a graph that agents, people and pull requests can ask who is affected by a change.
 
 ```mermaid
@@ -57,7 +59,7 @@ Create one key per repository and give the public half to the hub administrator.
 Install the hub extra from PyPI with Python 3.13.
 
 ```sh
-python3 -m pip install "depvoyage[hub]==0.10.0"
+python3 -m pip install "depvoyage[hub]==0.10.4"
 depvoyage-hub keygen orders.pem
 ```
 
@@ -101,12 +103,12 @@ The hub keeps the 20 newest commits of each repository and every deployed one. A
 
 ## Run the shared service
 
-The [Helm chart](../deploy/helm/depvoyage) runs the ingest service and the query hosts. Build the image first.
+The [Helm chart](../deploy/helm/depvoyage) runs the ingest service and the query hosts. Build the image from the matching release checkout. The following example uses the v0.10.4 source.
 
 ```sh
-docker build -f deploy/Dockerfile -t registry.example/depvoyage:0.10.0 .
+docker build -f deploy/Dockerfile -t registry.example/depvoyage:0.10.4 .
 helm install depvoyage deploy/helm/depvoyage \
-  --set image.repository=registry.example/depvoyage --set image.tag=0.10.0 \
+  --set image.repository=registry.example/depvoyage --set image.tag=0.10.4 \
   --set query.origin=https://context.example --set query.issuer=https://id.example
 ```
 
