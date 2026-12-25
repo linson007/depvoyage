@@ -3,6 +3,10 @@ window.commercePreview = (() => {
   const data = window.commerceData;
   const pages = ["home", "health", "symbols", "architecture", "files", "services",
     "links", "impact", "api", "traces", "search"];
+  const narrow = matchMedia("(max-width: 600px)");
+  const host = location.protocol === "file:" ? window : window.parent;
+  const requested = new URLSearchParams(host.location.search).get("view");
+  const initial = pages.includes(requested) ? requested : "home";
   const includes = (text, query = "") => text.toLowerCase().includes(query.trim().toLowerCase());
 
   function run(action, args, value) {
@@ -76,9 +80,25 @@ window.commercePreview = (() => {
       document.querySelector("aside").prepend(menu);
     }
     menu.value = id;
+    if (window !== host) {
+      const url = new URL(host.location.href);
+      if (id === "home") url.searchParams.delete("view");
+      else url.searchParams.set("view", id);
+      host.history.replaceState(null, "", url);
+    }
+    narrow.onchange = id === "home" ? () => document.querySelector("nav [data-page=home]").click() : null;
     window.scrollTo(0, 0);
     if (id === "home") {
-      document.querySelector("#view > p").textContent = "Select a map node to inspect its source, or choose a metric to explore the index.";
+      const title = document.querySelector("#view > .row");
+      title.append(document.querySelector("#view .notice [data-page=impact]"));
+      document.querySelector("#view .notice").remove();
+      document.querySelector("#view > p").textContent = "Select a node to see how Orders connects to Shipping and Warehouse.";
+      title.querySelector("button").className = "primary";
+      const review = document.createElement("button");
+      review.id = "review-order";
+      review.dataset.file = "orders/api.py";
+      review.textContent = "Review orders/api.py";
+      title.querySelector("h1").after(review);
     }
     if (id === "impact") {
       const form = document.querySelector("#impact");
@@ -109,14 +129,10 @@ window.commercePreview = (() => {
     }
   }
 
-  document.querySelector("header [data-page=repos]").remove();
+  document.querySelector("header").hidden = true;
   document.querySelector("aside .brand").remove();
-  document.querySelector("#crumb").after(
-    Object.assign(document.createElement("button"), {textContent: "Review orders/api.py", id:"review-order"})
-  );
-  document.querySelector("#review-order").dataset.file = "orders/api.py";
   document.querySelector("aside .bottom").textContent = "Read-only sample";
   document.querySelector("aside label").remove();
   document.querySelector("#project").hidden = true;
-  return {pages, run, prepare};
+  return {pages, run, prepare, initial, narrow};
 })();

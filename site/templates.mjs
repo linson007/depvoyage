@@ -32,7 +32,7 @@ export function home({ repo, esc }, count, latest, comparison) {
       <div class="eyebrow"><span class="dot"></span> Your AI agent understands your code.</div>
       <h1>Does it know what your change <em>could break?</em></h1>
       <p>Before your agent writes code, give it a way to trace dependencies across repositories, check partner rules and find the teams that need to know.</p>
-      <div class="actions"><a class="cta" href="docs.html#quick-start">Get started ${arrow}</a><a class="secondary" href="dashboard.html">Try the demo ${arrow}</a></div>
+      <div class="actions"><a class="cta" href="docs.html#quick-start">Get started ${arrow}</a><a class="secondary" href="dashboard.html">Open dashboard ${arrow}</a></div>
     </div>
     ${network}
   </div>
@@ -43,37 +43,19 @@ export function home({ repo, esc }, count, latest, comparison) {
     <div class="terminal"><div class="terminalbar">Agent prompt</div><pre><code>Read https://linson007.github.io/depvoyage/setup.md and set up DepVoyage in this repository.</code></pre></div>
   </section>
   <div class="news"><div class="wrap"><strong>Latest update</strong><a href="changelog.html#${latest.id}">${esc(latest.label)} ${arrow}</a></div></div>
-  <section class="wrap quick dashboard" id="dashboard" aria-labelledby="dashboard-title">
+  <section class="wrap quick" id="dashboard" aria-labelledby="dashboard-title">
     <div>
-      <div class="eyebrow">Local dashboard</div>
-      <h2 id="dashboard-title">Follow an order through the code.</h2>
-      <p>Start with the sample workspace. Select a node to see the source line, then try a partial cancellation to find the warehouse rule that blocks it.</p>
-      <p>Try the <a href="dashboard.html">interactive dashboard</a> in your browser or run this command to open a private workspace.</p>
-      <pre><code>depvoyage web</code></pre>
-      <a href="docs.html#open-the-local-dashboard">Open the local dashboard ${arrow}</a>
-      <p>Under <strong>Manage → Workspaces</strong>, choose <strong>Reindex all</strong> for one workspace or <strong>Reindex</strong> beside a single checkout.</p>
-      <p><a href="docs.html#select-a-workspace">Select a workspace in the CLI ${arrow}</a><br><a href="docs.html#refresh-individual-repositories">Refresh individual repositories ${arrow}</a></p>
+      <div class="eyebrow">Interactive dashboard</div>
+      <h2 id="dashboard-title">Follow an order cancellation.</h2>
+      <p>Explore the sample code, check a warehouse rule or investigate a staging timeout. No installation required.</p>
+      <a href="dashboard.html">Open the Commerce demo ${arrow}</a>
+      <a href="docs.html#open-the-local-dashboard">Run locally on your code ${arrow}</a>
     </div>
-    <a class="preview" href="dashboard.html">
-      <img src="dashboard.png" width="1350" height="890" alt="Commerce demo overview showing the order cancellation route branching into shipping and warehouse services" />
-      <span>Explore the interactive dashboard ${outward}</span>
-    </a>
-  </section>
-  <section class="wrap quick dashboard" id="review" aria-labelledby="review-title">
-    <div>
-      <div class="eyebrow">Small teams · Unreleased</div>
-      <h2 id="review-title">Who depends on this file?</h2>
-      <p>In the Commerce demo, open <strong>Files</strong> and select <code>orders/api.py</code>. Follow the cancellation event to Shipping and Warehouse, check who owns each service and find a test to run.</p>
-      <a href="docs.html#install-from-this-checkout">Install the source checkout ${arrow}</a>
-      <p><a href="docs.html#review-files-before-changing-them">Review changed files ${arrow}</a><br>
-      <a href="docs.html#review-a-repository-or-a-small-workspace">Explore health, symbols and architecture ${arrow}</a><br>
-      <a href="tools.html#compact-mode">Use compact MCP ${arrow}</a><br>
-      <a href="small-team.html">Add your team’s repositories ${arrow}</a></p>
+    <div id="review">
+      <a href="dashboard.html?view=files">${cube}<span>Review a file<small>Find callers and tests for orders/api.py</small></span>${arrow}</a>
+      <a href="dashboard.html?view=impact">${branch}<span>Analyze impact<small>Can a paid order be partially cancelled?</small></span>${arrow}</a>
+      <a href="dashboard.html?view=traces">${wave}<span>Trace an incident<small>Follow a 504 back to the warehouse call</small></span>${arrow}</a>
     </div>
-    <a class="preview" href="file-review.png">
-      <img src="file-review.png" width="1350" height="890" alt="File review for orders/api.py with affected services, owners and a suggested test" />
-      <span>View file review ${outward}</span>
-    </a>
   </section>
   <section class="wrap quick" id="teams" aria-labelledby="teams-title">
     <div>
@@ -127,6 +109,9 @@ search  No owner found  search/run.py:2</code></pre></div>
   </section>
   <section class="wrap paths"><h2>Explore DepVoyage</h2>
   <div class="cards">${[
+    [cube, "Small-team setup", "Start with one checkout, then add callers across repositories.", "small-team.html"],
+    [branch, "Workspace selection", "Choose a saved index and refresh individual repositories.", "docs.html#select-a-workspace"],
+    [lens, "Compact MCP", "Connect an agent with ten tools for everyday reviews.", "tools.html#compact-mode"],
     [
       branch,
       "Architecture",
@@ -193,9 +178,9 @@ export function layout({ catalog, repo, rev, esc, groups }, page, landing) {
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title}</title><meta name="description" content="${description}">
-<link rel="icon" href="mark.svg"><link rel="stylesheet" href="style.css">
-<script defer src="search.js"></script>${page?.diagrams ? '<script defer src="mermaid.min.js"></script>' : ""}
-<script defer src="app.js"></script></head>
+<link rel="icon" href="mark.svg"><link rel="stylesheet" href="style.css?v=${rev}">
+<script defer src="search.js?v=${rev}"></script>${page?.diagrams ? '<script defer src="mermaid.min.js"></script>' : ""}
+<script defer src="app.js?v=${rev}"></script></head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header><div class="wrap top">${brand}<nav id="primary" aria-label="Main">

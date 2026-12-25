@@ -172,21 +172,24 @@ function graph(items, large = false) {
   const groups = columns.map((col) =>
     [...nodes.values()].filter((n) => n.rank === col),
   );
-  const w = columns.length * 186,
-    h = Math.max(290, ...groups.map((g) => g.length * 96));
+  const vertical = !large && preview?.narrow.matches;
+  const w = vertical ? Math.max(...groups.map(g => g.length)) * 170 : columns.length * 186,
+    h = vertical ? columns.length * 88 : Math.max(290, ...groups.map((g) => g.length * 96));
   groups.forEach((g, i) =>
     g.forEach((n, j) => {
-      n.x = 93 + i * 186;
-      n.y = ((j + 0.5) * h) / g.length;
+      n.x = vertical ? ((j + 0.5) * w) / g.length : 93 + i * 186;
+      n.y = vertical ? 44 + i * 88 : ((j + 0.5) * h) / g.length;
     }),
   );
   const links = lines
     .map(([a, b, rel]) => {
       const x = (a.x + b.x) / 2;
-      const sign = Math.sign(b.x - a.x);
+      const y = (a.y + b.y) / 2;
+      const sign = vertical ? 0 : Math.sign(b.x - a.x);
       const dx = sign ? sign * 75 : 0,
         dy = sign ? 0 : Math.sign(b.y - a.y) * 30;
-      return `<path d="M${a.x + dx} ${a.y + dy} C${x} ${a.y + dy} ${x} ${b.y - dy} ${b.x - dx} ${b.y - dy}" marker-end="url(#arrow)" stroke="#93a5c6" stroke-width="2" fill="none"><title>${esc(rel)}</title></path>`;
+      const bend = vertical ? `${a.x} ${y} ${b.x} ${y}` : `${x} ${a.y + dy} ${x} ${b.y - dy}`;
+      return `<path d="M${a.x + dx} ${a.y + dy} C${bend} ${b.x - dx} ${b.y - dy}" marker-end="url(#arrow)" stroke="#93a5c6" stroke-width="2" fill="none"><title>${esc(rel)}</title></path>`;
     })
     .join("");
   const boxes = [...nodes.values()]
@@ -1270,6 +1273,6 @@ document.onsubmit = async (e) => {
     btn.textContent = old;
   }
 };
-render().catch((err) =>
+render(preview?.initial).catch((err) =>
   key === "demo" ? fail(err) : select("demo").catch(fail),
 );

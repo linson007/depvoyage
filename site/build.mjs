@@ -216,11 +216,11 @@ for (const name of ["web.css", "web.js"]) copy("../depvoyage/" + name, name);
 for (const name of ["preview.css", "preview.js"]) copy(name, name);
 const workspace = read("depvoyage/web.html")
   .replace("<head>", `<head><meta http-equiv="Content-Security-Policy" content="connect-src 'none'">`)
-  .replace('href="/web.css"', 'href="web.css"')
-  .replace('<script defer src="/web.js"></script>', `<link rel="stylesheet" href="preview.css">
-    <script defer src="commerce.js"></script>
-    <script defer src="preview.js"></script>
-    <script defer src="web.js"></script>`);
+  .replace('href="/web.css"', `href="web.css?v=${rev}"`)
+  .replace('<script defer src="/web.js"></script>', `<link rel="stylesheet" href="preview.css?v=${rev}">
+    <script defer src="commerce.js?v=${rev}"></script>
+    <script defer src="preview.js?v=${rev}"></script>
+    <script defer src="web.js?v=${rev}"></script>`);
 output.set("commerce.html", workspace);
 const dashboard = {
   url: "dashboard.html",
@@ -234,7 +234,7 @@ output.set(dashboard.url, layout(common, dashboard, `
       <p>Read-only sample · <a href="${repo}/commit/${rev}">Build ${rev}</a></p>
       <a href="docs.html#open-the-local-dashboard">Run locally →</a>
     </div>
-    <iframe src="commerce.html" title="Interactive Commerce dashboard"></iframe>
+    <iframe width="100%" height="720" src="commerce.html?v=${rev}" title="Interactive Commerce dashboard"></iframe>
   </main>`));
 
 const plans = JSON.parse(read("benchmarks/provider_example.json"));
@@ -263,7 +263,8 @@ writeFileSync("dist/search.js", "window.sections=" + JSON.stringify(search) + ";
 for (const [url, html] of output) {
   for (const [, ref] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
     if (/^(https?:|mailto:)/.test(ref)) continue;
-    const [file, anchor] = ref.split("#");
+    const [targetUrl, anchor] = ref.split("#");
+    const [file] = targetUrl.split("?");
     const target = output.get(file || url);
     if (
       (!target && !readdirSync("dist").includes(file)) ||

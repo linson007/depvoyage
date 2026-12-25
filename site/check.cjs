@@ -64,8 +64,14 @@ const { chromium } = require("playwright-core"),
     await page.waitForURL("**/dashboard.html");
     await checkDemo(page);
     await page.goto(base);
-    assert.equal(await page.locator("#dashboard code").textContent(), "depvoyage web");
-    assert.equal(await page.locator("#dashboard .preview").getAttribute("href"), "dashboard.html");
+    assert.equal(await page.locator(".hero .secondary").getAttribute("href"), "dashboard.html");
+    for (const [view, title] of [["files", "Files"], ["impact", "Impact analysis"], ["traces", "Incidents"]]) {
+      await page.click(`#review a[href="dashboard.html?view=${view}"]`);
+      await page.waitForURL(`**/dashboard.html?view=${view}`);
+      const frame = page.frameLocator(".demo-page iframe");
+      assert.equal(await frame.locator("h1").innerText(), title);
+      await page.goBack();
+    }
     await page.click('#dashboard a[href="docs.html#open-the-local-dashboard"]');
     await page.waitForURL("**/docs.html#open-the-local-dashboard");
     assert.equal(await page.locator("#open-the-local-dashboard ~ pre code").first().textContent().then((text) => text.trim()), "depvoyage web");
@@ -83,14 +89,11 @@ const { chromium } = require("playwright-core"),
     await page.goto(base);
     assert.match(await guide.text(), /depvoyage refresh --repo api/);
     assert.match(await guide.text(), /depvoyage workspaces list/);
-    await page.click('#dashboard a[href="docs.html#select-a-workspace"]');
+    await page.click('.cards a[href="docs.html#select-a-workspace"]');
     await page.waitForURL("**/docs.html#select-a-workspace");
     const examples = page.locator("#select-a-workspace ~ pre code");
     assert.ok((await examples.first().innerText()).includes("depvoyage refresh ~/projects/shop --repo api"));
     assert.match(await examples.nth(1).innerText(), /depvoyage refresh --workspace shop --repo api/);
-    await page.goto(base);
-    await page.click('#dashboard a[href="docs.html#refresh-individual-repositories"]');
-    await page.waitForURL("**/docs.html#refresh-individual-repositories");
     assert.match(await page.locator("#refresh-individual-repositories ~ pre code").first().innerText(), /--parallel 4/);
     await page.goto(base);
     await page.click('#setup a[href="docs.html#upgrade-depvoyage"]');
@@ -101,10 +104,10 @@ const { chromium } = require("playwright-core"),
     await page.waitForURL("**/docs.html#choose-what-to-index");
     assert.match(await page.locator("#change-a-saved-selection ~ .table table").first().innerText(), /--reconfigure/);
     await page.goto(base);
-    await page.click('#review a[href="small-team.html"]');
+    await page.click('.cards a[href="small-team.html"]');
     await page.waitForURL("**/small-team.html");
     await page.goto(base);
-    await page.click('#review a[href="tools.html#compact-mode"]');
+    await page.click('.cards a[href="tools.html#compact-mode"]');
     await page.waitForURL("**/tools.html#compact-mode");
     await page.click('article a[href="#impact_summary"]');
     await page.waitForURL("**/tools.html#impact_summary");
@@ -186,6 +189,15 @@ async function checkDemo(page) {
     assert.equal(await demo.locator("#error").textContent(), "");
     assert.ok(await demo.locator("body").evaluate(b => b.scrollWidth <= b.clientWidth + 1), id);
   };
+  for (const width of [1280, 1024, 820, 390, 320]) {
+    await page.setViewportSize({ width, height: 720 });
+    await route("home");
+    const bounds = await demo.locator(".canvas").boundingBox();
+    const topic = await demo.locator('[data-node="topic:order.cancelled"]').boundingBox();
+    assert.ok(bounds.width > Math.min(width - 40, 500), "Dashboard fills available space");
+    if (width > 600) assert.ok(bounds.y + bounds.height <= 720, "Map visible on laptop");
+    else assert.ok(topic.width > 120 && topic.height > 48, "Readable mobile nodes");
+  }
   for (const width of [1350, 320]) {
     await page.setViewportSize({width, height: 880});
     await route("home");
