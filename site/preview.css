@@ -43,3 +43,5 @@ nav small { margin-top: 12px; }
   .canvas:not(.large) { margin-top: 8px; }
 }
 #draft select { display: block; width: 100%; margin-top: 6px; }
+body[data-enterprise] .panel > .link + .link { margin-left: 8px; }
+body[data-enterprise] .publication-list code { overflow-wrap: anywhere; }

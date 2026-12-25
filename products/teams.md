@@ -1,10 +1,12 @@
-# DepVoyage Team
+# DepVoyage Teams
 
 **Which callers could my change break, and what should I test before opening a pull request?**
 
-Team is the local-first workflow for developers and tech leads who can review a change using their own checkouts. A startup with three services and a feature team inside a large company can use the same workflow.
+Teams is the local-first workflow for developers and tech leads who can review a change using their own checkouts. A startup with three services and a feature team inside a large company can use the same workflow.
 
-The current [open-source project](../LICENSE) is a developer preview. There is no separate Team installation or seat limit.
+DepVoyage Teams is free and [MIT-licensed](../LICENSE). Use the same package as Enterprise with no seat or repository licensing limits.
+
+[Compare deployments and setup](../architecture/PRODUCTS.md).
 
 ## A change in Orders
 
@@ -50,12 +52,10 @@ In the private dashboard, use **Team review** to inspect caller evidence, edit t
 
 Keep language support, multi-repository analysis, CLI, dashboard and MCP available in the open-source workflow. Use the same analysis engine and evidence format as [DepVoyage Enterprise](enterprise.md).
 
-## How to evaluate Team
+## How to evaluate Teams
 
 Observe developers reviewing a familiar change and an unfamiliar one. Compare their usual workflow with DepVoyage. Record time to the first verified caller, missed callers, incorrect suggestions and whether reviewers notice a deliberately omitted repository. Check whether a teammate can repeat the review independently.
 
-**Commercial hypothesis.** Keep local use free. Test willingness to pay USD 10–20 per developer per month for optional hosted collaboration with teams that repeatedly need to share reviews. Hosted collaboration and this price range are proposals.
-
 ## When to add Enterprise
 
-Consider [Enterprise](enterprise.md) when reviewers regularly need repositories they cannot check out, when teams need a common published revision, or when a platform owner must manage access and audit decisions centrally. Developers should still be able to use Team for work in progress.
+Consider [Enterprise](enterprise.md) when reviewers regularly need repositories they cannot check out, when teams need a common published revision, or when a platform owner must manage access and audit decisions centrally. Developers should still be able to use Teams for work in progress.

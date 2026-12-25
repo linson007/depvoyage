@@ -3,6 +3,8 @@ window.commercePreview = (() => {
   const data = window.commerceData;
   const pages = ["home", "health", "symbols", "architecture", "files", "services",
     "links", "review", "impact", "api", "traces", "search"];
+  const enterprise = document.body.hasAttribute("data-enterprise");
+  if (enterprise) pages.push("freshness");
   const narrow = matchMedia("(max-width: 600px)");
   const host = location.protocol === "file:" ? window : window.parent;
   const requested = new URLSearchParams(host.location.search).get("view");
@@ -12,7 +14,9 @@ window.commercePreview = (() => {
   function run(action, args, value) {
     const matches = (text) => includes(text, args.query);
     switch (action) {
-      case "summary": return data.summary;
+      case "summary": return {...data.summary, enterprise, governance: enterprise};
+      case "freshness": return data.release.freshness;
+      case "governance_status": return data.release.policy;
       case "links":
       case "api":
         return data[action].filter(e => includes([e.source, e.relation, e.target, e.path].join(" "), value));
@@ -48,7 +52,7 @@ window.commercePreview = (() => {
       case "plan_business_change":
         return data.plans.find(plan => plan.conditions.join() === args.conditions.join());
       case "change_review":
-        return data.changes.find(change => change.paths.join("\n") === args.paths.join("\n")).draft;
+        return data.changes.find(change => change.paths.join("\n") === args.paths.join("\n"))[enterprise ? "enterprise" : "draft"];
       case "impact_summary":
         return data.changes.find(change => change.paths.join("\n") === args.paths.join("\n")).result;
       case "search_code": {
@@ -92,7 +96,7 @@ window.commercePreview = (() => {
     }
     narrow.onchange = id === "home" ? () => document.querySelector("nav [data-page=home]").click() : null;
     window.scrollTo(0, 0);
-    if (id === "home") {
+    if (id === "home" && !enterprise) {
       const title = document.querySelector("#view > .row");
       title.append(document.querySelector("#view .notice [data-page=impact]"));
       document.querySelector("#view .notice").remove();
@@ -140,7 +144,7 @@ window.commercePreview = (() => {
 
   document.querySelector("header").hidden = true;
   document.querySelector("aside .brand").remove();
-  document.querySelector("aside .bottom").textContent = "Read-only sample";
+  document.querySelector("aside .bottom").textContent = enterprise ? "Enterprise · Read-only" : "Teams · Read-only";
   document.querySelector("aside label").remove();
   document.querySelector("#project").hidden = true;
   return {pages, run, prepare, initial, narrow};

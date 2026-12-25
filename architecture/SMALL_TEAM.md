@@ -1,5 +1,15 @@
 # From one repository to a team of five to ten
 
+**DepVoyage Teams** runs locally and is free under the [MIT license](../LICENSE). [Start with one checkout](#check-one-real-checkout) or [reuse a team configuration](#share-a-portable-workspace). For shared release decisions, [compare Teams and Enterprise](PRODUCTS.md).
+
+```mermaid
+flowchart LR
+    A[Selected checkouts] --> B[Private SQLite index]
+    B --> C[Local dashboard]
+    B --> D[Agent via MCP]
+    B --> E[Markdown review]
+```
+
 Start with a change whose callers you already know. For example, Orders calculates a price in `src/pricing.py`. Its HTTP handler in `api.py` returns that price to Cart and Support. The goal is to follow the same change locally and across all three repositories.
 
 ## Run the disposable example
@@ -61,6 +71,8 @@ Every entry must be a distinct immediate Git checkout. The root's loose files st
 When setup finds a linked producer and a caller in a different file, it prints a review command and caller line. Open the citation to check the dependency before relying on it.
 
 ## Draft a Team review
+
+[Open Team review](https://linson007.github.io/depvoyage/dashboard.html?view=review) to inspect the Commerce example. The demo switcher lets you [follow the release](PRODUCTS.md#follow-one-commerce-release) into the Enterprise dashboard and portal. Draft editing and downloads are available locally.
 
 When `init` finds a suitable handler or publisher, it prints a first review command. For the three-repository example, refresh the workspace after editing files and run either format.
 

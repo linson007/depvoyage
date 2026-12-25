@@ -19,6 +19,7 @@ const input = (name, value = "") => {
   field.value = value;
   return field;
 };
+const sample = window.commercePortal;
 let bearer = "", registry, generation = 0;
 function clear() {
   generation++;
@@ -35,12 +36,16 @@ function logout() {
   $("#login").hidden = false;
   $("#workspace").hidden = $("#logout").hidden = true;
 }
-$("#logout").onclick = logout;
+if (!sample) $("#logout").onclick = logout;
 $("#close").onclick = () => $("dialog").close();
-window.addEventListener("pagehide", logout);
+if (!sample) window.addEventListener("pagehide", logout);
 async function call(method, params = {}) {
   const ticket = ++generation;
   $("#message").textContent = "";
+  if (sample) {
+    try { return sample(method, params); }
+    catch (error) { $("#message").textContent = error.message; return; }
+  }
   try {
     const response = await fetch("/review/api", {
       method:"POST", credentials:"omit", redirect:"error",
@@ -86,7 +91,7 @@ function eventView(repo) {
     history.append(item);
   }
   card.append(history);
-  if (repo.write) {
+  if (!sample && repo.write) {
     const fields = node("form","","row");
     const stage = node("select");
     stage.setAttribute("aria-label","Migration status");
@@ -188,7 +193,7 @@ function query(search) {
       card.append(node("h3","Suggested tests · not run"));
       for (const test of report.tests.candidates) card.append(citation({...test,line:test.line || 1}));
     }
-    card.append(button("Export scoped draft",async () => {
+    if (!sample) card.append(button("Export scoped draft",async () => {
       const fresh = await call("export",args);
       if (!fresh) return;
       const a = node("a");
@@ -205,15 +210,19 @@ async function show(tab) {
   const data = await call("registry");
   if (!data) return;
   registry = data;
-  $("#login").hidden = true;
-  $("#workspace").hidden = $("#logout").hidden = false;
+  if (!sample) {
+    $("#login").hidden = true;
+    $("#logout").hidden = false;
+  }
+  $("#workspace").hidden = false;
   $("#search").hidden = !registry.search;
   $("#scope").textContent = "Policy "+registry.version+" · "+(registry.environment || "Default environment")+
-    " · "+registry.sync_status+" · Advisory view limited to your repository grants. No release approval.";
+    " · "+registry.sync_status+(sample ? " · Read-only Commerce sample. Filter by blocked to find the Warehouse decision." :
+      " · Advisory view limited to your repository grants. No release approval.");
   for (const btn of document.querySelectorAll(".tabs button")) btn.setAttribute("aria-pressed",String(tab===btn.id));
   if (tab==="registry") {
     list(registry.repositories,eventView,"Filter by repository, owner, domain or status");
-    $("#screen").prepend(button("Download scoped baseline",async () => {
+    if (!sample) $("#screen").prepend(button("Download scoped baseline",async () => {
       const data = await call("baseline");
       if (!data) return;
       const a = node("a");
@@ -225,6 +234,7 @@ async function show(tab) {
   }
   else if (tab==="timeline") {
     $("#screen").append(node("p","Operator-reported observations in this environment. Verify live exposure against the referenced telemetry."));
+    if (sample) $("#screen").append(node("p","Sample incident · 21 September 2026 at 14:13 UTC"));
     const rows = registry.repositories.flatMap(r => r.observations.map(o => ({...r,...o})))
       .sort((a,b) => Date.parse(b.start)-Date.parse(a.start));
     list(rows,r => {
@@ -235,10 +245,11 @@ async function show(tab) {
     },"Filter observations by artifact or repository",true);
   } else query(tab==="search");
 }
-$("#login").onsubmit = async e => {
+if (!sample) $("#login").onsubmit = async e => {
   e.preventDefault();
   bearer = $("#token").value;
   $("#token").value = "";
   await show("registry");
 };
 for (const btn of document.querySelectorAll(".tabs button")) btn.onclick = () => show(btn.id);
+if (sample) show("registry");

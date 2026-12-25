@@ -145,6 +145,9 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     await page.fill("#draft textarea", "missing.py");
     assert.equal(await page.locator("#markdown").count(), 0);
     await page.selectOption("#project", "shared");
+    await page.getByRole("heading", {name:"Organization", exact:true}).waitFor();
+    await page.getByText("Release readiness · Policy 1").waitFor();
+    assert.equal(await page.locator("progress").getAttribute("max"), "4");
     await page.getByRole("button", {name: "Enterprise review", exact: true}).first().click();
     await page.fill("#draft [name=paths]", "orders/api.py");
     await page.getByText("Active release · Policy 1").waitFor();

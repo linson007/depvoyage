@@ -23,8 +23,8 @@ const groups = {
   "Get started": {
     "README.md": "Overview & setup",
     "architecture/README.md": "Product walkthrough",
-    PRODUCTS: "Team or Enterprise?",
-    SMALL_TEAM: "DepVoyage Team",
+    PRODUCTS: "Teams vs Enterprise",
+    SMALL_TEAM: "DepVoyage Teams",
     CONTEXT: "Agent context",
     tools: "MCP reference",
     "CHANGELOG.md": "Project updates",
@@ -209,7 +209,12 @@ function render(page) {
 for (const page of catalog) page.html = render(page);
 const common = { catalog, repo, rev, esc, groups: Object.keys(groups) };
 const output = new Map();
-for (const page of catalog) output.set(page.url, layout(common, page));
+for (const page of catalog) {
+  const deploymentsPage = page.base === "products"
+    ? `<main id="main" class="deployments wrap"><article id="depvoyage-team-or-enterprise">${page.html}</article></main>`
+    : undefined;
+  output.set(page.url, layout(common, page, deploymentsPage));
+}
 // Reuse the shipped dashboard UI with read-only data from the built-in sample.
 const demo = execFileSync("python3", ["-m", "scripts.dashboard_demo"], { cwd: "..", encoding: "utf8" });
 writeFileSync("dist/commerce.js", "window.commerceData=" + demo + ";");
@@ -223,20 +228,38 @@ const workspace = read("depvoyage/web.html")
     <script defer src="preview.js?v=${rev}"></script>
     <script defer src="web.js?v=${rev}"></script>`);
 output.set("commerce.html", workspace);
-const dashboard = {
-  url: "dashboard.html",
-  title: "Interactive dashboard · DepVoyage",
-  label: "Explore an order cancellation across services, inspect source and review a staging incident in the Commerce demo.",
-};
-search.push(["Interactive dashboard", "Commerce demo · files, change impact and incidents", dashboard.url]);
-output.set(dashboard.url, layout(common, dashboard, `
-  <main id="main" class="demo-page">
-    <div class="demo-bar"><h1>Dashboard <span>Commerce demo</span></h1>
-      <p>Read-only sample · <a href="${repo}/commit/${rev}">Build ${rev}</a></p>
-      <a href="docs.html#open-the-local-dashboard">Run locally →</a>
-    </div>
-    <iframe width="100%" height="720" src="commerce.html?v=${rev}" title="Interactive Commerce dashboard"></iframe>
-  </main>`));
+output.set("commerce-enterprise.html", workspace.replace("<body>", "<body data-enterprise>"));
+copy("../depvoyage/web.portal.js", "web.portal.js");
+copy("portal-preview.js", "portal-preview.js");
+const portal = read("depvoyage/web.portal.html")
+  .replace("<head>", `<head><meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'">`)
+  .replace('href="/review/style.css"', `href="web.css?v=${rev}"`)
+  .replace('<script defer src="/review/app.js"></script>', `<script defer src="commerce.js?v=${rev}"></script>
+    <script defer src="portal-preview.js?v=${rev}"></script>
+    <script defer src="web.portal.js?v=${rev}"></script>`)
+  .replace(/<header>.*<\/header>/, "")
+  .replace(/<form id="login"[\s\S]*?<\/form>/, "");
+if (portal.includes("password") || portal.includes("/review/")) throw Error("Unexpected live portal markup");
+output.set("commerce-portal.html", portal);
+const demos = [
+  ["dashboard.html", "Teams", "Teams dashboard", "commerce.html", "docs.html#open-the-local-dashboard"],
+  ["enterprise-dashboard.html", "Enterprise", "Enterprise dashboard", "commerce-enterprise.html", "enterprise.html#track-consumer-migrations"],
+  ["review-portal.html", "Review portal", "Enterprise review portal", "commerce-portal.html", "enterprise.html#start-the-shared-portal"],
+];
+for (const [url, label, title, frame, guide] of demos) {
+  const tabs = demos.map(([path, name]) =>
+    `<a href="${path}"${path === url ? ' aria-current="page"' : ""}>${name}</a>`).join("");
+  search.push([title, "Interactive dashboard · Commerce demo", url]);
+  output.set(url, layout(common, {url, title: title + " · DepVoyage", label: title + " · Read-only Commerce demo"}, `
+    <main id="main" class="demo-page">
+      <div class="demo-bar"><h1>Commerce demo<span class="demo-context"> · ${title}</span></h1>
+        <nav aria-label="Switch demo">${tabs}</nav>
+        <p>Read-only sample</p>
+        <a href="${guide}">Setup guide →</a>
+      </div>
+      <iframe width="100%" height="720" src="${frame}?v=${rev}" title="${title}"></iframe>
+    </main>`));
+}
 
 const plans = JSON.parse(read("benchmarks/provider_example.json"));
 const comparison = {
