@@ -86,6 +86,12 @@ python3 -m depvoyage.sync /srv/checkouts --db /srv/private/index.sqlite --wal \
 
 Remove `--once` for polling. Expiry and deletion take effect on successful refresh. Failed imports leave the last committed snapshot available. Running Git indexing without the incident directory clears this generated snapshot. A trace ID is a 32-digit hex string and a span ID has 16 hex digits. An all-zero identifier is invalid.
 
+## Investigate a trace in the dashboard
+
+Open **Incidents** in `depvoyage web` or try the [public Commerce sample](https://linson007.github.io/depvoyage/dashboard.html?view=traces). The page lists up to 100 request traces from the selected index, newest first by the last recorded event. Healthy traces can appear alongside failed requests. For a local workspace, [import spans and logs](#bring-runtime-evidence-into-a-local-index) and refresh the index before opening the page.
+
+Choose **Inspect trace**. Start with the diagnosis and **What to check next**, then review **Recorded evidence** in timestamp order. In the Commerce sample, the warehouse operation records HTTP 504 and a linked log reports a timeout. The Kubernetes warning appears as nearby context. Under **Possible callers in source**, open `warehouse/release.py` to inspect the matching URL. Verify the deployed revision and trace before assigning the failure to that source line. Expand **Full analysis · JSON** to see the same response fields available through `diagnose_incident`.
+
 ## Interpreting incident results
 
 The query selects up to 200 records with matching trace and environment. Candidate failures have explicit error status and no visible failed descendant. Multiple branches can yield multiple candidates. The query rejects duplicate span IDs and cycles. Check `missing_parents` and `truncated` first. Missing telemetry, restricted access, sampling and uninstrumented partners can all change the result.

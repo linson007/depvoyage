@@ -245,9 +245,27 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     assert.deepEqual(await topic.locator(".catalog-evidence [data-file]").allTextContents(), ["shipping/listener.py:1"]);
     await page.setViewportSize({width:1350,height:890});
     await route("traces");
-    await click("[data-trace]");
-    await page.waitForSelector("#results .bad");
-    await page.getByText(/Next check · Compare caller deadlines/).waitFor();
+    await page.getByText(/Investigate a recorded request using imported telemetry/).waitFor();
+    const trace = page.getByRole("button", {name: /Inspect trace/});
+    await trace.press("Enter");
+    const diagnosis = page.getByRole("heading", {name: "Trace investigation"});
+    await diagnosis.waitFor();
+    assert(await diagnosis.evaluate(el => document.activeElement === el));
+    assert.equal(await trace.getAttribute("aria-pressed"), "true");
+    await page.getByRole("heading", {name: "Likely failure"}).waitFor();
+    await page.getByText("warehouse · timeout", {exact: true}).waitFor();
+    assert.match(await page.locator(".trace-finding").innerText(), /What to check next\s+Compare caller deadlines/);
+    const events = page.locator(".trace-events li");
+    assert.match(await events.nth(1).innerText(), /HTTP 504/);
+    assert.match(await events.nth(2).innerText(), /Log.*timeout/s);
+    assert.match(await events.nth(3).innerText(), /Kubernetes warning.*Nearby context.*BackOff/s);
+    const times = await events.locator("time").evaluateAll(items => items.map(item => item.dateTime));
+    assert.deepEqual(times, [...times].sort());
+    if (process.env.INCIDENT_PREVIEW) await page.screenshot({path: process.env.INCIDENT_PREVIEW + "-desktop.png", fullPage: true});
+    await page.setViewportSize({width: 390, height: 840});
+    assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
+    if (process.env.INCIDENT_PREVIEW) await page.screenshot({path: process.env.INCIDENT_PREVIEW + "-mobile.png", fullPage: true});
+    await page.setViewportSize({width: 1350, height: 890});
     await click('#results [data-file="warehouse/release.py"]');
     await page.locator(".file-review mark").getByText(/requests.post/).waitFor();
     await click("#close");
@@ -345,11 +363,22 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     }
     fs.writeFileSync(path.join(workspace, "examples", "long.py"),
       Array.from({length:30}, (_, i) => "def helper_" + i + "(): pass").join("\n"));
+    const observed = {kind: "span", environment: "staging", service: "api", at: 1790000000100000000,
+      trace: "b".repeat(32), span: "1".repeat(16), error: false};
+    const incomplete = {...observed, trace: "c".repeat(32), parent: "2".repeat(16), error: true};
+    fs.writeFileSync(path.join(workspace, "examples", "requests.incident.jsonl"),
+      [observed, incomplete].map(row => JSON.stringify(row)).join("\n") + "\n");
     await page.fill("form input", workspace);
     await click("form button");
     await click("[data-refresh]");
     await page.waitForSelector("[data-refresh]:enabled");
     await page.waitForSelector(".canvas");
+    await route("traces");
+    await page.getByRole("button", {name: new RegExp(observed.trace)}).click();
+    await page.getByRole("heading", {name: "No failure recorded"}).waitFor();
+    await page.getByRole("button", {name: new RegExp(incomplete.trace)}).click();
+    await page.getByRole("heading", {name: "Diagnosis inconclusive"}).waitFor();
+    await page.getByText("Some parent operations are missing from the trace.").waitFor();
     await route("search");
     await page.fill("#search textarea", "def helper_");
     await page.fill("#search [name=masks]", "long.py");
@@ -456,6 +485,9 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     await page.fill("#add input", spring);
     await click("#add button");
     await page.waitForSelector("[data-refresh]");
+    await route("traces");
+    await page.getByRole("heading", {name: "No request traces in this workspace"}).waitFor();
+    await page.getByText(/add normalized .incident.jsonl telemetry/).waitFor();
     await route("health");
     await click('[data-status="test_support"]');
     await page.waitForSelector('.file-row[data-file$="TestConfig.java"]');

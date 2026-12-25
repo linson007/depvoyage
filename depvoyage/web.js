@@ -599,6 +599,75 @@ function filesPage(data, filters, offset) {
 
 const counted = (n, label) => n + " " + label + (n === 1 ? "" : "s");
 
+function traceTime(at) {
+  const time = new Date(at / 1e6).toISOString();
+  return `<time datetime="${time}">${time.replace("T", " ").replace("Z", " UTC")}</time>`;
+}
+
+function incidentList() {
+  const traces = info.traces.slice(0, 100);
+  if (!traces.length) {
+    const setup = key === "shared"
+      ? "Import request telemetry on the system that builds this graph, then refresh its index."
+      : "To investigate your own requests, add normalized .incident.jsonl telemetry to an indexed folder and reindex.";
+    return panel("No request traces in this workspace", `<p>${setup}</p>` +
+      '<p>Choose Commerce demo from the workspace menu to investigate a sample timeout.</p>');
+  }
+  return panel("Recent request traces",
+    (key === "demo" ? "<p>Try the Commerce sample. An order cancellation hit a warehouse timeout in staging.</p>" : "") +
+    (info.traces.length > 100 ? "<p>Showing the 100 most recent traces in this index.</p>" : "") +
+    traces.map((t, i) => `<button class="list row trace-choice" data-trace="${i}" aria-pressed="false">
+      <span>${badge(t.environment)} <code>${esc(t.trace)}</code>
+        <small>Last record ${traceTime(t.latest)} · ${counted(t.records, "trace record")}</small></span>
+      <span>Inspect trace →</span></button>`).join(""));
+}
+
+function incidentResult(trace, environment, r) {
+  const { status, findings, gaps } = r.analysis;
+  const outcomes = {
+    likely: "Likely failure",
+    inconclusive: "Diagnosis inconclusive",
+    conflicting_evidence: "Conflicting evidence",
+    multiple_candidates: "Multiple possible failures",
+    no_observed_failure: "No failure recorded",
+  };
+  const gapLabels = {
+    truncated_evidence: "The analysis reached its evidence limit.",
+    missing_parents: "Some parent operations are missing from the trace.",
+    disconnected_roots: "The trace contains multiple disconnected starting operations.",
+    unmarked_error_details: "Some operations report error details without an error status.",
+    unmarked_ancestor: "An upstream operation has no explicit error status.",
+    later_success: "A later attempt reported success.",
+    ambiguous_resends: "The outcome of a retry is unclear.",
+  };
+  const kinds = { span: "Operation (span)", log: "Log", metric: "Metric", kubernetes: "Kubernetes warning", alert: "Alert" };
+  const timeline = r.evidence.map((fact, i) => ({ fact, i })).sort((a, b) => a.fact.at - b.fact.at)
+    .map(({ fact, i }) => {
+      const signals = [fact.error && "Error recorded", fact.http_status && `HTTP ${fact.http_status}`,
+        fact.failure?.replaceAll("_", " "), fact.signal].filter(Boolean);
+      return `<li class="list"><div class="row"><strong>${esc(fact.service)} · ${esc(kinds[fact.kind])}</strong>
+        ${traceTime(fact.at)}</div>${!fact.trace ? badge("Nearby context") : ""}
+        ${r.candidates.includes(i) ? badge("Possible failure origin", "bad") : ""}
+        ${signals.length ? `<p>${esc(signals.join(" · "))}</p>` : ""}
+        ${fact.url ? `<p><code>${esc(fact.url)}</code></p>` : ""}</li>`;
+    }).join("");
+  const callerLinks = r.reconciliation.filter(link => link.callers.length);
+  return panel("Trace investigation",
+    `<p>${badge(environment)} Trace <code>${esc(trace)}</code></p>
+    <h3>${esc(outcomes[status] || "Diagnosis")}</h3>` +
+    (gaps.length ? `<ul class="trace-gaps">${gaps.map(gap => `<li>${esc(gapLabels[gap] || gap)}</li>`).join("")}</ul>` : "") +
+    (findings.length ? findings.map(f => `<div class="trace-finding"><strong>${esc(f.service)} · ${esc(f.cause?.replaceAll("_", " ") || "Cause uncertain")}</strong>
+      <p>${esc(f.explanation)}</p><p><strong>What to check next</strong><br>
+      ${esc(f.next_check)}</p></div>`).join("") :
+      "<p>The indexed operations for this request have no explicit error status.</p>") +
+    `<h3>Recorded evidence</h3><p>Events are ordered by time. Nearby context comes from the same service and environment around the trace time.</p>
+    <ol class="trace-events">${timeline}</ol><h3>Possible callers in source</h3>` +
+    (callerLinks.length ? "<p>These indexed call sites match URLs in the evidence. Verify the deployed revision and caller before attributing the failure.</p>" +
+      callerLinks.map(link => `<div class="list"><code>${esc(link.url)}</code>
+        <ul>${link.callers.map(f => `<li>${citation(f)}</li>`).join("")}</ul></div>`).join("") :
+      "<p>No indexed call sites matched the URLs in the evidence.</p>") + more(r));
+}
+
 function testList(tests, live = true) {
   if (!tests) return "";
   return `<h3>Suggested tests · ${tests.candidates.length}${tests.truncated ? "+" : ""}</h3>
@@ -1308,7 +1377,7 @@ async function render(id = "home", filter = "", offset = 0, detail = false) {
     search: "Find text across the retained source in this workspace.",
     impact:
       "Describe a change to find affected teams, files and external systems.",
-    traces: "Select an indexed trace to inspect the failure and its callers.",
+    traces: "Investigate a recorded request using imported telemetry. A trace follows a request across services and can show where it failed.",
     repos: "Each workspace shares one index across its repositories.",
     tools: "Connect local exports and coding agents.",
   };
@@ -1409,19 +1478,7 @@ async function render(id = "home", filter = "", offset = 0, detail = false) {
       "<p>Paste up to 100 workspace-relative paths, one per line. This checks the indexed snapshot.</p>" +
       form("changed", '<textarea name="paths" aria-label="Changed file paths" rows="3" required placeholder="orders/api.py"></textarea>', "Check files"));
   }
-  if (id === "traces")
-    body = panel(
-      "Recent traces",
-      info.traces
-        .slice(0, 100)
-        .map(
-          (t, i) =>
-            `<button class="list row" data-trace="${i}">${badge(t.environment)} <code>${esc(t.trace)}</code>
-            ${esc(new Date(t.latest / 1e6).toISOString())} · ${counted(t.records,"record")} →</button>`,
-        )
-        .join("") ||
-        "<p>No indexed traces. Add normalized .incident.jsonl files under your repository folder and reindex.</p>",
-    );
+  if (id === "traces") body = incidentList();
   if (token !== serial) return;
   view.innerHTML =
     '<div class="row"><h1>' +
@@ -1695,41 +1752,31 @@ document.onclick = async (e) => {
         ($("#path") ? ` <button data-endpoint="node" data-value="${esc(d.node)}">Use as start</button>
           <button data-endpoint="end" data-value="${esc(d.node)}">Use as end</button>` : ""));
     }
-    if (d.trace) {
+    if (d.trace !== undefined) {
       const request = ++requestId;
-      const { trace, environment } = info.traces[d.trace],
+      const { trace, environment } = info.traces[d.trace];
+      const results = $("#results");
+      $("#error").textContent = "";
+      for (const choice of view.querySelectorAll("[data-trace]")) {
+        choice.setAttribute("aria-pressed", choice === b);
+      }
+      results.innerHTML = '<p role="status">Reading trace…</p>';
+      let r;
+      try {
         r = await api("diagnose_incident", { trace, environment });
+      } catch (err) {
+        if (token === serial && request === requestId) {
+          results.replaceChildren();
+          fail(err);
+        }
+        return;
+      }
       if (token !== serial || request !== requestId) return;
-      $("#results").innerHTML = panel(
-        "Trace timeline",
-        `<p>${esc(environment)} · <code>${esc(trace)}</code></p><p>${esc(r.scope)}</p>` + limited(r) +
-          r.analysis.findings.map(f => `<div class="list"><b>${esc(f.service)} · ${esc(f.cause || "Cause uncertain")}</b>
-            <p>${esc(f.explanation)}</p><p>Next check · ${esc(f.next_check)}</p></div>`).join("") +
-          r.evidence
-            .map(
-              (f, i) =>
-                '<div class="list">' +
-                `<time>${esc(new Date(f.at / 1e6).toISOString())}</time> ` + badge(f.service) +
-                " " +
-                esc(f.kind) +
-                " · " +
-                esc(f.signal || f.http_status || "") +
-                (r.candidates.includes(i)
-                  ? badge("Candidate failure", "bad")
-                  : "") +
-                "<p>" +
-                esc(f.url) +
-                "</p></div>",
-            )
-            .join("") +
-          r.reconciliation
-            .flatMap((a) => a.callers)
-            .map((f) => "<p>Caller · " + citation(f) + "</p>")
-            .join("") +
-          more(r),
-        badge(r.analysis.status),
-      );
-      $("#results").scrollIntoView({block:"nearest"});
+      results.innerHTML = incidentResult(trace, environment, r);
+      const heading = results.querySelector("h2");
+      heading.tabIndex = -1;
+      heading.focus({preventScroll: true});
+      results.scrollIntoView({block:"start"});
     }
   } catch (err) {
     if (d.file && dialog.open) dialog.close();

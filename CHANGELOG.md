@@ -1,5 +1,9 @@
 # Project updates
 
+## Unreleased · Clearer incident investigations · 25 December 2026
+
+- [Investigate imported request traces](architecture/INVESTIGATION.md#investigate-a-trace-in-the-dashboard) in the private dashboard and public Commerce demo. See the likely failure, what to check next, recorded evidence and possible source callers. Restart the dashboard to use the updated view with an existing index.
+
 ## Unreleased · Dashboard API and event catalog · 25 December 2026
 
 - [Browse exposed routes and outbound calls separately](README.md#browse-apis-and-events), expand message topics to see publishers and consumers, and inspect gRPC and schema evidence. Filter by repository or folder, search source evidence and opt in to test code.

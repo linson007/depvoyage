@@ -401,8 +401,14 @@ async function checkDemo(page) {
     await click("#changed button");
     assert.match(await demo.locator("#results").innerText(), /Changed services .*orders, shipping/);
     await route("traces");
-    await click("[data-trace]");
-    await demo.locator("#results .bad").first().waitFor();
+    await demo.getByText(/order cancellation hit a warehouse timeout in staging/).waitFor();
+    await demo.getByRole("button", {name: /Inspect trace/}).click();
+    await demo.getByRole("heading", {name: "Likely failure"}).waitFor();
+    await demo.getByRole("heading", {name: "Recorded evidence"}).waitFor();
+    await demo.getByRole("heading", {name: "Possible callers in source"}).waitFor();
+    assert.match(await demo.locator(".trace-events").innerText(), /HTTP 504.*Nearby context/s);
+    assert.ok(await demo.locator("body").evaluate(b => b.scrollWidth <= b.clientWidth + 1), "trace results");
+    if (process.env.DEMO_SHOTS) await page.screenshot({path: `/tmp/depvoyage-incidents-${width}.png`});
     await click('#results [data-file="warehouse/release.py"]');
     assert.match(await demo.locator(".file-review mark").innerText(), /requests.post/);
     await click("#close");

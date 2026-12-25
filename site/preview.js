@@ -240,7 +240,7 @@ window.commercePreview = (() => {
     if (id === "architecture" && document.querySelector('[data-section="guide"][aria-pressed="true"]'))
       document.querySelector("#filter").remove();
     if (id === "health") document.querySelector('[data-section="changes"]').remove();
-    if (id === "traces" || id === "impact" || id === "search") {
+    if (id === "impact" || id === "search") {
       const results = document.querySelector("#results");
       const observer = new MutationObserver(() => {
         if (results.childElementCount) results.scrollIntoView({block:"nearest"});

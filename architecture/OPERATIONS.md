@@ -16,6 +16,8 @@ For [selective refreshes](../README.md#refresh-individual-repositories), check t
 
 ## Investigate a deployment
 
+For an interactive read of an indexed request, open [Incidents in the private dashboard](INVESTIGATION.md#investigate-a-trace-in-the-dashboard). Choose a trace to see the diagnosis, recorded events and possible source callers.
+
 ```sh
 python3 -m depvoyage.investigate --db "$lab/db" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa staging \
   --html "$lab/incident.html"
