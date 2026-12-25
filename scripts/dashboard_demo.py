@@ -80,24 +80,27 @@ def snapshot(home):
             for path, _ in dashboard_search.retained_paths(db)
         }
 
-    links = read("links")
+    browse = {view:read("browse",view=view) for view in ("files","symbols","links")}
+    for section in ("health","changes","debt"):
+        browse[section] = read("browse",view="health",section=section)
+    links = browse["links"]["items"]
     nodes = {row[field] for row in links for field in ("source", "target")}
-    symbols = read("list_symbols", limit=25)["items"]
+    symbols = browse["symbols"]["items"]
     nodes.update(node for item in symbols for node in item["candidates"])
-    services = read("list_services")["services"]
-    sections = ("health", "debt", "changes", "architecture", "folders", "guide")
+    services = read("services")["items"]
+    sections = ("services", "files", "architecture", "folders", "guide")
     data = {
         "summary": summary,
-        "links": links,
+        "browse": browse,
         "api": catalog,
         "files": files,
         "reviews": reviews,
         "sources": sources,
-        "symbols": symbols,
+        "impacts": {node:read("impact_summary",node=node,limit=10) for node in sorted(nodes)},
         "nodes": {node: read("expand_node", node=node) for node in sorted(nodes)},
         "services": services,
         "maps": {s["root"]: read("service_map", root=s["root"]) for s in services},
-        "reports": {s: read("workspace_report", section=s, limit=20) for s in sections},
+        "reports": {s: read("components", section=s) for s in sections},
         "incidents": [
             read("diagnose_incident", trace=t["trace"], environment=t["environment"])
             for t in summary["traces"]

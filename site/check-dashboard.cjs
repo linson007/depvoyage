@@ -75,8 +75,27 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     await page.selectOption("#project", "demo");
     await click("#guide");
     await page.getByText("Suggested questions").waitFor();
-    if (process.env.PREVIEW)
-      await page.screenshot({ path: process.env.PREVIEW });
+    async function captureDashboard(output, height) {
+      if (!output) return;
+      const viewport = page.viewportSize();
+      await page.setViewportSize({...viewport, height});
+      await page.screenshot({path:output});
+      await page.setViewportSize(viewport);
+    }
+    await captureDashboard(process.env.PREVIEW, 1180);
+    await page.selectOption(".map-choice select","orders");
+    await click("[data-map=orders]");
+    assert.equal(await page.inputValue("#filter [name=service]"),"orders");
+    await route("home");
+    await page.keyboard.press("Control+k");
+    await page.fill("#finder input","cancelOrder");
+    await click("#finder button");
+    await click('#found [data-file="orders/api.py"]');
+    await page.locator(".file-review").getByText("orders/CODEOWNERS:1").waitFor();
+    await page.fill("#jump-line input","3");
+    await click("#jump-line button");
+    await page.locator(".file-review mark").getByText(/broker.publish/).waitFor();
+    await click("#close");
     await click("[data-filter]");
     await page.waitForSelector("#filter");
     await route("home");
@@ -94,9 +113,14 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     await click('[data-section="debt"]');
     await page.getByText(/Check functions/).waitFor();
     await route("symbols");
-    await page.fill("#filter input","cancel_order");
+    await page.selectOption("#filter [name=tests]","exclude");
+    await page.fill("#filter input","cancelOrder");
     await click("#filter button");
     await page.waitForSelector('[data-node="python:orders/api.py.cancel_order"]');
+    await click('[data-node-impact="python:orders/api.py.cancel_order"]');
+    await page.locator("dialog h2").getByText(/Impact/).waitFor();
+    await click("#close");
+    await click('[data-pick="orders/api.py"]');
     await click('[data-node="python:orders/api.py.cancel_order"]');
     await page.getByText("Callers & incoming links").waitFor();
     await click('dialog [data-file="orders/tests/test_cancel.py"]');
@@ -106,7 +130,7 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     await click("#close");
     await route("architecture");
     await page.waitForSelector(".lanes");
-    if (process.env.MAP_PREVIEW) await page.screenshot({path:process.env.MAP_PREVIEW});
+    await captureDashboard(process.env.MAP_PREVIEW, 1080);
     await click('.lanes [data-unit="shipping/"]');
     await page.locator(".focus-unit strong").getByText("shipping").waitFor();
     await click(".focus-unit [data-folder]");
@@ -122,6 +146,8 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     await page.waitForSelector("[data-copy]");
     assert.match(await page.locator("[data-copy]").first().getAttribute("data-copy"), /--compact/);
     await route("files");
+    assert.equal(await page.inputValue("#files [name=folder]"), "shipping/");
+    await click('#view [data-page="files"]');
     await page.fill('#files [name=query]', "api.py");
     await click("#files button");
     await page.waitForSelector('.file-row[data-file="orders/api.py"]');
@@ -132,8 +158,8 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     await page.locator(".file-review").getByText("2 teams").waitFor();
     await page.locator('.file-review [data-file="orders/tests/test_cancel.py"]').first().waitFor();
     await page.getByText(/Suggested tests · 1/).waitFor();
-    if (process.env.FILE_PREVIEW) await page.screenshot({path:process.env.FILE_PREVIEW});
-    assert.match(await page.locator(".file-review [data-copy]").first().getAttribute("data-copy"), /impact_summary --path=orders\/api.py/);
+    await captureDashboard(process.env.FILE_PREVIEW, 1060);
+    assert.match(await page.locator(".file-review [data-copy*='impact_summary --path']").first().getAttribute("data-copy"), /impact_summary --path=orders\/api.py/);
     await click('.file-review [data-file="warehouse/release.py"]');
     await page.locator(".file-review h2").getByText("warehouse/release.py").waitFor();
     await page.setViewportSize({width:390, height:840});
@@ -148,6 +174,10 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     await page.waitForSelector('.service-map [data-service="orders/"]');
     await click("#view [data-folder]");
     await page.waitForSelector('.file-row[data-file="shipping/listener.py"]');
+    await click('[data-pick="shipping/listener.py"]');
+    await click("[data-basket]");
+    assert.equal(await page.inputValue("#review-paths"),"orders/api.py\nshipping/listener.py");
+    await click("[data-clear-basket]");
     await route("review");
     await click(".review-file-picker summary");
     await page.getByLabel("File name or path").fill("listener.py");
@@ -168,7 +198,7 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     const summary = page.getByRole("heading", {name:"Change review summary", exact:true});
     await summary.waitFor();
     assert.equal(await summary.evaluate(h => h === document.activeElement), true);
-    await page.locator(".review-findings").getByText("team:shop/shipping", {exact:true}).waitFor();
+    await page.locator(".review-findings").getByText(/^shop\/shipping · CODEOWNERS/).waitFor();
     await page.locator(".review-findings").getByText("Subscribes to order.cancelled", {exact:true}).first().waitFor();
     if (process.env.REVIEW_SHOTS) await page.screenshot({path:"/tmp/depvoyage-team-review-desktop.png"});
     await click("#openReviewDraft");
@@ -394,6 +424,7 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     await page.locator(".file-review mark").getByText(/requests.post/).waitFor();
     await click("#close");
     await route("links");
+    await click('#view [data-page="links"]');
     await click('[data-node="topic:order.cancelled"]');
     await click('[data-endpoint="node"]');
     await page.fill("#filter input", "wms.example");
@@ -546,6 +577,18 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     await click("#filter button");
     const sdk = page.locator('[data-package="npm:@shop/sdk"]');
     await sdk.waitFor();
+    for (const sample of [
+      {lockfileVersion:3,packages:{"node_modules/@shop/sdk":{version:"3.0.1"}}},
+      {bomFormat:"CycloneDX",components:[{name:"@shop/sdk",version:"3.0.1"}]},
+      {id:"example",affected:[{package:{name:"@shop/sdk",ecosystem:"npm"}}]},
+    ]) {
+      await page.setInputFiles("#compare-inventory",{name:"sample.json",mimeType:"application/json",
+        buffer:Buffer.from(JSON.stringify(sample))});
+      await page.locator('[data-dependency="@shop/sdk"]').waitFor();
+    }
+    await page.selectOption("#filter [name=status]","multiple");
+    await click("#filter button");
+    await sdk.waitFor();
     assert.deepEqual(await sdk.locator(".badge").allTextContents(), ["3.0.0", "^2.1.0"]);
     await page.setViewportSize({width: 390, height: 840});
     assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
@@ -586,6 +629,12 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     execFileSync("git", ["-C", active, "add", "main.py"]);
     fs.appendFileSync(path.join(active, "main.py"), "# unstaged\n");
     fs.writeFileSync(path.join(active, "new file.py"), "pass\n");
+    await route("files");
+    await click('#view [data-page="files"]');
+    await page.selectOption("#files [name=status]","changed");
+    await click("#files button");
+    await page.locator('.file-row[data-file="api-feature/main.py"]').waitFor();
+    assert.equal(await page.locator('.file-row[data-file="api-feature/new file.py"]').count(),0);
     await route("review");
     await page.getByRole("heading", {name:"Local Changes", exact:true}).waitFor();
     const file = page.getByRole("checkbox", {name:/api-feature\/main.py.*Staged.*Unstaged/s});
@@ -649,7 +698,7 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     await click('[data-status="test_support"]');
     await page.waitForSelector('.file-row[data-file$="TestConfig.java"]');
     assert.equal(await page.locator(".file-row").count(), 1);
-    await page.selectOption("#files select", "tests");
+    await page.selectOption("#files [name=status]", "tests");
     await click("#files button");
     await click('.file-row[data-file$="OrderServiceIT.java"]');
     await page.locator(".test-details .test-file").waitFor();

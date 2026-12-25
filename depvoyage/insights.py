@@ -61,7 +61,7 @@ def companions(db, path, limit=5):
     return [dict(path=p, digest=d, commits=n) for p, d, n in islice(cochanges(db, [path]), limit)]
 
 
-def maintenance(db, files, annotated):
+def maintenance(db, files, annotated, line_limit=60, block_limit=10):
     """Use inspectable thresholds, no opaque score or claims about reachability."""
     flags = defaultdict(list)
     copies = defaultdict(list)
@@ -79,7 +79,7 @@ def maintenance(db, files, annotated):
         lines = end - start + 1
         if lines >= 5:
             spans.add(path)
-        if lines >= 60 or branches >= 10:
+        if lines >= line_limit or branches >= block_limit:
             flags[path].append(
                 dict(
                     kind="complexity",
@@ -209,26 +209,29 @@ CONSUMERS = {
 }
 
 
-def endpoints(db, catalog):
+def endpoints(db, catalog, group=None, evidence=None):
     providers, consumers = defaultdict(dict), defaultdict(dict)
     roles = sorted(PROVIDERS | CONSUMERS)
     marks = ",".join("?" * len(roles))
-    for path, src, rel, dst in db.execute(
-        f"SELECT path,src,rel,dst FROM edges WHERE rel IN ({marks})", roles
+    for path, src, rel, dst, line in db.execute(
+        f"SELECT path,src,rel,dst,line FROM edges WHERE rel IN ({marks})", roles
     ):
         if path.startswith("@") or dst.startswith("unresolved:"):
             continue
-        owner = catalog.root(path)
+        owner = group(path) if group else catalog.root(path)
         if rel in CONSUMERS:
+            contract = dst
             consumers[dst][owner] = catalog.service(path)
         else:
             contract = dst if rel in ("publishes", "defines_table", "writes_table", "resolves_field") else src
             providers[contract][owner] = catalog.service(path)
 
+        if evidence is not None:
+            evidence.setdefault((owner, contract), []).append(dict(path=path, line=line, relation=rel))
     return providers, consumers
 
 
-def architecture(db, section, query, offset, limit):
+def architecture(db, section, query, offset, limit, *, expanded=False):
     """Group by service, or by source folder for a single-service checkout."""
     catalog = Catalog(db)
     paths = {
@@ -238,8 +241,12 @@ def architecture(db, section, query, offset, limit):
     roots = {p: catalog.root(p) for p in paths}
     folders = section == "folders" or (section == "architecture" and len(set(roots.values())) == 1)
     units = {}
+    evidence = {}
+    by_file = section == "files"
 
     def unit(path):
+        if by_file:
+            return path
         root = roots[path]
         return path.rpartition("/")[0] or "." if folders else root
 
@@ -248,7 +255,11 @@ def architecture(db, section, query, offset, limit):
         item = units.setdefault(
             key,
             dict(
-                name=key if folders else catalog.service(path),
+                name=key
+                if folders or by_file
+                else catalog.component_name(path)
+                if expanded
+                else catalog.service(path),
                 root=key,
                 path=path,
                 digest=digest,
@@ -270,13 +281,19 @@ def architecture(db, section, query, offset, limit):
         item["files"] += 1
         item["tests"] += int(is_test(path, annotated))
 
-    def link(a, b, contract):
+    def link(a, b, contract, path=None, line=1):
         if a != b and a in units and b in units:
             units[a]["dependencies"].setdefault(b, contract)
             units[b]["dependents"].add(a)
+            if expanded:
+                details = units[a].setdefault("via", {}).setdefault(b, {})
+                if path:
+                    details.setdefault(contract, [dict(path=path, line=line, relation="code reference")])
+                else:
+                    details[contract] = evidence[a, contract] + evidence[b, contract]
 
-    if not folders:
-        providers, consumers = endpoints(db, catalog)
+    if not folders or expanded:
+        providers, consumers = endpoints(db, catalog, unit, evidence if expanded else None)
         for contract in sorted(providers.keys() & consumers.keys()):
             for a in consumers[contract]:
                 for b in providers[contract]:
@@ -284,33 +301,33 @@ def architecture(db, section, query, offset, limit):
 
     # Collapse repeated references before joining. A busy caller can reference
     # the same symbol hundreds of times, but only one file pair is needed.
-    for source, target in db.execute("""
+    for source, target, line in db.execute("""
         WITH callers AS (
-            SELECT DISTINCT path,symbol FROM bindings
-            WHERE role IN ('py_calls','py_receiver','imports_symbol')
+            SELECT path,symbol,min(line) AS line FROM bindings
+            WHERE role IN ('py_calls','py_receiver','imports_symbol') GROUP BY path,symbol
         ), definitions AS (
             SELECT DISTINCT path,symbol,role='package_definition' AS package FROM bindings
             WHERE role IN ('definition','alias_definition','package_definition')
         )
-        SELECT DISTINCT c.path,d.path FROM callers c JOIN definitions d ON d.symbol=c.symbol
+        SELECT DISTINCT c.path,d.path,c.line FROM callers c JOIN definitions d ON d.symbol=c.symbol
         WHERE c.path!=d.path AND (NOT d.package OR
         substr(d.path,1,instr(d.path,'/'))!=substr(c.path,1,instr(c.path,'/'))) ORDER BY 1,2"""):
         if source in paths and target in paths:
-            link(unit(source), unit(target), source + " → " + target)
-    for path, dst in db.execute("""SELECT DISTINCT path,dst FROM edges WHERE
-        rel IN ('java_calls','go_calls','ts_calls','calls') ORDER BY path,dst"""):
+            link(unit(source), unit(target), source + " → " + target, source, line)
+    for path, dst, line in db.execute("""SELECT path,dst,min(line) FROM edges WHERE
+        rel IN ('java_calls','go_calls','ts_calls','calls') GROUP BY path,dst ORDER BY path,dst"""):
         target = dst.partition(":")[2]
         while path in paths and "." in target:
             target = target.rpartition(".")[0]
             if target in paths:
-                link(unit(path), unit(target), path + " → " + target)
+                link(unit(path), unit(target), path + " → " + target, path, line)
                 break
     for p, rel, dst, line in db.execute("""SELECT path,rel,dst,line FROM edges WHERE rel IN
         ('handles','consumes','publishes','declares_rpc','defines_operation','reads_table','writes_table')
         ORDER BY path,line,dst"""):
         if p in paths:
             item = units[unit(p)]
-            if len(item["contracts"]) < 12:
+            if expanded or len(item["contracts"]) < 12:
                 item["contracts"].append(dict(path=p, digest=paths[p], line=line, relation=rel, target=dst))
 
     # Weakly connected components include isolated units.
@@ -332,28 +349,58 @@ def architecture(db, section, query, offset, limit):
             units[k].update(cluster=clusters, cluster_size=len(members))
 
     links = {k: v["dependencies"] for k, v in units.items()}
+    details = {k: v.pop("via", {}) for k, v in units.items()}
+    cap = None if expanded else 30
+
+    def neighbor(a, b, peer):
+        result = dict(root=peer, name=units[peer]["name"], via=links[a][b])
+        if expanded or peer == b:
+            result["mutual"] = a in links[b]
+        if expanded:
+            result["links"] = [
+                dict(contract=c, evidence=[dict(e, digest=paths[e["path"]]) for e in sites])
+                for c, sites in sorted(details[a][b].items())
+            ]
+        return result
+
     items = []
     for key, item in units.items():
-        item["owners"] = sorted(item["owners"])
-        deps = item["dependencies"]
-        callers = item["dependents"]
-        item["outgoing"] = len(deps)
-        item["incoming"] = len(callers)
-        item["dependencies"] = [
-            dict(root=k, name=units[k]["name"], via=deps[k], mutual=k in callers) for k in sorted(deps)[:30]
-        ]
-        item["dependents"] = [
-            dict(root=k, name=units[k]["name"], via=links[k][key]) for k in sorted(callers)[:30]
-        ]
+        item["outgoing"] = len(item["dependencies"])
+        item["incoming"] = len(item["dependents"])
         if not query or query.casefold() in (key + " " + item["name"]).casefold():
             items.append(item)
     items.sort(key=lambda i: (i["root"] != query, -i["incoming"], -i["outgoing"], i["name"], i["root"]))
     result = page(items, offset, limit)
+    if expanded and result["items"] and section != "guide":
+        # A unit is in a cycle with the focus iff each can reach the other.
+        focus = result["items"][0]["root"]
+
+        def reachable(direction):
+            seen = set()
+            pending = [focus]
+            while pending:
+                k = pending.pop()
+                if k not in seen:
+                    seen.add(k)
+                    pending.extend(units[k][direction])
+            return seen
+
+        cycle = (reachable("dependencies") & reachable("dependents")) - {focus}
+        result["cycle"] = [dict(root=k, name=units[k]["name"]) for k in sorted(cycle)]
+
+    # Expand citations only for the requested page or the complete dashboard guide.
+    for item in items if expanded and section == "guide" else result["items"]:
+        key = item["root"]
+        item["owners"] = sorted(item["owners"])
+        item["dependencies"] = [neighbor(key, k, k) for k in sorted(item["dependencies"])[:cap]]
+        item["dependents"] = [neighbor(k, key, k) for k in sorted(item["dependents"])[:cap]]
     result.update(
         clusters=clusters,
-        level="folder" if folders else "service",
+        level="file" if by_file else "folder" if folders else "service",
         links=sum(i["outgoing"] for i in units.values()),
-        scope="Visible direct links. Up to 30 neighbors per direction and 12 example contracts per unit.",
+        scope="Direct contract and code references. Groups ignore direction and include isolated units. ↔ means mutual use."
+        if expanded
+        else "Visible direct links. Up to 30 neighbors per direction and 12 example contracts per unit.",
     )
     if section == "guide":
         stamp = db.execute("SELECT value FROM metadata WHERE key='refreshed_at'").fetchone()
@@ -366,7 +413,17 @@ def architecture(db, section, query, offset, limit):
             "",
         ]
         lines.extend([f"Showing {len(result['items'])} of {result['total']} matches at offset {offset}.", ""])
-        for i in result["items"]:
+        if expanded:
+            lines[-2] = f"All {len(items)} matching components, most incoming dependencies first."
+            lines.extend(
+                [
+                    "Start with the first non-test code file where available. Follow the cited contracts to consumers.",
+                    "Check who owns each side and which integration tests exercise the change.",
+                    "From the indexed project, run `depvoyage refresh` and `depvoyage web` before review.",
+                    "",
+                ]
+            )
+        for i in items if expanded else result["items"]:
             lines.extend(
                 [
                     "## " + inline(i["name"]),

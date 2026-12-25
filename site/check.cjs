@@ -295,6 +295,7 @@ async function checkDemo(page) {
     await page.setViewportSize({ width, height: 720 });
     await route("home");
     const bounds = await demo.locator(".canvas").boundingBox();
+    if (process.env.DEMO_SHOTS) await page.screenshot({path: `/tmp/dv-home-${width}.png`});
     const topic = await demo.locator('[data-node="topic:order.cancelled"]').boundingBox();
     assert.ok(bounds.width > Math.min(width - 40, 500), "Dashboard fills available space");
     if (width > 600) assert.ok(bounds.y + bounds.height <= 720, "Map visible on laptop");
@@ -331,19 +332,30 @@ async function checkDemo(page) {
     await route("health");
     await click('[data-section="debt"]');
     await route("symbols");
+    await demo.locator("#filter [name=query]").fill("cancelOrder");
+    await click("#filter button");
+    await click('[data-node-impact="python:orders/api.py.cancel_order"]');
+    await demo.locator("dialog h2").getByText(/Impact/).waitFor();
+    await click("#close");
     await click('[data-node="python:orders/api.py.cancel_order"]');
     await click("#close");
     await route("architecture");
+    await click('[data-section="architecture"]');
     await click('.lanes [data-unit="shipping/"]');
     assert.equal(await demo.locator(".focus-unit strong").innerText(), "shipping");
     await click(".focus-unit [data-folder]");
     await demo.locator('.file-row[data-file="shipping/listener.py"]').waitFor();
     await route("services");
+    if (await demo.locator(".service-map").count()) await click("[data-list]");
     await click('[data-service="orders/"]');
     await demo.locator(".service-map").waitFor();
     await click("#view [data-folder]");
     await demo.locator('.file-row[data-file="orders/api.py"]').waitFor();
     await route("links");
+    await demo.locator("#filter [name=relation]").selectOption("consumes");
+    await click("#filter button");
+    await demo.locator(".legend").getByText(/Showing 2 of 2/).waitFor();
+    assert.equal(await demo.locator("[data-pick], [data-export-page], [data-refresh]").count(),0);
     await click('[data-zoom="0.75"]');
     await route("api");
     await demo.locator("#catalog-title").getByText("Exposed APIs").waitFor();
@@ -385,7 +397,7 @@ async function checkDemo(page) {
     await summary.waitFor();
     assert.equal(await summary.evaluate(h => h === document.activeElement), true);
     await demo.getByRole("heading", {name:"Who to involve", exact:true}).waitFor();
-    await demo.locator(".review-findings").getByText("team:shop/warehouse", {exact:true}).waitFor();
+    await demo.locator(".review-findings").getByText(/^shop\/warehouse · CODEOWNERS/).waitFor();
     // The sample offers precomputed file sets. Live Git status and indexed-file search require a private workspace.
     assert.equal(await demo.locator("#saveReview, #markdown, #review-git-files, #review-file-search, #loadNotes, #draft [name=manifest]").count(), 0);
     assert.ok(await demo.locator("body").evaluate(b => b.scrollWidth <= b.clientWidth + 1));

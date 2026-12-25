@@ -949,3 +949,30 @@ nav button { margin: 2px 0; padding-block: 8px; }
   .search-recent { margin-left: 0; }
   .search-hit { padding-left: 0; }
 }
+
+.coverage {
+  font-size: 13px;
+  color: #445675;
+  margin-top: 12px;
+  padding-block: 8px;
+  border-block: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.actions, .pick-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.actions button, [data-pick], .coverage button { padding: 6px 10px; }
+.start-review, .list .actions { margin-top: 10px; }
+.pick-row .file-row { flex: 1 1 360px; min-width: 0; }
+[data-pick][aria-pressed=true] { color: #4334b5; background: #eeebff; }
+#files select, #filter select { max-width: min(210px,100%); }
+#filter label { margin: 0; }
+#filter input[type=number] { width: 72px; }
+#filter input[type=date] { width: auto; }
+#filter > input, #files > input { flex-basis: 200px; }
+#found button, .actions button, .pick-row button { overflow-wrap: anywhere; }
+.legend { flex-wrap: wrap; }
+@media (max-width: 600px) {
+  #files select, #filter select { flex: 1 1 120px; max-width: 100%; }
+  .pick-row { margin-bottom: 8px; }
+}
+.map-choice { margin: 0; }
+.map-choice select { max-width: min(180px, 55vw); padding: 5px; }

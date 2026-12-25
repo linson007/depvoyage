@@ -23,7 +23,7 @@ This review covers a developer working in one checkout and a team of five to ten
 
 | Task | Assessment |
 | --- | --- |
-| Learn an unfamiliar repository | Repowise documents browsable symbols, architectural communities, Git contributors, decisions and documentation. DepVoyage provides symbols, connected groups, folder links, a service map, generated Markdown, indexed files and source search. The graph preview in web.js selects 10 or 20 connections. It cannot represent the full repository. |
+| Learn an unfamiliar repository | Repowise documents browsable symbols, architectural communities, Git contributors, decisions and documentation. DepVoyage provides symbols, connected groups, folder links, a service map, generated Markdown, indexed files and source search. Overview draws up to ten links. Dependency graph draws up to 20 from each 200-link page. Use the evidence list and filters to inspect the rest. |
 | Prioritize maintenance | Repowise documents code health, tests, dead code and refactoring views. DepVoyage flags 60-line functions or 10 control blocks, duplicate source files containing a function of at least five lines, and private Python helpers with no indexed caller. Do not use parse success as a quality score. |
 | Review impact | Both cover dependencies across repositories. DepVoyage exposes file-set impact and citations across three interfaces. Repowise documents additional test and reviewer context. Compare on identical labeled changes before making accuracy claims. |
 | Investigate a business rule | DepVoyage can connect a proposed partial order cancellation to an explicit warehouse restriction, separate unverified partner calls and reconcile incident evidence. This is a product focus. A competitive advantage remains unmeasured. |
@@ -35,7 +35,7 @@ This review covers a developer working in one checkout and a team of five to ten
 2. In the commerce demo, find `cancel_order` in Symbols. Follow the caller to `orders/tests/test_cancel.py`. Return to the declaration and check the suggestion in file review.
 3. Open Architecture. Select Shipping and follow the event back to Orders. Copy the onboarding guide and verify a contract against a file and line.
 4. In a local checkout, compare a branch that removes a route with its base. Check the base-side evidence, reviewer list and missing checks. Verify that the active workspace stays unchanged.
-5. Repeat with the CLI and a local compact MCP session. Confirm that the same visible declarations and guide are returned. Use full mode for specialist tools. See [review commands](../README.md#review-a-repository-or-a-small-workspace) and [compact stdio regression](../tests/test_team_workflow.py#L143).
+5. Repeat with the CLI and a local compact MCP session. Compare the visible declarations and cited links. The dashboard can copy a whole guide while MCP returns pages. Use full mode for specialist tools. See [review commands](../README.md#review-a-repository-or-a-small-workspace) and [compact stdio regression](../tests/test_team_workflow.py#L143).
 
 ## Before observing users
 

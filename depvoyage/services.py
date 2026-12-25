@@ -155,24 +155,28 @@ class Catalog:
         self.applications = {}
         self.catalog = {}
         self.rules = defaultdict(list)
+        self.owner_sites = defaultdict(list)
         self.cluster = defaultdict(set)
         roots = set()
-        for path, symbol, role, node in db.execute(
-            "SELECT path,symbol,role,node FROM bindings WHERE role GLOB 'svc_*' AND role IN "
+        for path, symbol, role, node, line in db.execute(
+            "SELECT path,symbol,role,node,line FROM bindings WHERE role GLOB 'svc_*' AND role IN "
             "('svc_declared','svc_module','svc_catalog','svc_codeowner') ORDER BY path,line"
         ):
             folder = path.rpartition("/")[0]
             prefix = folder + "/" if folder else ""
             if role == "svc_declared":
                 self.declared.append(json.loads(symbol))
+                self.owner_sites[role, self.declared[-1]["path"]].append((path, line))
             elif role == "svc_module":
                 roots.add(prefix)
             elif role == "svc_catalog":
                 roots.add(prefix)
                 self.catalog.setdefault(prefix, set()).add((symbol, node))
+                if node:
+                    self.owner_sites[role, prefix].append((path, line))
             else:
                 base = re.sub(r"(?:^|(?<=/))(?:\.github|\.gitlab|docs)/$", "", prefix)
-                self.rules[base].append((symbol, node.split()))
+                self.rules[base].append((symbol, node.split(), path, line))
         names = defaultdict(set)
         for path, value in db.execute("SELECT path,dst FROM edges WHERE rel='application_name'"):
             prefix = path.rpartition("src/main/resources/")[0]
@@ -239,19 +243,37 @@ class Catalog:
             return self.checkout
         return "(root)" if "/" in path else PurePosixPath(path).stem
 
-    def owners(self, path):
+    def component_name(self, path):
+        """Keep loose root files together in dashboard views grouped by root."""
+        if (
+            "/" not in path
+            and not self.checkout
+            and "" not in self.declared_paths
+            and "" not in self.applications
+            and len(self.catalog.get("", ())) != 1
+        ):
+            return "Project root"
+        return self.service(path)
+
+    def owners(self, path, sites=None):
         """Return owners with the kind of record that named them."""
         row = self.entry(path)
         if row and row.get("owner"):
+            if sites is not None:
+                sites.extend(self.owner_sites["svc_declared", row["path"]])
             return [row["owner"]], "registry"
         # The last matching rule in the closest file wins, including an empty owner list.
         for base in sorted((b for b in self.rules if path.startswith(b)), key=len, reverse=True):
-            for rule, owners in reversed(self.rules[base]):
+            for rule, owners, source, line in reversed(self.rules[base]):
                 if pattern(rule).fullmatch(path[len(base) :]):
                     if owners:
+                        if sites is not None:
+                            sites.append((source, line))
                         return ["team:" + o.lstrip("@") for o in owners], "codeowners"
                     break
         teams = sorted({team for _, team in self.catalog.get(self.module(path), ()) if team})
+        if teams and sites is not None:
+            sites.extend(self.owner_sites["svc_catalog", self.module(path)])
         return (teams, "backstage") if teams else ([], None)
 
     def claims(self, aliases=None):

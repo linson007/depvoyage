@@ -1,5 +1,10 @@
 # Project updates
 
+## v0.10.16 · Review changes across dashboard views · 26 December 2026
+
+- Check coverage, ownership and compiler gaps, filter files and symbols, follow component evidence and [collect files for review](architecture/SMALL_TEAM.md#draft-a-team-review). Try the updated [read-only Commerce demo](https://linson007.github.io/depvoyage/dashboard.html).
+- [Explore dependencies](README.md#explore-services-and-packages) with paged graph results, version comparisons and local JSON exports. Restart the dashboard after upgrading. Existing indexes work without migration.
+
 ## v0.10.15 · Select local Git changes for Team review · 26 December 2026
 
 - Select staged, unstaged and untracked files in [Team Review](architecture/SMALL_TEAM.md#draft-a-team-review). The private dashboard reads Git status from active checkouts and uses the last indexed snapshot to build the Markdown draft without an LLM. Restart the dashboard after upgrading. Existing indexes work without migration.

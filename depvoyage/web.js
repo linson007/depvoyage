@@ -131,26 +131,78 @@ async function api(action, args = {}, value = "", repo = key) {
   if (!res.ok) throw Error(data.error);
   return data;
 }
-function edges(items) {
-  return (
-    items
-      .slice(0, 200)
-      .map(
-        (e) =>
-          `<details><summary>${esc(e.source)}　${badge(e.relation)}　${esc(e.target)}</summary><p>${citation(e)}</p>${e.body ? "<pre>" + esc(e.body) + "</pre>" : raw(e)}</details>`,
-      )
-      .join("") || empty()
-  );
+const pretty = text => text.replaceAll("_"," ");
+const nodeLabel = id => id.replace(/^([^:]+):/, (_,kind) => pretty(kind)+" · ");
+const relation = name => ({py_calls:"Python call",py_receiver:"Python receiver",ts_calls:"TypeScript call",
+  go_calls:"Go call",java_calls:"Java call",provided_by:"provided by"})[name] || pretty(name);
+const owners = f => esc(f.owners.map(o=>o.replace(/^team:/,"")).join(", ") || (f.code === false ? "Metadata" : "No owner recorded")) +
+  (f.owner_source ? " · "+esc(f.owner_source.replace("codeowners","CODEOWNERS")) : "");
+const choices = (key, title, values, filters) =>
+  `<select name="${key}" aria-label="${esc(title)}"><option value="">${esc(title)}</option>` +
+  values.map(pair => {
+    const [v,label] = Array.isArray(pair) ? pair : [pair,pair];
+    return `<option value="${esc(v)}" ${filters[key]===v?"selected":""}>${esc(label)}</option>`;
+  }).join("") + "</select>";
+function facets(r,f,role=true) {
+  return (role ? choices("role","All roles",r.roles,f) : "") +
+    choices("language","All languages",r.languages,f) + choices("service","All services",r.services,f) +
+    choices("owner","All owners",r.owners.map(o=>[o,o.replace(/^team:/,"")]),f);
 }
-function graph(items, large = false) {
-  const core = items.filter((e) =>
-    /^(handles|consumes|publishes|calls_)/.test(e.relation),
-  );
-  const selected = (!large && core.length ? core : items).slice(
-    0,
-    large ? 20 : 10,
-  );
-  if (!selected.length) return empty();
+const range = (r,offset) => badge(r.items.length ? `Showing ${offset+1}–${offset+r.items.length} of ${r.total}` : `Showing 0 of ${r.total}`);
+const baskets = new Map(), positions = new Map();
+function basket() {
+  if (!baskets.has(key)) baskets.set(key,new Set());
+  return baskets.get(key);
+}
+function addPath(path) {
+  if (preview || !path || path.startsWith("@") || /[\r\n]/.test(path)) return "";
+  const chosen = basket().has(path);
+  return `<button data-pick="${esc(path)}" aria-pressed="${chosen}">${chosen?"Remove from review":"Add to review"}</button>`;
+}
+const fileActions = f => `<div class="actions"><button data-impact-file="${esc(f.path)}" data-digest="${esc(f.digest)}">File impact & tests</button> ${addPath(f.path)}</div>`;
+function coverageBar() {
+  const s = info.status.native, c = info.readiness;
+  const compilers = [["typescript","TypeScript"],["java","Java"],["go","Go"]].filter(([,name])=>c.languages[name]);
+
+  const time = s.last_completed_refresh, age = Math.floor((Date.now()-Date.parse(time))/60000);
+  const stamp = preview ? "Commerce snapshot" : !time ? "Index age unknown" :
+    age>=1440 ? Math.floor(age/1440)+"d ago" : age>=60 ? Math.floor(age/60)+"h ago" : Math.max(0,age)+"m ago";
+  const problems = [
+    s.parse_errors+" parse errors", s.unresolved_targets+" unresolved targets",
+    (s.stale_repositories.length ? s.stale_repositories.length+(s.stale_repositories.length===25?"+":"")+" flagged stale" : !Object.keys(s.revisions).length ? "Git freshness unknown" : "No stale revisions flagged"),
+    Object.keys(c.conflicts).length+" ambiguous names", s.truncated && "Status samples limited",
+    s.skipped?.unsupported_files && s.skipped.unsupported_files+" unsupported",
+    !s.source_search && "Source search off",
+    ...Object.keys(c.missing).map(name=>name+" parser missing"),
+    ...compilers.map(([k,name])=>name+(s[k+"_unresolved_calls"] ? " · "+s[k+"_unresolved_calls"].count+" compiler gaps" : " compiler off"))
+  ].filter(Boolean);
+  return `<div class="coverage row"><div><strong>${esc(stamp)}</strong> · ${s.files} indexed · ${esc(problems.join(" · "))}</div>
+    <div class="actions"><button data-find>Find anything</button>
+    ${!preview && key in info.repos ? '<button data-refresh="'+esc(key)+'">Reindex</button>' : key==="shared" ? jump("freshness","Check sync") : ""}
+    ${preview ? "" : '<button data-basket hidden></button><button data-clear-basket hidden>Clear selection</button>'}</div></div>`;
+}
+function syncBasket() {
+  if ($("[data-clear-basket]")) $("[data-clear-basket]").hidden = !basket().size;
+  for (const b of document.querySelectorAll("[data-basket]")) {
+    b.hidden = !basket().size;
+    b.textContent = "Review selected ("+basket().size+")";
+  }
+  for (const b of document.querySelectorAll("[data-pick]")) {
+    const selected = basket().has(b.dataset.pick);
+    b.textContent = selected ? "Remove from review" : "Add to review";
+    b.setAttribute("aria-pressed",String(selected));
+  }
+}
+function edges(items) {
+  return items.map(e => `<details><summary>${esc(nodeLabel(e.source))} → ${badge(relation(e.relation))} → ${esc(nodeLabel(e.target))}</summary>
+    <p>${citation(e)} · ${esc(e.service || e.provider || "Indexed source")}</p>
+    ${e.body ? "<pre>" + esc(e.body) + "</pre>" : "<p>No retained excerpt. Verify in the original source.</p>"}
+    ${e.digest ? fileActions(e) : ""}${more(e)}</details>`).join("") || empty();
+}
+function graph(items, large = false, total = items.length) {
+  const core = items.filter(e=>/^(handles|consumes|publishes|calls_)/.test(e.relation));
+  const selected = (!large && core.length ? core : items).slice(0,large ? 20 : 10);
+  if (!selected.length) return note("No connections in this selection. Check Files for parse errors or clear the filters.");
   const nodes = new Map(),
     lines = [];
   function add(id) {
@@ -160,20 +212,21 @@ function graph(items, large = false) {
   for (const e of selected) {
     let a = add(e.source),
       b = add(e.target);
-    if (["handles", "consumes", "mentions"].includes(e.relation))
-      [a, b] = [b, a];
     lines.push([a, b, e.relation]);
   }
   for (let i = 0; i < 5; i++)
-    for (const [a, b] of lines)
+    for (const [src,dst,rel] of lines) {
+      // Place handlers after routes without reversing the indexed arrows.
+      const [a,b] = ["handles","consumes","mentions"].includes(rel) ? [dst,src] : [src,dst];
       if (a !== b) b.rank = Math.min(5, Math.max(b.rank, a.rank + 1));
+    }
   const columns = [
     ...new Set(Array.from(nodes.values(), (n) => n.rank)),
   ].sort();
   const groups = columns.map((col) =>
     [...nodes.values()].filter((n) => n.rank === col),
   );
-  const vertical = !large && matchMedia("(max-width: 600px)").matches;
+  const vertical = matchMedia("(max-width: 600px)").matches;
   const w = vertical ? Math.max(...groups.map(g => g.length)) * 170 : columns.length * 186,
     h = vertical ? columns.length * 88 : Math.max(290, ...groups.map((g) => g.length * 96));
   groups.forEach((g, i) =>
@@ -190,7 +243,7 @@ function graph(items, large = false) {
       const dx = sign ? sign * 75 : 0,
         dy = sign ? 0 : Math.sign(b.y - a.y) * 30;
       const bend = vertical ? `${a.x} ${y} ${b.x} ${y}` : `${x} ${a.y + dy} ${x} ${b.y - dy}`;
-      return `<path d="M${a.x + dx} ${a.y + dy} C${bend} ${b.x - dx} ${b.y - dy}" marker-end="url(#arrow)" stroke="#93a5c6" stroke-width="2" fill="none"><title>${esc(rel)}</title></path>`;
+      return `<path d="M${a.x + dx} ${a.y + dy} C${bend} ${b.x - dx} ${b.y - dy}" marker-end="url(#arrow)" stroke="#93a5c6" stroke-width="2" fill="none"><title>${esc(relation(rel))}</title></path>`;
     })
     .join("");
   const boxes = [...nodes.values()]
@@ -198,7 +251,7 @@ function graph(items, large = false) {
       const type = id.split(":")[0],
         color =
           {
-            topic: "#c88420",
+            unresolved: "#b23426", topic: "#c88420",
             url: "#099c89",
             route: "#3886e6",
             http: "#3886e6",
@@ -209,10 +262,10 @@ function graph(items, large = false) {
       return `<g transform="translate(${x - 75},${y - 30})" role="button" tabindex="0" data-node="${esc(id)}"><title>${esc(id)}</title><rect width="150" height="60" rx="10" stroke="${color}" fill="white"/><circle cx="15" cy="17" r="4" fill="${color}"/><text x="25" y="21" font-size="12" fill="${color}" font-weight="600">${esc(type.toUpperCase())}</text><text x="10" y="43" font-size="13" fill="#19233b" font-weight="550">${esc(name.length > 18 ? name.slice(0, 17) + "…" : name)}</text></g>`;
     })
     .join("");
-  return `<div class="canvas ${large ? "large" : ""}"><svg viewBox="0 0 ${w} ${h}" aria-label="Dependency map"><defs><marker id="arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#8294b6"/></marker></defs>${links + boxes}</svg><div class="controls"><button data-zoom="1.3" aria-label="Zoom out">−</button> <button data-zoom="0">Fit</button> <button data-zoom="0.75" aria-label="Zoom in">+</button></div></div><div class="legend"><span><i class="blue"></i>Routes</span><span><i class="violet"></i>Code & other</span><span><i class="gold"></i>Topics</span><span><i></i>URLs</span> · ${selected.length} links shown</div>`;
+  return `<div class="canvas ${large ? "large" : ""}"><svg viewBox="0 0 ${w} ${h}" aria-label="Dependency map"><defs><marker id="arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#8294b6"/></marker></defs>${links + boxes}</svg><div class="controls"><button data-zoom="1.3" aria-label="Zoom out">−</button> <button data-zoom="0">Fit</button> <button data-zoom="0.75" aria-label="Zoom in">+</button></div></div><div class="legend"><span><i class="blue"></i>Routes</span><span><i class="violet"></i>Code & other</span><span><i class="gold"></i>Topics</span><span><i></i>URLs</span> · Showing ${selected.length} of ${total} links · arrows follow the listed relation</div>`;
 }
-function wireGraph() {
-  const svg = $(".canvas svg");
+function wireGraph(container=document) {
+  const svg = container.querySelector(".canvas svg");
   if (!svg) return;
   const initial = svg.getAttribute("viewBox"),
     v = svg.viewBox.baseVal;
@@ -230,7 +283,7 @@ function wireGraph() {
     }
   };
   svg.onlostpointercapture = () => (start = null);
-  document.querySelectorAll("[data-zoom]").forEach(
+  container.querySelectorAll("[data-zoom]").forEach(
     (btn) =>
       (btn.onclick = () => {
         const f = Number(btn.dataset.zoom);
@@ -279,10 +332,10 @@ function skippedInputs({
       )
       .join("");
   return (
-    `<details><summary>Skipped inputs · ${total.toLocaleString()} unsupported ${total === 1 ? "file" : "files"}</summary>` +
+    `<details open><summary>Skipped inputs · ${total.toLocaleString()} unsupported ${total === 1 ? "file" : "files"}</summary>` +
     (total
       ? formats
-        ? `<p>Unsupported files by extension</p><div class="skip-counts">${rows(formats)}</div>`
+        ? `<p>Unsupported files by extension · no analysis for these formats. Include supported contracts such as OpenAPI, GraphQL or SQL and refresh.</p><div class="skip-counts">${rows(formats)}</div>`
         : "<p>Run a full workspace refresh to see counts by extension.</p>"
       : "") +
     (Object.keys(folders).length
@@ -292,19 +345,22 @@ function skippedInputs({
   );
 }
 
-function overview(items) {
+function overview(result, service) {
   const s = info.status.native,
     c = info.counts;
+  const r = info.readiness;
   const metrics = [
-    ["files", "Indexed files", s.files],
-    ["links", "Relationships", Object.values(c).reduce((a, b) => a + b, 0)],
-    ["api", "HTTP routes", (c.handles || 0) + (c.defines_operation || 0)],
-    [
-      "traces",
-      "Traces",
-      info.traces.length > 100 ? "100+" : info.traces.length,
-    ],
+    ["files", "Code incl. tests", r.code],
+    ["services", "Code with owners", r.code ? Math.round(100*(r.code-r.unowned)/r.code)+"%" : "Unknown"],
+    ["health", "Candidate tests", r.tests],
+    ["files", "Unresolved targets", s.unresolved_targets],
   ];
+  const kinds = [["HTTP",["handles","defines_operation"]],["gRPC",["declares_rpc","grpc_calls"]],
+    ["Messaging",["publishes","consumes"]],["GraphQL",["resolves_field","uses_operation"]],
+    ["Tables",["defines_table","reads_table","writes_table"]],["Packages",["depends_on"]],
+    ["Schemas",["declares_field","declares_avro"]]];
+  const contracts = kinds.map(([label,rels])=>[label,rels.reduce((sum,k)=>sum+(c[k]||0),0)])
+    .filter(([,n])=>n).map(([k,n])=>badge(k+" · "+n)).join(" ");
   const cards = metrics
     .map(
       ([id, title, n]) =>
@@ -313,12 +369,13 @@ function overview(items) {
     .join("");
   const health = [
     ["Parse errors", s.parse_errors, "errors"],
-    ["Unresolved targets", s.unresolved_targets, "unresolved"],
+    ["Unresolved targets", r.edge_count ? s.unresolved_targets+" / "+r.edge_count+" edges · "+(100*s.unresolved_targets/r.edge_count).toFixed(1)+"%" : "No stored edges", "unresolved"],
+    ...["typescript","java","go"].filter(k=>s[k+"_unresolved_calls"]).map(k=>[k+" compiler gaps",s[k+"_unresolved_calls"].count,"unresolved"]),
     ["Source search", s.source_search ? "Enabled" : "Disabled"],
   ]
     .map(
       ([l, n, status]) => status
-        ? `<button class="list row" data-status="${status}">${l} ${badge(n, n ? "bad" : "good")}</button>`
+        ? `<button class="list row" data-status="${status}">${l} ${badge(n, (typeof n==="string" ? s.unresolved_targets : n) ? "bad" : "")}</button>`
         : `<div class="list row">${l} ${badge(n)}</div>`,
     )
     .join("");
@@ -328,11 +385,15 @@ function overview(items) {
         jump("impact", "Try impact analysis") +
         "</div>"
       : "") +
-    (preview ? "" : setupGuide()) +
+    (!preview ? `<div class="actions start-review"><button class="primary" data-page="review">${key in info.repos ? "Review my local changes" : "Pick a change"}</button>
+      ${jump("files","Find a file")}${jump("symbols","Find a symbol")}${jump("services","Explore a service")}</div>` + setupGuide() : "") +
     '<div class="metrics">' +
-    cards +
-    '</div><div class="grid">' +
-    panel("Dependency map", graph(items), jump("links", "Explore graph")) +
+    cards + '</div><p>Contract evidence · ' + (contracts || "None found. Check code references and file coverage.") +
+    '</p><div class="grid">' +
+    panel("Dependency map", graph(result.items,false,result.total) +
+      "<p>Preview prioritizes HTTP and messaging links from the first 200 matches.</p>",
+      '<div class="actions"><label class="map-choice">'+choices("service","All services",result.services,{service})+
+      '</label><button class="link" data-map="'+esc(service)+'">Explore graph →</button></div>') +
     panel(
       "Index health",
       health +
@@ -342,19 +403,21 @@ function overview(items) {
         "</b><p>" +
         esc(info.coverage) +
         "</p>" +
+        "<p>"+esc(Object.entries(r.languages).map(([k,n])=>k+" · "+n).join(", ") || "No supported inputs detected. Check workspace selection.")+"</p>" +
+        (s.parse_errors || ["TypeScript","Java","Go","Kotlin","JavaScript"].some(l=>r.languages[l]) ?
+          "<details><summary>Check parser and compiler setup</summary><p>Check errors in Files. Install optional grammars with <code>uv tool install --force --python 3.13 'depvoyage[languages]'</code>, restart and refresh. For cross-file calls, build a separate index with <code>depvoyage --db analysis.sqlite index .</code> and applicable flags <code>--typescript</code>, <code>--java</code> or <code>--go</code>. Open with <code>depvoyage web --graph analysis.sqlite</code>.</p></details>" : "") +
         (s.skipped ? skippedInputs(s.skipped) : ""),jump("health","Review files"),
     ) +
     "</div>" +
     panel(
       "Indexed folders",
       info.folders
-        .slice(0, 100)
         .map(
           (f) =>
-            `<button class="list row" data-folder="${esc(f.folder)}"><b>${esc(f.folder)}</b><span>${f.files} files　${badge(f.errors ? f.errors + " errors" : "Parsed", f.errors ? "bad" : "good")}　→</span></button>`,
+            `<button class="list row" data-folder="${esc(f.folder)}"><b>${esc(f.folder)}</b><span>${f.files} files　${badge(f.errors ? f.errors + " errors" : "No recorded errors", f.errors ? "bad" : "")}　→</span></button>`,
         )
         .join("") || empty(),
-      info.folders.length > 100 ? "First 100" : "",
+      counted(info.folders.length,"folder"),
     )
   );
 }
@@ -396,7 +459,10 @@ async function watchJob(id, openAfter = null, startArgs = null) {
       if (job.state !== "running") {
         if (job.state !== "completed") throw Error(job.phase || "Refresh status unavailable.");
         if (openAfter === serial) await select(id);
-        else if (page === "repos" || (page === "home" && key === id)) await render(page);
+        else if (page === "repos") await render(page);
+        else if (key===id && ["home","files","health","links","symbols","architecture","packages","services"].includes(page))
+          await render(page,currentFilter,currentOffset,currentDetail);
+        else if (key===id) $(".coverage")?.insertAdjacentHTML("afterend",note("Refresh finished. Reopen this view to load the new snapshot."));
         break;
       }
       watching.set(id, job);
@@ -487,7 +553,7 @@ function workspaces() {
     ) +
     panel(
       "Setup guide",
-      "<p>1. Add a folder, then check Index health for parser errors.</p><p>2. Select a node on the graph to see the source of a connection.</p><p>3. Reindex after edits. The dashboard reads the latest saved index for each query.</p><p>For Java, Kotlin, JavaScript, TypeScript, Go and YAML, run these commands in the DepVoyage checkout. Stop the old server first, then reindex your project.</p><pre>python3.13 -m venv .venv\n.venv/bin/python -m pip install -r requirements/languages.txt\n.venv/bin/python -m depvoyage.web</pre>",
+      "<p>1. Add a folder, then check Index health for parser errors.</p><p>2. Select a node on the graph to see the source of a connection.</p><p>3. Reindex after edits. The dashboard reads the latest saved index for each query.</p><p>For Java, Kotlin, JavaScript, TypeScript, Go and YAML, install the language extra. Stop the old dashboard first and run these commands in your project.</p><pre>uv tool install --force --python 3.13 'depvoyage[languages]'\ndepvoyage refresh\ndepvoyage web</pre>",
     )
   );
 }
@@ -575,27 +641,25 @@ function testDetails(file) {
 }
 
 function filesPage(data, filters, offset) {
-  const options = [["all", "All files"], ["tests", "Test files"], ["test_support", "Java test support"], ["errors", "Parse errors"], ["unresolved", "Unresolved calls"]];
-  const controls = form("files",
-    prompt("query", "Filter paths", filters.query, false) +
-    prompt("folder", "Folder · use . for root", filters.folder, false) +
-    '<select name="status" aria-label="File type or status">' +
-    options.map(([k, v]) => `<option value="${k}" ${filters.status === k ? "selected" : ""}>${v}</option>`).join("") +
-    "</select>", "Filter");
-  const rows = data.files.map((f) =>
-    `<button class="list row file-row" data-file="${esc(f.path)}" data-digest="${esc(f.digest)}">
-      <span>${testBadge(f)} <b>${esc(f.path)}</b><small>${esc(f.service)} · ${esc(f.owners.join(", ") || "No owner recorded")}</small></span>
-      <span>${f.error ? badge("Parse error", "bad") : ""} ${f.unresolved ? badge(f.unresolved + " unresolved", "warn") : ""}
-      ${badge(f.source_available ? "Source" : "Metadata only")} →</span></button>`
-  ).join("");
-  const explanation = filters.status === "tests"
-    ? "<p>Open a file to see why it looks like a test. The count is for files, not individual test runs.</p>"
-    : filters.status === "test_support"
-      ? "<p>Java files in test folders without a recognized test method or test filename. Check here for fixtures, configuration and missed tests.</p>" : "";
-  return panel("Indexed files", controls + explanation + (rows || "<p>No matching indexed files.</p>") +
-    pager(offset, data.next_offset, 25), badge(data.total + " matches") + jump("files", "Reset"));
+  const options = [["tests","Test files"], ["test_support","Java test support"],["unowned","Unowned code"],
+    ["errors","Parse errors"],["unresolved","Unresolved calls"],["history","Git history"],["source","Retained source"],["metadata","No source"]];
+  if (key in info.repos) options.push(["changed","Local Git changes"]);
+  const controls = form("files",prompt("query","Filter paths",filters.query,false) +
+    choices("status","All statuses",options,filters) + choices("folder","All folders", [...new Set([...info.folders.map(f=>f.folder),...data.folders,filters.folder].filter(Boolean))],filters) +
+    facets(data,filters) + choices("sort","Code first",[["path","Path"],["service","Service"],["owner","Owner"],["risk","Gaps first"],["recent","Last commit"]],filters),"Filter");
+  const rows = data.items.map(f => `<div class="pick-row">
+    <button class="list row file-row" data-file="${esc(f.path)}" data-digest="${esc(f.digest)}">
+      <span>${testBadge(f)} <b>${esc(f.path)}</b><small>${esc(f.role+" · "+f.language+" · "+f.service)} · ${owners(f)}</small></span>
+      <span>${f.error ? badge("Parse error","bad") : ""} ${f.unresolved>f.compiler_gaps ? badge((f.unresolved-f.compiler_gaps)+" unresolved targets","warn") : ""}
+      ${f.compiler_gaps ? badge(f.compiler_gaps+" compiler gaps","warn") : ""}
+      ${/\.(ts|java|go)$/.test(f.path) && !info.status.native.enabled_compilers.includes(f.path.slice(f.path.lastIndexOf("."))) ? badge("Compiler off") : ""}
+      ${badge(f.source_available ? "Source" : "Metadata only")} →</span></button>${addPath(f.path)}</div>`).join("");
+  const hint = filters.status==="changed" ? "<p>Indexed paths in Git status. Refresh for new content. Team review also lists unindexed changes.</p>" :
+    filters.status==="test_support" ? "<p>Java test folders without a recognized test method or test filename. Check fixtures and missed tests.</p>" : "";
+  return panel("Indexed files", controls + hint + (data.warning ? note(data.warning,"warn") : "") +
+    (rows || note("No matching indexed files. Reset filters or refresh with the required folder selected.")) +
+    pager(offset,data.next_offset,25),range(data,offset)+jump("files","Reset"));
 }
-
 
 const counted = (n, label) => n + " " + label + (n === 1 ? "" : "s");
 
@@ -677,9 +741,12 @@ function testList(tests, live = true) {
 }
 
 function symbolRows(r) {
-  return r.items.map(s => `<div class="row list"><div>${badge(s.kind)} <b>${esc(s.name)}</b><br>
-    ${fileButton(s, s.path + ":" + s.line, s.line)}</div>
-    ${s.candidates.map(n => `<button data-node="${esc(n)}">${esc(s.candidates.length > 1 ? n : "Inspect calls")} →</button>`).join("") || badge("Source only")}</div>`).join("");
+  return r.items.map(s => `<div class="list"><div class="row"><div>${badge(s.kind)} <b>${esc(s.name)}</b> ${testBadge(s)}
+    ${s.header ? "<br><code>"+esc(s.header)+"</code>" : ""}<br>${fileButton(s,s.path+":"+s.line,s.line)}
+    ${s.language ? "<small>"+esc(s.language+" · "+s.service)+" · "+owners(s)+"</small>" : ""}</div>
+    <div>${s.incoming!=null && s.candidates.length ? badge(s.incoming+" incoming · "+s.outgoing+" outgoing call sites") : ""}
+    ${s.candidates.length===6 ? badge("First 6 candidates") : ""}${s.candidates.map((n,i)=>`<button data-node="${esc(n)}">${s.candidates.length>1 ? esc("Candidate "+(i+1)+" · "+n.slice(n.indexOf(":")+1).split(".").slice(-2).join(".")) : "Inspect calls"} →</button> <button data-node-impact="${esc(n)}">Symbol impact${s.candidates.length>1?" "+(i+1):""}</button>`).join("") || badge("Source only")}</div></div>
+    ${s.language ? fileActions(s)+`<button class="link" data-copy="${esc(s.path+":"+s.line)}">Copy reference</button>` : ""}</div>`).join("");
 }
 
 function reportTabs(options, selected) {
@@ -687,52 +754,67 @@ function reportTabs(options, selected) {
     `<button data-section="${id}" aria-pressed="${id === selected}">${label}</button>`).join("") + "</div>";
 }
 
-function healthPage(r, section, query, offset) {
-  const c = r.counts;
-  const metrics = [["Indexed files",c.files], ["Parse errors",c.files - (c.parsed || 0)],
-    ["Without owner",c.files - (c.owned || 0)], ["Test files",c.tests || 0]];
-  const titles = {health:"Review queue", debt:"Technical debt", changes:"Git activity"};
-  const hints = {
-    health: "Parse errors come first, followed by unresolved links, maintenance findings and recent activity.",
-    debt: "Check functions with 60+ lines or 10+ control blocks, identical source files and private Python helpers without indexed callers. Verify before removing code.",
-    changes: "Ranked by recent commit count. Open a file to see its history and files that often change with it."
-  };
-  const rows = r.items.map(i => `<div class="list">
-    <div class="row"><div>${fileButton(i,i.path)}<small>${esc(i.service)} · ${esc(i.owners.join(", ") || "No owner recorded")}</small></div>
-    <div>${i.error ? badge("Parse error","bad") : ""} ${i.unresolved ? badge(i.unresolved+" unresolved","warn") : ""}
-    ${testBadge(i)} ${i.commits ? badge(counted(i.commits,"commit")+" · "+i.last_change) : ""}</div></div>
-    ${i.findings.map(f => `<div>${badge(f.kind,"warn")} ${fileButton(i,f.reason+" · L"+f.line,f.line)}</div>`).join("")}
-    ${i.more_findings ? badge("+"+i.more_findings+" more") : ""}</div>`).join("");
-  const tiles = metrics.map(([name,n]) => name === "Test files"
+function healthPage(r,section,f,offset) {
+  const c = info.readiness;
+  const metrics = [["Code incl. tests",c.code],["Parse errors",info.status.native.parse_errors],
+    ["Unowned code",c.unowned],["Test files",c.tests]];
+  const titles = {health:"Review queue",debt:"Technical debt",changes:"Git activity"};
+  const statuses = section==="changes" ? ["errors","unresolved","unowned","test_support"] :
+    ["errors","unresolved","unowned","maintenance","drift","hotspot","test_gap","test_support"];
+  const ignored = changedPaths(f.ignored || "");
+  const controls = prompt("query","Filter paths",f.query,false) + facets(r,f) +
+    choices("status","All signals",statuses.map(k=>[k,pretty(k)+" · "+(r.counts[k]||0)]),f) +
+    choices("sort","Default order",[["risk","Gaps first"],["service","Service"],["owner","Owner"],["recent","Last commit"],["history","Most commits"],["path","Path"]],f) +
+    (section==="changes" ? `<label>Changed since <input type="date" name="since" value="${esc(f.since)}"></label>` :
+     preview ? "" : `<label>Function lines <input type="number" name="lines" min="1" value="${esc(f.lines || 60)}"></label>
+       <label>Control blocks <input type="number" name="blocks" min="1" value="${esc(f.blocks || 10)}"></label>
+       <input type="hidden" name="ignored" value="${esc(f.ignored||"")}">`);
+  const rows = r.items.map(i=>`<div class="list"><div class="row"><div>${fileButton(i,i.path)}<small>${esc(i.service)} · ${owners(i)}</small></div>
+    <div>${i.error ? badge("Parse error","bad") : ""} ${i.unresolved>i.compiler_gaps ? badge((i.unresolved-i.compiler_gaps)+" unresolved targets","warn") : ""} ${i.compiler_gaps ? badge(i.compiler_gaps+" compiler gaps","warn") : ""}
+    ${testBadge(i)} ${i.commits ? badge(counted(i.commits,"commit")+" · "+i.last_change) : ""}
+    ${i.hotspot ? badge("Hotspot","warn") : ""}${i.test_gap ? badge("No service tests found","warn") : ""}</div></div>
+    ${i.findings.map(v=>`<div>${badge(v.kind,"warn")} ${fileButton(i,v.reason+" · L"+v.line,v.line)}</div>`).join("")}
+    ${fileActions(i)}
+    ${!preview && i.findings.length ? `<button class="link" data-ignore="${esc(i.path)}">Hide maintenance findings for this file</button>` : ""}</div>`).join("");
+  const tiles = metrics.map(([name,n]) => name==="Test files"
     ? `<button class="tile" data-status="tests">${name} →<strong>${n}</strong></button>`
     : `<div class="tile">${name}<strong>${n}</strong></div>`).join("");
-  const support = c.test_support ? `<button class="link" data-status="test_support">Review Java test support files (${c.test_support}) →</button>` : "";
-  return '<div class="metrics">' + tiles +
-    "</div>" + support + reportTabs(titles, section) + panel(titles[section],
-    `<p>${hints[section]}</p>` + form("filter",prompt("query","Filter paths",query,false),"Filter") +
-    (rows || note(section==="changes" && !c.history ? "No history available. Reindex a local Git checkout with commits." : "No matching files in this view.")) +
-    pager(offset,r.next_offset,20) + `<p>${esc(r.scope)}</p>`, badge(counted(r.total,"file")) +
-      (query ? `<button class="link" data-section="${section}">Clear filter</button>` : ""));
+  const groups = c.groups.map(g=>`<button class="row list" data-area="${esc(g.service)}">${esc(g.service)} · ${esc(g.root)}
+    <span>${g.code} code · ${g.unowned} unowned · ${g.tests} tests · ${g.errors} errors</span></button>`).join("");
+  const dates = r.history_start ? " Earliest recorded date "+new Date(r.history_start*1000).toISOString().slice(0,10)+"." : "";
+  return '<div class="metrics">'+tiles+'</div><details><summary>By service · '+(r.files-c.code)+' other inputs</summary>'+groups+"</details>" +
+    (r.counts.test_support ? '<button class="link" data-status="test_support">Review Java test support files →</button>' : "") +
+    reportTabs(titles,section) + panel(titles[section],
+    (section==="changes" ? "" : "<p>Check functions at either threshold (defaults of 60 lines or 10 blocks), identical files with a function of at least five lines and private Python helpers without indexed callers. Dynamic calls can be missed. Hotspots meet a threshold and have at least two commits. Test gaps flag changed code in services with no indexed tests. Drift means different declared ranges, which may overlap.</p>") +
+    "<p>Up to 200 recent non-merge commits per repository, 20 per file, ending at the indexed revision. Shallow clones may have less."+dates+" Signal counts cover all inputs.</p>" +
+    (ignored.length ? `<button data-ignore="">Restore hidden findings · ${ignored.length} files</button>` : "")+
+    form("filter",controls,"Filter") + (rows || note(section==="changes" && !r.counts.history ? "No history available. Reindex a local Git checkout with commits." : "No matching signals. Clear filters or check file coverage.")) +
+    pager(offset,r.next_offset,20), range(r,offset)+`<button class="link" data-section="${section}">Reset</button>`);
 }
 
+function peerLinks(peer) {
+  return peer.links.map(l=>`<details><summary>${esc(nodeLabel(l.contract))}</summary>
+    ${l.evidence.map(e=>fileButton(e,relation(e.relation)+" · "+e.path+":"+e.line,e.line)).join(" ")}</details>`).join("");
+}
 function architecturePage(r, section, query, offset) {
-  const tabs = reportTabs({architecture:"Dependency map",folders:"Folders",guide:"Onboarding guide"}, section);
+  const tabs = reportTabs({architecture:"Dependency map",services:"Services",folders:"Folders",files:"Files",guide:"Onboarding guide"}, section);
   const controls = form("filter",prompt("query","Find a "+r.level,query,false),"Find");
-  const unit = u => `<button data-unit="${esc(u.root || u.name)}">${esc(u.name)}${u.mutual ? " ↔" : ""}<small>${esc(u.via)}</small></button>`;
+  const unit = u => `<button data-unit="${esc(u.root || u.name)}">${esc(u.name)}${u.mutual ? " ↔" : ""}<small>${counted(u.links.length,"link")}</small></button>${peerLinks(u)}`;
   const lane = (title, neighbors, total) => `<div><h3>${title} · ${total}</h3>${neighbors.map(unit).join("") || "<p>None indexed</p>"}</div>`;
-  const contracts = u => u.contracts.map(c => `<div class="list">${badge(c.relation)} ${fileButton(c,c.target+" · "+c.path+":"+c.line,c.line)}</div>`).join("");
-  const summary = u => `<strong>${esc(u.name)}</strong><small>${esc(u.owners.join(", ") || "No owner recorded")}</small>
+  const contracts = u => u.contracts.map(c => `<div class="list">${badge(relation(c.relation))} ${fileButton(c,c.target+" · "+c.path+":"+c.line,c.line)}</div>`).join("");
+  const summary = u => `<strong>${esc(u.name)}</strong><small>${owners(u)}</small>
     <p>${counted(u.files,"file")} · ${counted(u.tests,"test file")}</p>${fileButton(u,u.path)}
-    <button class="link" data-folder="${esc(u.root)}">Browse ${u.root ? "folder" : "workspace"} files →</button>`;
+    ${r.level==="file" ? "" : `<button class="link" data-folder="${esc(u.root)}">Browse files →</button>`}${fileActions(u)}`;
   const first = r.items[0];
   const intro = panel(section==="guide" ? "Workspace guide" : "Explore by "+r.level,
-    controls + `<p>${r.total} matches · ${r.links} links · ${r.clusters} connected groups across the workspace</p>${esc(r.scope)}`,
-    (query ? `<button class="link" data-section="${section}">Clear filter</button>` : "") + (section==="guide" ? `<button data-copy="${esc(r.markdown)}">Copy page as Markdown</button>` : ""));
+    controls + range(r,offset) + `<p>${r.total} matches · ${r.links} links · ${r.clusters} connected groups across the workspace</p>${esc(r.scope)}`,
+    (query ? `<button class="link" data-section="${section}">Clear filter</button>` : "") + (section==="guide" ? `<button data-copy="${esc(r.markdown)}">Copy all matches as Markdown</button>` : ""));
   if (!first) return tabs + intro + empty();
   if (section==="guide") return tabs + intro + r.items.map(u => panel(u.name,
-    `<p>${esc(u.owners.join(", ") || "No owner recorded")} · ${counted(u.files,"file")} · ${counted(u.tests,"test file")}</p>Start with ${fileButton(u,u.path)}
+    `<p>${owners(u)} · ${counted(u.files,"file")} · ${counted(u.tests,"test file")}</p>Start with ${fileButton(u,u.path)}
     <p>Used by ${esc(u.dependents.map(v=>v.name).join(", ") || "no indexed services")} · Uses ${esc(u.dependencies.map(v=>v.name).join(", ") || "no indexed services")}</p>${contracts(u)}`)).join("") + pager(offset,r.next_offset,20);
   return tabs + intro + panel("Group "+first.cluster+" · "+first.cluster_size+" connected units",
+    (r.cycle?.length ? note("Dependency cycle with "+r.cycle.map(u=>u.name).join(", "),"warn") : "")+
     `<div class="lanes">${lane("Used by",first.dependents,first.incoming)}<div class="focus-unit">${summary(first)}</div>
     ${lane("Uses",first.dependencies,first.outgoing)}</div>` + contracts(first),`<button class="link" data-section="${section}">All units →</button>`) +
     panel("Browse units",r.items.map(i => `<button class="list row" data-unit="${esc(i.root || i.name)}"><b>${esc(i.name)}</b>
@@ -779,7 +861,7 @@ function comparison(r) {
     ${Object.entries(r.impact).map(([side,i]) => `<h3>${side==="base" ? "Base" : "Head"} impact</h3>
       ${i.search_incomplete.length ? note(i.search_incomplete.join(", "),"warn") : ""}
       ${counted(i.totals.own_service_files,"local file")} · ${counted(i.totals.services,"other service")} · ${counted(i.totals.teams,"team")}
-      ${i.groups.map(g=>`<div class="list">${esc(g.service)} · ${esc(g.owners.join(", ") || "No owner recorded")}</div>`).join("")}
+      ${i.groups.map(g=>`<div class="list">${esc(g.service)} · ${owners(g)}</div>`).join("")}
       ${testList(i.tests,false)}`).join("")}${more(r)}`);
 }
 
@@ -1005,14 +1087,14 @@ function setupImpact() {
 function impactBody(r, reviewedFile = null) {
   const onlySelf = r.tests?.candidates.length === 1 && r.tests.candidates[0].path === reviewedFile;
   const links = (facts) => facts.map((e) =>
-    fileButton(e, e.path + ":" + e.line + " · " + e.relation.replaceAll("_"," "), e.line)).join(" ");
+    fileButton(e, e.path + ":" + e.line + " · " + relation(e.relation), e.line)).join(" ");
   const issues = [
     ...r.search_incomplete.map((s) => s.replaceAll("_", " ")),
     r.parse_errors.in_scope && r.parse_errors.in_scope + " parse errors in reached services",
     r.unresolved_calls.total && r.unresolved_calls.total + " unresolved calls across the index",
   ].filter(Boolean);
   const groups = r.groups.map((g) =>
-    `<div class="list"><b>${esc(g.service)}</b> · ${esc(g.owners.join(", ") || "No owner recorded")}<br>${links(g.evidence)}</div>`
+    `<div class="list"><b>${esc(g.service)}</b> · ${owners(g)}<br>${links(g.evidence)}</div>`
   ).join("");
   return `${badge(counted(r.totals.own_service_files,"local file"))} ${badge(counted(r.totals.services,"other service"))} ${badge(counted(r.totals.teams,"team"))}
     ${issues.length ? note(issues.join(" · "), "warn") : ""}
@@ -1030,13 +1112,17 @@ function reviewPage(data, offset, line) {
     `<p><code>${esc(c.commit.slice(0, 10))}</code> · ${esc(c.committed_at.slice(0, 10))} ${esc(c.untrusted_subject)}</p>`
   ).join("");
   return `<div class="file-review"><h2>${esc(f.path)}</h2>
-    <p>${esc(f.service)} · ${esc(f.owners.join(", ") || "No owner recorded")}</p>
+    <p>${esc(f.service)} · ${owners(f)} ${f.owner_sites.map(e=>fileButton(e,e.path+":"+e.line,e.line)).join(" ")}</p>
+    <div class="actions">${addPath(f.path)} <button data-copy="${esc(f.path)}">Copy path</button></div>
+    <p>Indexed snapshot. Refresh after editing to include changes.</p>
     ${f.error ? note(f.error, "bad") : ""}
+    ${f.compiler_gaps ? note(f.compiler_gaps+" unresolved compiler calls. Inspect the compiler diagnostics before drawing conclusions.","warn") : ""}
     ${testDetails(f)}
     <div class="row"><h3>Change impact</h3><button data-draft-path="${esc(f.path)}">Review this change →</button></div>
     ${impactBody(r, f.path)}
     <div class="row">${offset ? step(offset - 10, "← Previous") : ""}${r.next_offset != null ? step(r.next_offset, "Next →") : ""}</div>
     <h3>Indexed source preview</h3>
+    ${source ? `<form class="row" id="jump-line" data-path="${esc(f.path)}" data-digest="${esc(f.digest)}"><input aria-label="Line number" name="line" type="number" min="1" max="100000000" required value="${line}"><button>Go to line</button></form>` : ""}
     ${source ? numberedLines(source.untrusted_lines.slice(0,24), line, line) +
       '<div class="row source-pages">' +
       (line > 1 ? fileButton(f, "← Earlier lines", Math.max(1, line - 24)) : "") +
@@ -1044,8 +1130,8 @@ function reviewPage(data, offset, line) {
       (source.clipped ? "<p>Long lines clipped at 400 characters.</p>" : "") :
       "<p>Source was not retained for this file.</p>"}
     ${data.symbols.items.length ? "<h3>Declarations</h3>"+symbolRows(data.symbols)+(data.symbols.next_offset != null ? `<button data-symbols="${esc(f.path)}">Browse all declarations in this file →</button>` : "") : ""}
-    ${data.companions.length ? "<h3>Often changed together</h3>"+data.companions.map(c => fileButton(c,c.path+" · "+c.commits+" commits")).join(" ") : ""}
-    <details><summary>Recent commits · ${history.commits.length}</summary>
+    ${data.companions.length ? "<h3>Often changed together · up to 5</h3>"+data.companions.map(c => fileButton(c,c.path+" · "+c.commits+" commits")).join(" ") : ""}
+    <details><summary>Recent commits · ${history.commits.length}${history.truncated?"+":""}</summary>
       ${commits || "<p>No history in this snapshot. Reindex a local Git checkout to refresh history.</p>"}</details>
     ${preview ? "" : `<h3>Repeat this analysis</h3>
     <div class="row"><button data-copy="${esc(data.cli)}">Copy CLI command</button>
@@ -1053,22 +1139,27 @@ function reviewPage(data, offset, line) {
     ${more(r)}</div>`;
 }
 
-function catalogPage(data, query, offset) {
-  const items = data.services.map((s) =>
+function catalogPage(data,f,offset) {
+  const items = data.items.map(s =>
     `<button class="list row" data-service="${esc(s.root)}">
-      <span><b>${esc(s.service)}</b><br>${esc(s.root || "Project root")} · ${s.files} files</span>
-      <span>${esc(s.owners.join(", ")) || badge("No owner", "warn")} →</span></button>`
+      <span><b>${esc(s.service)}</b> ${badge(s.identity)}<br>${esc(s.root || "Project root")} · ${s.files} files · ${s.code} code · ${s.tests} tests · ${s.unowned} unowned code · ${s.errors} errors
+      <small>${esc([...(s.metadata.hosts||[]),s.metadata.kafka_cluster,s.metadata.environment,s.metadata.database].filter(Boolean).join(" · "))}</small></span>
+      <span>${owners(s)} →</span></button>`
   ).join("");
-  return panel("Service catalog", form("filter", prompt("query", "Filter services", query, false), "Filter") +
-    (items || empty()) + pager(offset, data.next_offset, 50),
-    badge(counted(data.total, "service")) + badge(data.unowned + " unowned", data.unowned ? "warn" : "good") +
-    (query ? jump("services","Clear filter") : ""));
+  const conflicts = Object.entries(info.readiness.conflicts).map(([name,roots])=>
+    note("Ambiguous service "+name+" · "+roots.map(r=>r||"Project root").join(", "),"warn")).join("");
+  const sample = JSON.stringify({services:[{name:"orders",path:"apps/orders",owner:"team:shop/orders",hosts:["orders.internal"]}]},null,2);
+  return panel("Service catalog", conflicts +
+    '<details><summary>Define components and owners</summary><p>Adapt this depvoyage.services.json at the project root. Choose unique names and relative paths, then refresh.</p>' +
+    '<pre>'+esc(sample)+'</pre><button data-copy="'+esc(sample)+'">Copy registry example</button></details>' +
+    form("filter",prompt("query","Filter services",f.query,false)+choices("status","All services",[["unowned","Unowned code"]],f)+choices("sort","By name",[["risk","Most errors and ownership gaps"]],f),"Filter") +
+    (items || empty()) + pager(offset,data.next_offset,50),range(data,offset)+jump("services","Reset"));
 }
 
 function mapPage(data, offset) {
   const r = data.impact;
   const lane = (title, peers) => `<div><h3>${title} · ${peers.length}</h3>` +
-    (peers.map((s) => `<button class="list" data-service="${esc(s.root)}"><b>${esc(s.service)}</b><br>${esc(s.contract)}</button>`).join("") || "<p>No direct links found</p>") + "</div>";
+    (peers.map(s=>`<button class="list" data-service="${esc(s.root)}"><b>${esc(s.service)}</b> ${s.mutual?"↔":""}</button>${peerLinks(s)}`).join("") || "<p>No indexed peers. Check coverage before ruling out a dependency.</p>") + "</div>";
   const map = `<div class="service-map">${lane("Depends on this service", data.dependents)}
     <strong>→ ${esc(data.name)} →</strong>${lane("This service uses", data.dependencies)}</div>`;
   const issues = [
@@ -1079,39 +1170,87 @@ function mapPage(data, offset) {
   ].filter(Boolean);
   const rows = r.groups.map((g) =>
     `<div class="list"><button class="link" data-service="${esc(g.root)}">${esc(g.service)} →</button>
-    ${esc(g.owners.join(", ")) || badge("No owner", "warn")}
-    <p>${g.files} files · ${g.hops} graph steps · ${esc(g.relations.join(", "))}</p>` +
+    ${owners(g)}
+    <p>${g.files} files · ${g.hops} graph steps · ${esc(g.relations.map(relation).join(", "))}</p>` +
     g.evidence.map((f) => fileButton(f, f.path + ":" + f.line, f.line)).join(" ") + "</div>"
   ).join("");
   const local = r.own_service_evidence.map((f) =>
     fileButton(f, f.path + ":" + f.line + " · " + f.relation, f.line)
   ).join(" ");
-  return panel("Service dependencies", map + "<p>Arrows point from caller to provider. Select a service to explore its connections.</p>" +
+  return panel("Service dependencies", map + (data.external.length ? "<h3>URL destinations</h3>"+data.external.map(e=>fileButton(e,nodeLabel(e.target),e.line)).join(" ") : "") +
+    "<p>Direct contract and code links can differ from the downstream file traversal below. Arrows point from caller to provider. Select a service to explore its connections.</p>" +
+    fileActions({path:data.entry}) + "<small>Suggested starting file · "+esc(data.entry)+"</small><br>" +
     `<button data-folder="${esc(data.root)}">Browse ${esc(data.root || "workspace")} files →</button>`, backToList("Catalog")) +
     panel("Impact coverage", (issues.length ? note(issues.join(" · "), "warn") : "") +
       (local ? `<p>Within this service · ${r.totals.own_service_files} files</p>${local}` : "") +
       `<p>${r.totals.services} other services · ${r.totals.teams} teams · ${r.totals.files} external files</p>` +
       (rows || "<p>No dependent services found. Missing links can hide dependencies.</p>") +
       pager(offset, r.next_offset, 50) + more(r),
-      badge(r.complete ? "Traversal finished" : "Partial traversal", r.complete ? "" : "warn"));
+      badge(r.complete ? "No further indexed links found" : "Partial traversal", r.complete ? "" : "warn"));
 }
 
-function packagesPage(data, query, offset) {
+function packagesPage(data, f, offset) {
   if (data.usage) {
-    const versions = Object.entries(data.services_by_version).map(([v, n]) =>
-      `<div class="list row"><b>${esc(v)}</b>${badge(n + (n === 1 ? " service" : " services"))}</div>`).join("");
-    const rows = data.usage.map((u) =>
-      `<div class="list row"><span><b>${esc(u.service)}</b> · ${esc(u.owners.join(", ") || "No owner")}<br>${fileButton(u, u.path+":"+u.line, u.line)}</span>
-      ${badge(u.version || "Unspecified")}<button class="link" data-filter="${esc(u.path)}">Graph →</button></div>`).join("");
-    return panel(data.package, versions + "<p>" + esc(data.scope) + "</p>", backToList("Inventory")) +
-      panel("Declarations", rows + pager(offset, data.next_offset, 50), badge(data.total));
+    const versions = Object.entries(data.services_by_version).map(([v,n]) =>
+      `<div class="list row"><b>${esc(v)}</b>${badge(counted(n,"service"))}</div>`).join("");
+    const rows = data.usage.map(u =>
+      `<div class="list"><div class="row"><span><b>${esc(u.service)}</b> · ${owners(u)}<br>${fileButton(u,u.path+":"+u.line,u.line)}</span>
+      ${badge(u.version || "Unspecified")}<button class="link" data-filter="${esc(u.path)}">Graph →</button></div>${fileActions(u)}</div>`).join("");
+    const providers = data.provided_by.map(path=>fileButton({path},path)).join(" ");
+    return panel(data.package,versions+"<p>"+esc(data.scope)+"</p>"+(providers?"<p>Internal providers · first five</p>"+providers:""),backToList("Inventory"))+
+      panel("Declarations",rows+pager(offset,data.next_offset,50),range({...data,items:data.usage},offset)) + exportPanel(data.usage);
   }
-  return panel("Package inventory", form("filter", prompt("query", "Filter packages", query, false), "Filter") +
-    "<p>Declared versions and ranges from indexed manifests. Lock files may resolve to different versions.</p>" +
-    (data.packages.map((pkg) => `<button class="list row" data-package="${esc(pkg)}"><span>${esc(pkg)}</span>
-      <span>${data.versions[pkg].map(v => badge(v || "Unspecified")).join(" ")} →</span></button>`).join("") ||
-      "<p>No matching package declarations. Include dependency manifests in the index.</p>") +
-    pager(offset, data.next_offset, 50), query ? jump("packages","Clear filter") : "");
+  const controls = prompt("query","Filter packages",f.query,false) +
+    choices("ecosystem","All ecosystems",["npm","maven","pypi","gomod"],f)+
+    choices("service","All consumers",data.services,f) + prompt("version","Version contains",f.version,false) +
+    choices("status","All declarations",[["multiple","Multiple ranges"],["unknown","Unspecified"],["internal","Internal providers"]],f);
+  const providers = Object.entries(data.internal).map(([k,paths])=>
+    `<div class="list">${esc(k)} · ${paths.map(path=>fileButton({path},path)).join(" ")}</div>`).join("");
+  return panel("Package inventory",form("filter",controls,"Filter")+
+    "<p>Direct dependencies across all consumers of each match. Different ranges may overlap. Unspecified means no readable range was indexed.</p>"+
+    `<details><summary>${data.manifests.length} supported manifests · ${data.manifests.filter(m=>m.error).length} errors</summary>
+    <p>Include package.json, pyproject.toml, requirements.txt, go.mod, build.gradle, build.gradle.kts or libs.versions.toml and run <code>depvoyage refresh</code>.</p>
+    ${data.manifests.map(m=>fileButton(m,m.path+(m.error?" · parse error":""))).join(" ")}</details>`+
+    (providers?"<details><summary>Internal packages</summary>"+providers+"</details>":"")+
+    (data.items.map(row=>`<button class="list row" data-package="${esc(row.name)}"><span>${esc(row.name)}
+      <small>${counted(row.service_count,"service")} · ${counted(row.owners.length,"owner")}${row.multiple?" · Compare ranges":""}${row.providers.length?" · Internal":""}</small></span>
+      <span>${row.versions.map(v=>badge(v||"Unspecified")).join(" ")} →</span></button>`).join("") ||
+      note("No matching direct declarations. Clear filters, check supported manifests above and refresh the workspace.")) +
+    pager(offset,data.next_offset,50),range(data,offset)+jump("packages","Reset"))+exportPanel(data.items)+
+    panel("Compare local inventory",`<p>Load npm package-lock v2/v3, CycloneDX JSON or one OSV advisory. This tab only. Matches use package names, without version or vulnerability evaluation.</p>
+    <label>Local JSON (up to 10 MB) <input type="file" id="compare-inventory" accept=".json"></label><div id="inventory-result" role="status"></div>`);
+}
+async function compareInventory(input) {
+  const output = $("#inventory-result"), file = input.files[0];
+  if (!file) return;
+  try {
+    if (file.size>10000000) throw Error("Choose a JSON file under 10 MB.");
+    const data = JSON.parse(await file.text());
+    let rows, kind;
+    if (data.bomFormat==="CycloneDX" && Array.isArray(data.components)) {
+      kind = "Top-level SBOM components";
+      rows = data.components.map(c=>[c.name,c.version]);
+    } else if ([2,3].includes(data.lockfileVersion) && data.packages) {
+      kind = "Lock entries including transitive dependencies";
+      rows = Object.entries(data.packages).filter(([p])=>p.includes("node_modules/"))
+        .map(([p,c])=>[c.name || p.split("node_modules/").pop(),c.version]);
+    } else if (typeof data.id==="string" && Array.isArray(data.affected)) {
+      kind = "Advisory "+data.id+" · candidate names only";
+      rows = data.affected.map(c=>[c.package?.name,c.package?.ecosystem]);
+    } else throw Error("Expected a package-lock, CycloneDX or OSV JSON document.");
+    rows = rows.filter(([name])=>typeof name==="string" && name);
+    output.innerHTML = `<h3>${esc(kind)} · ${rows.length}</h3><p>Select a name to search direct declarations.</p><div id="inventory-rows"></div>`;
+    const list = output.querySelector("#inventory-rows");
+    function draw(start) {
+      list.innerHTML = rows.slice(start,start+50).map(([name,v])=>`<button class="list row" data-dependency="${esc(name)}">${esc(name)} ${badge(v||"Unspecified")}</button>`).join("") +
+        `<p>${start+1}–${Math.min(rows.length,start+50)} of ${rows.length}</p>` +
+        (start ? '<button data-step="-50">Previous</button>' : "")+(start+50<rows.length ? '<button data-step="50">Next</button>' : "");
+      list.onclick = e=>{if (e.target.dataset.step) draw(start+Number(e.target.dataset.step));};
+    }
+    if (rows.length) draw(0);
+  } catch (err) {
+    output.textContent = err instanceof SyntaxError ? "Invalid JSON. Check the export." : err.message;
+  }
 }
 
 async function organization(items) {
@@ -1152,7 +1291,7 @@ async function organization(items) {
       attention.map(r => `<div class="list row"><b>${esc(r.name)}</b>${badge(r.status,"warn")}</div>`).join("") +
       jump("services","Service owners") + jump("architecture","Cross-service dependencies"),
       jump("freshness","Publication details")) + release +
-    panel("Dependency map", graph(items), jump("links","Explore graph"));
+    panel("Dependency map", graph(items, false, Object.values(info.counts).reduce((a,b)=>a+b,0)), jump("links","Explore graph"));
 }
 
 function operatorReview(data) {
@@ -1230,7 +1369,7 @@ function tracker(groups) {
   return panel("Consumer migrations",
     "<p>Record the owner's decision and test evidence. Save notes before leaving or rerunning this review. Status is self-reported.</p>" +
     groups.map(g => `<div class="migration list">
-      <div><b>${esc(g.service)}</b><small>${esc(g.owners.join(", ") || "No owner recorded")}</small></div>
+      <div><b>${esc(g.service)}</b><small>${owners(g)}</small></div>
       <select aria-label="Status for ${esc(g.service)}">${stages.map(s => "<option>" + s + "</option>").join("")}</select>
       <input maxlength="1000" aria-label="Evidence for ${esc(g.service)}" placeholder="Owner decision or test reference">
       </div>`).join("") +
@@ -1362,7 +1501,7 @@ function showTeamDraft({report, markdown}) {
     e.relation === "consumes" && e.target.startsWith("topic:") ? "Subscribes to " + esc(e.target.slice(6)) :
       esc(e.relation.replaceAll("_", " "))}</small></li>`).join("");
   const groups = r.groups.map(g => `<div class="list"><strong>${esc(g.service)}</strong>
-    <small>${esc(g.owners.join(", ") || "No owner recorded")}</small>
+    <small>${owners(g)}</small>
     ${g.evidence.length ? `<ul>${links(g.evidence)}</ul>` : ""}</div>`).join("");
   const actions = `<div class="review-actions">
     <button id="openReviewDraft" type="button" class="${preview ? "primary" : ""}">${preview ? "Preview draft" : "Edit draft"}</button>
@@ -1706,7 +1845,8 @@ function catalogFilters(form) {
 }
 
 const backToList = title => `<button class="link" data-list>← ${title}</button>`;
-let currentFilter = "", currentDetail = false, currentOffset = 0, listPosition;
+let currentFilter = "", currentDetail = false, currentOffset = 0;
+const listPositions = new Map();
 const searchHistory = new Map();
 let searchRun;
 
@@ -1845,13 +1985,14 @@ async function render(id = "home", filter = "", offset = 0, detail = false, work
     project.value = key;
     return;
   }
+  if (["files","symbols","health","architecture","services","packages","links"].includes(page))
+    positions.set(key+":"+page,{filter:currentFilter,offset:currentOffset,detail:currentDetail,top:window.scrollY});
   if (workspace !== key) {
     key = workspace;
     localStorage.project = key;
   }
-  if (!detail) listPosition = null;
-  else if ((id === "packages" || id === "services") && !currentDetail)
-    listPosition = {filter: currentFilter, offset: currentOffset};
+  if (detail && (id === "packages" || id === "services") && page===id && !currentDetail)
+    listPositions.set(key+":"+page,{filter:currentFilter,offset:currentOffset});
   const pathFields = id === "links" && page === "links" && $("#path")
     ? new FormData($("#path")) : null;
   currentFilter = filter;
@@ -1906,23 +2047,37 @@ async function render(id = "home", filter = "", offset = 0, detail = false, work
     if (serial !== token) return;
     body = apiCatalogPage(data, filters, offset);
   }
-  if (id === "home" || id === "links") {
-    const items = await api("links", {}, filter);
-    if (serial !== token) return;
-    body = id === "home"
-      ? (info.enterprise ? await organization(items) : overview(items))
-      : panel("Find connections",
-          form("filter", prompt("query", "Filter by node, path or relation", filter, false), "Filter") +
-          (filter ? jump(id, "Clear filter") : "") +
-          (items.length ? graph(items, true) : "") +
-          (items.length > 200 ? note("Showing 200 results. Filter to narrow the list.") : "") +
-          edges(items));
+  const f = typeof filter==="string" ? {query:filter} : filter;
+  if (id==="home") {
+    const result = await api("browse",{view:"links",filters:f});
+    if (serial!==token) return;
+    body = info.enterprise ? await organization(result.items) : overview(result,f.service || "");
+  }
+  if (id==="links") {
+    const r = await api("browse",{view:id,filters:f,offset});
+    if (serial!==token) return;
+    const nodes = [...new Set(r.items.flatMap(e=>[e.source,e.target]))];
+    body = panel("Find connections",
+      form("filter",prompt("query","Filter by node, path or relation",f.query,false)+
+        choices("relation","All relations",r.relations.map(k=>[k,relation(k)]),f)+
+        choices("source","Source type",r.sources,f)+choices("type","Target type",r.targets,f)+
+        choices("service","Evidence service",r.services,f)+choices("owner","Evidence owner",r.owners,f)+
+        choices("folder","Evidence folder",r.folders,f)+choices("tests","Include tests",[["exclude","Exclude tests"]],f)+
+        choices("sort","By path",[["relation","By relation"]],f)+
+        (f.focus ? `<input type="hidden" name="focus" value="${esc(f.focus)}">` : ""),"Filter")+
+      (f.focus ? note("Direct neighbors of "+nodeLabel(f.focus)) : "") +
+      "<p>Indexed relations point from source to target. Use Architecture to group by component, folder or file.</p>" +
+      jump("architecture","Group connections") + (preview ? "<p>Run depvoyage web locally to trace paths and export results.</p>" : "") +
+      '<datalist id="endpoints">'+nodes.map(n=>`<option value="${esc(n)}">${esc(nodeLabel(n))}</option>`).join("")+"</datalist>" +
+      (r.items.length ? graph(r.items,true,r.total) : "") + edges(r.items)+pager(offset,r.next_offset,200),
+      range(r,offset)+jump("links","Reset"));
+    if (!preview) body += exportPanel(r.items);
   }
   if (id === "links" && !preview)
     body =
       panel(
         "Trace a path",
-        "<p>Select a graph node to set either endpoint, or enter IDs below.</p>" + form(
+        "<p>Search endpoints on this page or select nodes across pages. Forward follows arrows, backward reverses them, both allows either.</p>" + form(
           "path",
           prompt("node", "Start node ID") +
             prompt("end", "End node ID") +
@@ -1933,31 +2088,36 @@ async function render(id = "home", filter = "", offset = 0, detail = false, work
       '<div id="pathResult"></div>' +
       body;
   if (id === "compare") body = comparePage();
-  if (id === "symbols") {
-    const r = await api("list_symbols", {offset,limit:25,...(filter ? {query:filter} : {}),...(detail ? {path:detail} : {})});
+  if (id==="symbols") {
+    const filters = detail ? {...f,path:detail} : f;
+    const r = await api("browse",{view:id,offset,filters});
     body = panel("Declarations", (detail ? "<p>In <b>"+esc(detail)+"</b></p>" : "") +
-      form("filter",prompt("query","Function or class name",filter,false),"Search") +
-      (symbolRows(r) || empty()) + pager(offset,r.next_offset,25), jump("symbols","Reset"));
+      form("filter",prompt("query","Function, class or initials",f.query,false) +
+        (detail ? "" : prompt("path","Path contains",f.path,false)) +
+        choices("kind","All kinds",r.kinds,f) + facets(r,f,false) +
+        choices("tests","Include tests",[["exclude","Exclude tests"]],f),"Search") +
+      (symbolRows(r) || note("No matching parsed declarations. Clear filters, check skipped extensions and parser errors in Overview, then refresh.")) +
+      pager(offset,r.next_offset,25),range(r,offset)+jump("symbols","Reset"));
   }
-  if (id === "health" || id === "architecture") {
+  if (id==="architecture") {
     const section = detail || id;
-    const r = await api("workspace_report",{section,offset,limit:20,...(filter ? {query:filter} : {})});
-    body = (id === "health" ? healthPage : architecturePage)(r,section,filter,offset);
+    body = architecturePage(await api("components",{section,offset,query:f.query}),section,f.query,offset);
   }
-  if (id === "files") {
-    const filters = filter || {};
-    body = filesPage(await api("list_files", {...filters, offset, limit: 25}), filters, offset);
+  if (id==="health" || id==="files") {
+    const section = id==="health" ? detail || id : "";
+    const r = await api("browse",{view:id,section,filters:f,offset});
+    body = section ? healthPage(r,section,f,offset) : filesPage(r,f,offset);
   }
-  if (id === "services") {
-    body = detail
-      ? mapPage(await api("service_map", { root: filter, offset }), offset)
-      : catalogPage(await api("list_services", { ...(filter ? {query: filter} : {}), offset }), filter, offset);
+  if (id==="services") {
+    body = detail ? mapPage(await api("service_map",{root:filter,offset}),offset)
+      : catalogPage(await api("services",{...f,offset}),f,offset);
   }
   if (id === "packages") {
     const data = detail
       ? await api("package_usage", { package: filter, offset })
-      : await api("inventory", { query: filter, offset });
-    body = packagesPage(data, filter, offset);
+      : await api("inventory", { ...f, offset });
+    if (token!==serial) return;
+    body = packagesPage(data, f, offset);
   }
   if (id === "review") {
     body = draftForm();
@@ -1979,18 +2139,19 @@ async function render(id = "home", filter = "", offset = 0, detail = false, work
     '<div class="row"><h1>' +
     pages[id][0] +
     "</h1>" +
-    (!demo && key !== "shared" && id === "home"
-      ? '<button data-refresh="' + key + '">Reindex</button>'
-      : "") +
     "</div><p>" +
     descriptions[id] +
-    "</p>" +
+    "</p>" + coverageBar() +
     (info.status.native.parse_errors
       ? note("Partial index. Check parser errors below.", "warn") +
         more(info.status.native.error_samples)
       : "") +
     body +
     '<div id="results"></div>';
+  syncBasket();
+  if ($(".map-choice select")) $(".map-choice select").onchange = e=>render("home",{service:e.target.value}).catch(fail);
+  if ($("#compare-inventory")) $("#compare-inventory").onchange = e=>compareInventory(e.target);
+  if ($("#path")) for (const input of $("#path").querySelectorAll("input")) input.setAttribute("list","endpoints");
   if (pathFields) {
     for (const [name,value] of pathFields) $("#path").elements.namedItem(name).value = value;
   }
@@ -2046,7 +2207,42 @@ async function render(id = "home", filter = "", offset = 0, detail = false, work
   if (id === "search") setupSearch($("#search"));
   if (!preview) window.scrollTo(0, 0);
 }
+let exportRows;
+function exportPanel(rows) {
+  exportRows = rows;
+  return '<p><button data-export-page>Export this page · JSON</button> Review private paths, source and owners before sharing.</p>';
+}
+function openFinder() {
+  showDetail('<h2>Find anything</h2>'+form("finder",prompt("query","File, symbol, service, package, route or page"),"Find")+'<div id="found"></div>');
+  $("#finder input").focus();
+}
+async function findAnything(query) {
+  const target = $("#found");
+  const matches = v=>v.toLowerCase().includes(query.toLowerCase());
+  const [files,symbols,services,links,packages] = await Promise.all([
+    api("browse",{view:"files",filters:{query}}),api("browse",{view:"symbols",filters:{query}}),
+    api("services",{query}),api("browse",{view:"links",filters:{query}}),
+    preview ? {packages:[]} : api("inventory",{query})]);
+  const group = (name,rows,total=rows.length)=>rows.length ? `<h3>${name} · ${Math.min(5,rows.length)} of ${total}</h3>`+rows.slice(0,5).join(" ") : "";
+  target.innerHTML = group("Pages",Object.entries(pages).filter(([id,[name]])=>(!preview||preview.pages.includes(id))&&matches(name)).map(([id,[name]])=>jump(id,name)))+
+    group("Files",files.items.map(f=>fileButton(f,f.path)),files.total)+
+    group("Symbols",symbols.items.map(s=>fileButton(s,s.name+" · "+s.path,s.line)),symbols.total)+
+    group("Services",services.items.map(s=>`<button data-service="${esc(s.root)}">${esc(s.service)}</button>`),services.total)+
+    group("Routes and links",links.items.map(e=>`<button data-focus="${esc(matches(e.source)?e.source:e.target)}">${esc(nodeLabel(e.source)+" → "+nodeLabel(e.target))}</button>`),links.total)+
+    group("Packages",packages.packages.map(k=>`<button data-package="${esc(k)}">${esc(k)}</button>`),packages.total) || empty();
+}
 function fail(err) {
+  if (dialog.open) {
+    let error = $("#detail [role=alert]");
+    if (!error) {
+      error = document.createElement("p");
+      error.setAttribute("role","alert");
+      $("#detail").prepend(error);
+    }
+    error.textContent = err.message;
+    error.scrollIntoView();
+    return;
+  }
   $("#error").textContent = err.message;
   $("#error").scrollIntoView();
 }
@@ -2062,6 +2258,7 @@ document.onkeydown = (e) => {
   const shortcut = (e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === "k" || e.shiftKey && e.key.toLowerCase() === "f");
   if (shortcut && !dialog.open) {
     e.preventDefault();
+    if (e.key.toLowerCase()==="k") return openFinder();
     const query = $("#search textarea");
     if (query) query.focus();
     else render("search").catch(fail);
@@ -2115,6 +2312,7 @@ document.onclick = async (e) => {
       return;
     }
     if (d.draftPath) {
+      if (/[\r\n]/.test(d.draftPath)) throw Error("Review requires one path per line.");
       if (!$("#review-paths")) await render("review");
       if (page !== "review") return;
       dialog.close();
@@ -2140,8 +2338,47 @@ document.onclick = async (e) => {
       $("#catalog-filter [name=query]")?.focus({preventScroll: true});
       return;
     }
-    if (d.page) await render(d.page);
-    if ("list" in d) await render(page, listPosition?.filter, listPosition?.offset);
+    if ("clearBasket" in d) {
+      basket().clear();
+      syncBasket();
+    }
+    if (d.page) {
+      const state = b.closest("nav") && positions.get(key+":"+d.page);
+      if (state && page!==d.page) {
+        await render(d.page,state.filter,state.offset,state.detail);
+        window.scrollTo(0,state.top);
+      } else await render(d.page);
+    }
+    if ("map" in d) await render("links",{service:d.map});
+    if ("find" in d) openFinder();
+    if ("ignore" in d) {
+      const filters = Object.fromEntries(new FormData($("#filter")));
+      filters.ignored = d.ignore ? [...changedPaths(filters.ignored || ""),d.ignore].join("\n") : "";
+      await render("health",filters,0,currentDetail);
+    }
+    if (d.area) await render("health",{service:d.area},0,currentDetail);
+    if (d.pick) {
+      if (basket().has(d.pick)) basket().delete(d.pick);
+      else if (basket().size>=100) throw Error("Review up to 100 files at once.");
+      else basket().add(d.pick);
+      syncBasket();
+    }
+    if ("basket" in d) {
+      const paths = [...basket()];
+      const fresh = page!=="review";
+      if (fresh) await render("review");
+      if (page!=="review") return;
+      const field = $("#draft").elements.paths;
+      field.value = [...new Set([...changedPaths(fresh ? "" : field.value),...paths])].join("\n");
+      field.dispatchEvent(new Event("input",{bubbles:true}));
+      if ($("#review-extra-paths")) $("#review-extra-paths").open = true;
+      field.focus();
+    }
+    if ("exportPage" in d) download(page+".json",JSON.stringify(exportRows,null,2));
+    if ("list" in d) {
+      const state = listPositions.get(key+":"+page);
+      await render(page,state?.filter,state?.offset);
+    }
     if (d.endpoint) {
       const input = $("#path").elements.namedItem(d.endpoint);
       input.value = d.value;
@@ -2164,18 +2401,20 @@ document.onclick = async (e) => {
     if (d.unit) await render("architecture",d.unit,0,currentDetail);
     if ("folder" in d) await render("files", {folder: d.folder});
     if ("status" in d) await render("files", {status: d.status});
-    if ("file" in d) {
+    if ("file" in d || d.impactFile) {
       const showSource = b.closest(".test-details, .source-pages, .catalog-evidence, .review-findings, .impact-citations") || Number(d.line) > 1;
       const line = Number(d.line || 1), offset = Number(d.start || 0);
-      const review = await api("file_review", {path: d.file, line, offset, digest: d.digest || null});
+      const review = await api("file_review", {path: d.file || d.impactFile, line, offset, digest: d.digest || null});
       if (token !== serial) return;
       showDetail(reviewPage(review, offset, line));
       if (showSource) $(".file-review mark")?.scrollIntoView({block:"center"});
     }
     if ("service" in d) await render("services", d.service, 0, true);
+    if (d.dependency) await render("packages",{query:d.dependency});
     if ("package" in d) await render("packages", d.package, 0, true);
     if ("offset" in d) await render(page, currentFilter, Number(d.offset), currentDetail);
     if ("filter" in d) await render("links", d.filter);
+    if (d.focus) await render("links",{focus:d.focus});
     if (d.open) await select(d.open);
     if (
       d.remove &&
@@ -2212,21 +2451,31 @@ document.onclick = async (e) => {
       b.textContent = "Copied";
     }
     if (b.id === "close") dialog.close();
+    if (d.nodeImpact) {
+      const offset = Number(d.start || 0);
+      const result = await api("impact_summary",{node:d.nodeImpact,limit:10,offset});
+      if (token !== serial) return;
+      const step = (pos,title)=>`<button data-node-impact="${esc(d.nodeImpact)}" data-start="${pos}">${title}</button>`;
+      showDetail("<h2>Impact · "+esc(nodeLabel(d.nodeImpact))+"</h2>"+impactBody(result)+
+        (offset ? step(offset-10,"Previous") : "")+(result.next_offset!=null ? step(result.next_offset,"Next") : "")+more(result));
+    }
     if (d.node) {
       const edgesFor = items => items.length ? items.map(e =>
-        `<div class="list">${badge(e.relation)} ${esc(e.target===d.node ? e.source : e.target)}
+        `<div class="list">${badge(relation(e.relation))} ${esc(nodeLabel(e.target===d.node ? e.source : e.target))}
         <br>${e.digest && !e.path.startsWith("@") ? fileButton(e,e.path+":"+e.line,e.line) : esc(e.path)}
         ${e.body ? "<details><summary>Source</summary><pre>"+esc(e.body)+"</pre></details>" : ""}</div>`).join("") : "<p>None indexed</p>";
       const r = await api("expand_node", { node: d.node });
       if (token !== serial) return;
       showDetail(
         "<h2>" +
-        esc(d.node) +
+        esc(nodeLabel(d.node)) +
         "</h2>" +
         limited(r) +
+        `<button data-node-impact="${esc(d.node)}">Impact of changing this</button>`+
         "<h3>Callers & incoming links</h3>" + (edgesFor(r.evidence.filter(e=>e.target===d.node))) +
         "<h3>Callees & outgoing links</h3>" + (edgesFor(r.evidence.filter(e=>e.source===d.node))) +
-        '<button data-filter="' +
+        [...new Map(r.evidence.filter(e=>e.digest && !e.path.startsWith("@")).map(e=>[e.path,e])).values()].map(e=>"<p>"+esc(e.path)+"</p>"+fileActions(e)).join("") +
+        '<button data-focus="' +
         esc(d.node) +
         '">Focus graph</button> <button data-copy="' +
         esc(d.node) +
@@ -2261,7 +2510,7 @@ document.onclick = async (e) => {
       results.scrollIntoView({block:"start"});
     }
   } catch (err) {
-    if (d.file && dialog.open) dialog.close();
+    if ((d.file || d.impactFile) && dialog.open) dialog.close();
     fail(err);
     if (d.refresh) {
       b.disabled = false;
@@ -2313,6 +2562,7 @@ document.onsubmit = async (e) => {
       const result = await api("change_review", {paths, manifest:a.manifest});
       if (token === serial && request === requestId) showEnterpriseDraft(result);
     }
+    if (id==="finder") await findAnything(a.query);
     if (id === "files") await render("files", Object.fromEntries(Object.entries(a).filter(([,v]) => v.trim())));
     if (id === "catalog-filter") {
       const focused = document.activeElement?.name;
@@ -2322,7 +2572,12 @@ document.onsubmit = async (e) => {
         field?.focus({preventScroll: true});
       }
     }
-    if (id === "filter") await render(page, a.query, 0, currentDetail);
+    if (id === "filter") await render(page,page==="architecture" ? a.query : a,0,currentDetail);
+    if (id==="jump-line") {
+      const line = Number(a.line);
+      const review = await api("file_review",{path:f.dataset.path,digest:f.dataset.digest,line});
+      if (token===serial && dialog.open) showDetail(reviewPage(review,0,line));
+    }
     if (id === "compare") {
       const r = await api("compare",a);
       if (token === serial && [...new FormData(f)].every(([k,v])=>v===a[k]))
@@ -2336,8 +2591,9 @@ document.onsubmit = async (e) => {
         limited(r) +
           (r.path_found && !r.evidence.length
             ? "Same node"
-            : edges(r.evidence)),
+            : graph(r.evidence,true)+edges(r.evidence)),
       );
+      wireGraph($("#pathResult"));
     }
     if (id === "search") {
       const args = {

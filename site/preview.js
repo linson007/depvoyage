@@ -93,8 +93,24 @@ window.commercePreview = (() => {
       case "summary": return {...data.summary, enterprise, governance: enterprise};
       case "freshness": return data.release.freshness;
       case "governance_status": return data.release.policy;
-      case "links":
-        return data.links.filter(e => includes([e.source, e.relation, e.target, e.path].join(" "), value));
+      case "browse": {
+        const f = args.filters || {}, report = data.browse[args.section || args.view];
+        const normalize = v => (v || "").toLowerCase().replace(/[^a-z0-9]/g,"");
+        const items = report.items.filter(i=>{
+          if (["role","language","service","kind","relation"].some(k=>f[k] && i[k]!==f[k])) return false;
+          if (f.owner && !i.owners.includes(f.owner) || f.tests==="exclude" && i.test) return false;
+          if (f.folder && !(f.folder==="." ? !i.path.includes("/") : i.path.startsWith(f.folder.replace(/\/$/,"")+"/"))) return false;
+          if (args.view==="links") return (!f.source || i.source.startsWith(f.source+":")) &&
+            (!f.type || i.target.startsWith(f.type+":")) && (!f.focus || [i.source,i.target].includes(f.focus)) &&
+            includes([i.source,i.relation,i.target,i.path].join(" "),f.query);
+          if (args.view==="symbols") return includes(i.path,f.path) && (normalize(i.name).includes(normalize(f.query)) ||
+            normalize(i.name.split("_").map(s=>s[0]).join(""))===normalize(f.query));
+          return includes(i.path,f.query) && (!f.status || i.statuses.includes(f.status));
+        });
+        if (f.sort) items.sort((a,b)=>String(a[f.sort==="owner"?"owners":f.sort]||"").localeCompare(String(b[f.sort==="owner"?"owners":f.sort]||"")) || a.path.localeCompare(b.path));
+        if (args.view==="symbols" && f.query) items.sort((a,b)=>Number(normalize(b.name).startsWith(normalize(f.query)))-Number(normalize(a.name).startsWith(normalize(f.query))));
+        return {...report,items,total:items.length};
+      }
       case "api": {
         const {kind = "exposed", method = "", scope = null, tests = false, offset = 0} = args;
         const {sections, methods, scopes, scope_label, page_size, citations} = data.api;
@@ -111,15 +127,6 @@ window.commercePreview = (() => {
           total: items.length, next_offset: offset + page_size < items.length ? offset + page_size : null};
       }
       case "expand_node": return data.nodes[args.node];
-      case "list_symbols": return {items: data.symbols.filter(s => matches(s.name) && (!args.path || args.path === s.path))};
-      case "list_files": {
-        const files = data.files.filter(f => matches(f.path) &&
-          (!args.folder || (args.folder === "." ? !f.path.includes("/") :
-            f.path.startsWith(args.folder.replace(/\/$/, "") + "/"))) &&
-          (args.status !== "tests" || f.test) && (args.status !== "test_support" || f.test_support) &&
-          (args.status !== "errors" || f.error) && (args.status !== "unresolved" || f.unresolved));
-        return {files, total: files.length};
-      }
       case "file_review": {
         const review = data.reviews[args.path];
         if (!review) throw Error("Choose an indexed Commerce file.");
@@ -129,16 +136,19 @@ window.commercePreview = (() => {
         return {...review, source: source && {...source, line:start + 1,
           untrusted_lines: data.sources[args.path].split("\n").slice(start, start + 25).map(line => line.slice(0, 400))}};
       }
-      case "list_services": {
+      case "services": {
         const services = data.services.filter(s => matches(s.service + " " + s.root));
-        return {services, total: services.length, unowned: services.filter(s => !s.owners.length).length};
+        const items = services.filter(s=>!args.status || s.unowned);
+        return {items,total:items.length};
       }
       case "service_map": return data.maps[args.root];
-      case "workspace_report": {
+      case "components": {
         const report = data.reports[args.section];
         const items = report.items.filter(i => matches(i.root == null ? i.path : i.root + " " + i.name));
         if (args.query) items.sort((a,b) => Number(b.root === args.query) - Number(a.root === args.query));
-        return {...report, items, total: items.length};
+        const focused = items[0];
+        const cycle = focused?.dependencies.filter(dep=>dep.mutual) || [];
+        return {...report, items, cycle, total: items.length};
       }
       case "diagnose_incident":
         return data.incidents[data.summary.traces.findIndex(t =>
@@ -151,6 +161,7 @@ window.commercePreview = (() => {
       }
       case "change_review":
       case "impact_summary": {
+        if (args.node) return data.impacts[args.node];
         const paths = Array.isArray(args.paths) ? args.paths : [];
         const change = data.changes.find(change => change.paths.join("\n") === paths.join("\n"));
         if (!change) throw Error("Choose a sample Commerce change.");

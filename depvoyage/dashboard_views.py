@@ -4,7 +4,7 @@ import json
 import subprocess
 from pathlib import Path
 
-from depvoyage import engine, folders, graph, impact, insights, worktrees
+from depvoyage import dashboard_browse, engine, folders, graph, impact, insights, worktrees
 from depvoyage.services import Catalog
 
 
@@ -15,7 +15,15 @@ def file_review(db, path, offset=0, line=1, digest=None):
     row = db.execute("SELECT path,digest,error FROM files WHERE path=?", (path,)).fetchone()
     if not row or (digest is not None and row[1] != digest):
         raise ValueError("File unavailable or changed. Refresh the file list.")
-    info = impact.file_info(db, Catalog(db), *row)
+    catalog = Catalog(db)
+    info = impact.file_info(db, catalog, *row)
+    info["service"] = catalog.component_name(path)
+    sites = []
+    catalog.owners(path, sites)
+    info["owner_sites"] = [dict(path=p, line=n) for p, n in sites]
+    info["code"] = path.endswith(dashboard_browse.CODE)
+    gaps = db.execute("SELECT total FROM call_gaps WHERE path=?", (path,)).fetchone()
+    info["compiler_gaps"] = gaps[0] if gaps else 0
     source = None
     if info["source_available"]:
         source = graph.run(db, "file_at", path=path, revision_id=info["digest"], line=line, count=25)
@@ -29,7 +37,7 @@ def file_review(db, path, offset=0, line=1, digest=None):
     }
 
 
-def local_changes(db, root, offset=0):
+def local_changes(db, root, offset=0, *, collect=None):
     """List local Git paths from the managed workspace's active checkouts."""
     if type(offset) is not int or offset < 0:
         raise ValueError("Choose a valid page of changed files.")
@@ -68,6 +76,9 @@ def local_changes(db, root, offset=0):
                     if not old or "R" not in code or not visible(old):
                         continue
                     path, code, old = old, code.replace("R", "D"), None
+                if collect is not None:
+                    collect.add(str(path))
+                    continue
                 total += 1
                 if not offset < total <= offset + limit:
                     continue
@@ -135,57 +146,136 @@ def freshness(db):
     )
 
 
-def inventory(db, query="", offset=0):
-    if type(offset) is not int or offset < 0 or not isinstance(query, str):
-        raise ValueError("Choose a package filter and a nonnegative offset")
-    names = [
-        name
-        for (name,) in db.execute(
-            """SELECT DISTINCT dst FROM edges WHERE rel='depends_on'
-           AND (dst GLOB 'npm:*' OR dst GLOB 'maven:*' OR dst GLOB 'pypi:*' OR dst GLOB 'gomod:*')
-           AND instr(lower(dst),lower(?)) ORDER BY dst LIMIT 51 OFFSET ?""",
-            (query, offset),
-        )
-    ]
-    page = names[:50]
-    versions = {name: [] for name in page}
-    if page:
-        # Match the manifest as well as the package, retaining unversioned declarations.
-        placeholders = ",".join("?" for _ in page)
-        for name, version in db.execute(
-            f"""SELECT DISTINCT d.dst, substr(v.dst, length(d.dst) + 2) AS version
-                FROM edges d LEFT JOIN edges v ON v.path=d.path AND v.rel='requests_version'
-                  AND v.dst >= d.dst || '@' AND v.dst < d.dst || 'A'
-                WHERE d.rel='depends_on' AND d.dst IN ({placeholders})
-                ORDER BY d.dst, version IS NULL, version""",
-            page,
+def inventory(db, query="", offset=0, ecosystem="", service="", version="", status=""):
+    """Retain all requested ranges for each matching package, including missing versions."""
+    if (
+        type(offset) is not int
+        or offset < 0
+        or not all(isinstance(v, str) for v in (query, ecosystem, service, version, status))
+    ):
+        raise ValueError("Choose package filters and a nonnegative offset")
+    catalog = Catalog(db)
+    entries, providers = {}, {}
+    for name, path in db.execute(
+        "SELECT DISTINCT src,path FROM edges WHERE rel='provided_by' ORDER BY src,path"
+    ):
+        if name.startswith(("npm:", "maven:", "pypi:", "gomod:")):
+            providers.setdefault(name, []).append(path)
+    for name, path, value in db.execute("""
+        SELECT DISTINCT d.dst,d.path,substr(v.dst,length(d.dst)+2)
+        FROM edges d LEFT JOIN edges v ON v.path=d.path AND v.rel='requests_version'
+           AND v.dst >= d.dst || '@' AND v.dst < d.dst || 'A'
+        WHERE d.rel='depends_on'
+        AND (d.dst GLOB 'npm:*' OR d.dst GLOB 'maven:*' OR d.dst GLOB 'pypi:*' OR d.dst GLOB 'gomod:*')
+        ORDER BY d.dst,d.path"""):
+        row = entries.setdefault(name, dict(versions=set(), services=set(), owners=set(), roots=set()))
+        row["versions"].add(value)
+        row["services"].add(catalog.component_name(path))
+        row["roots"].add(catalog.root(path))
+        row["owners"].update(catalog.owners(path)[0])
+    items = []
+    for name, row in entries.items():
+        versions = sorted(row["versions"], key=lambda v: (v is None, v))
+        multiple = len(row["versions"] - {None}) > 1
+        if (
+            query.casefold() not in name.casefold()
+            or ecosystem
+            and not name.startswith(ecosystem + ":")
+            or service
+            and service not in row["services"]
+            or version
+            and not any(version.casefold() in (v or "").casefold() for v in versions)
+            or status == "multiple"
+            and not multiple
+            or status == "unknown"
+            and None not in versions
+            or status == "internal"
+            and name not in providers
         ):
-            versions[name].append(version)
-    return dict(packages=page, versions=versions, next_offset=offset + 50 if len(names) > 50 else None)
+            continue
+        items.append(
+            dict(
+                name=name,
+                versions=versions,
+                services=sorted(row["services"]),
+                service_count=len(row["roots"]),
+                owners=sorted(row["owners"]),
+                multiple=multiple,
+                providers=providers.get(name, []),
+            )
+        )
+    result = insights.page(items, offset, 50)
+    manifests = [
+        dict(path=p, error=e)
+        for p, e in db.execute("SELECT path,error FROM files ORDER BY path")
+        if Path(p).name in dashboard_browse.MANIFESTS
+    ]
+    return dict(
+        **result,
+        packages=[row["name"] for row in result["items"]],
+        versions={row["name"]: row["versions"] for row in result["items"]},
+        services=sorted({s for row in entries.values() for s in row["services"]}),
+        manifests=manifests,
+        internal=providers,
+    )
 
 
 def service_map(db, root, offset=0):
     if not isinstance(root, str) or type(offset) is not int or offset < 0:
         raise ValueError("Choose a service and a nonnegative offset")
     catalog = Catalog(db)
-    paths = [p for (p,) in db.execute("SELECT path FROM files") if catalog.root(p) == root]
+    paths = [
+        p for (p,) in db.execute("SELECT path FROM files WHERE path NOT GLOB '@*'") if catalog.root(p) == root
+    ]
     if not paths:
         raise ValueError("Service unavailable. Reload the catalog.")
-    providers, consumers = insights.endpoints(db, catalog)
+    result = insights.architecture(db, "services", root, 0, 1, expanded=True)
+    unit = result["items"][0]
+    external = [
+        dict(path=p, line=line, target=dst)
+        for p, line, dst in db.execute(
+            "SELECT path,line,dst FROM edges WHERE dst GLOB 'url:*' ORDER BY path,line"
+        )
+        if catalog.root(p) == root
+    ]
 
-    def neighbors(first, second):
-        found = {}
-        for contract, endpoints in first.items():
-            if root in endpoints:
-                for peer, name in second.get(contract, {}).items():
-                    if peer != root:
-                        found.setdefault(peer, dict(root=peer, service=name, contract=contract))
-        return sorted(found.values(), key=lambda item: (item["service"], item["root"]))
+    def peers(direction):
+        return [dict(peer, service=peer["name"], contract=peer["via"]) for peer in unit[direction]]
 
     return dict(
-        name=catalog.service(paths[0]),
+        name=unit["name"],
         root=root,
-        dependencies=neighbors(consumers, providers),
-        dependents=neighbors(providers, consumers),
+        external=external,
+        entry=unit["path"],
+        dependencies=peers("dependencies"),
+        dependents=peers("dependents"),
         impact=impact.from_paths(db, paths, offset=offset),
     )
+
+
+def services(db, query="", offset=0, status="", sort=""):
+    catalog = Catalog(db)
+    items = []
+    for g in dashboard_browse.coverage(db, catalog)["groups"]:
+        root = g["root"]
+        if (
+            query.casefold() not in (root + " " + g["service"]).casefold()
+            or status == "unowned"
+            and not g["unowned"]
+        ):
+            continue
+        g["identity"] = (
+            "Registry"
+            if root in catalog.declared_paths
+            else "Application name"
+            if root in catalog.applications
+            else "Backstage"
+            if len(catalog.catalog.get(root, ())) == 1
+            else "Inferred"
+        )
+        g["metadata"] = catalog.declared_paths.get(root, {})
+        items.append(g)
+    items.sort(
+        key=lambda g: (-(g["errors"] + g["unowned"]) if sort == "risk" else 0, g["service"], g["root"])
+    )
+    return insights.page(items, offset, 50)

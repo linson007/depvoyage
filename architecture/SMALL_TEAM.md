@@ -83,6 +83,10 @@ depvoyage team-review --workspace shop --json orders/src/pricing.py orders/api.p
 
 In `depvoyage web --workspace shop`, open **Team review**. **Local Changes** groups staged, unstaged and untracked files by active Git checkout. Select up to 100 files and choose **Build review draft**. Use **Reload Git status** after editing or staging files. For a clean checkout or a change already committed, use **Add paths manually** or **Find indexed files**. **Files → Review this change** starts a draft from one file. Workspaces without local Git checkouts also accept pasted paths.
 
+To build a change across views, choose **Add to review** beside files, declarations or cited graph evidence. Use **Review selected** to copy up to 100 paths into the draft form. The selection stays in the current tab for that workspace until you clear it or reload. Clearing the selection leaves paths already copied to the form intact. The sidebar restores recent list filters. Use **Reset** to start over.
+
+In **Files**, choose **Local Git changes** for indexed paths only. Open **Team review** to see unindexed changes as well. **Go to line** in file review uses retained source. Follow the ownership citation to check the matching rule where available.
+
 The file list comes from read-only local `git status`. The report starts from those paths in the last indexed snapshot. DepVoyage follows dependency links, looks up owners and ranks test candidates, then formats the results as Markdown. This works without an LLM or an API key. **Who to involve** shows the owners and source citations for potentially affected services. Refresh the workspace to bring new files and edits into the analysis. A deleted file can still point to evidence in the previous index. Use **Compare branches** for a committed base/head comparison.
 
 Check the suggested tests and any omitted paths before choosing **Edit draft** and **Download Markdown**.

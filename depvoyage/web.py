@@ -17,7 +17,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from depvoyage import (
+    dashboard_browse,
     dashboard_catalog,
+    insights,
     dashboard_search,
     dashboard_views,
     engine,
@@ -84,7 +86,7 @@ def summary(db, path, *, overview=True):
         db,
         """SELECT CASE WHEN instr(path,'/') THEN substr(path,1,instr(path,'/')-1)
         ELSE '.' END AS folder, count(*) files,count(error) errors FROM files GROUP BY folder
-        ORDER BY files DESC,folder LIMIT 101""",
+        ORDER BY files DESC,folder""",
     )
     traces = rows(
         db,
@@ -93,6 +95,7 @@ def summary(db, path, *, overview=True):
     )
     return dict(
         status=status,
+        readiness=dashboard_browse.coverage(db),
         counts=counts,
         folders=services,
         traces=traces,
@@ -340,6 +343,28 @@ class Workspace:
             if action == "find_in_files":
                 engine.require_current_index(db)
                 return dashboard_search.find(db, **args)
+            if action == "browse":
+                changed = set()
+                warning = None
+                if isinstance(args.get("filters"), dict) and args["filters"].get("status") == "changed":
+                    if key not in self.repos:
+                        raise ValueError("Choose a managed Git workspace.")
+                    engine.require_current_index(db)
+                    repos = dashboard_views.local_changes(db, Path(self.repos[key]), collect=changed)[
+                        "repositories"
+                    ]
+                    if not repos or any(r.get("error") for r in repos):
+                        warning = "Git status unavailable for some or all checkouts. Check Local Changes in Team review."
+                return dict(dashboard_browse.browse(db, LINKS, changed=changed, **args), warning=warning)
+            if action == "components":
+                section = args.get("section", "architecture")
+                if section not in ("architecture", "services", "folders", "files", "guide"):
+                    raise ValueError("Choose an architecture level.")
+                return insights.architecture(
+                    db, section, args.get("query", ""), args.get("offset", 0), 20, expanded=True
+                )
+            if action == "services":
+                return dashboard_views.services(db, **args)
             if action == "local_changes":
                 if key not in self.repos:
                     raise ValueError("Select a managed local workspace to see Git changes.")

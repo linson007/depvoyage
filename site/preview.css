@@ -43,3 +43,12 @@ nav small { margin-top: 12px; }
 #draft select { display: block; width: 100%; margin-top: 6px; }
 body[data-enterprise] .panel > .link + .link { margin-left: 8px; }
 body[data-enterprise] .publication-list code { overflow-wrap: anywhere; }
+@media (min-width: 601px) {
+  .canvas:not(.large) svg { height: clamp(205px, 33vh, 305px); }
+  .coverage { margin-top: 6px; padding-block: 4px; }
+}
+.coverage > div:first-child { flex: 1 1 160px; }
+@media (min-width: 601px) and (max-width: 950px) {
+  .grid > .panel { padding-block: 12px; }
+  .canvas:not(.large) svg { height: 205px; }
+}
