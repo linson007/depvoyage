@@ -295,9 +295,19 @@ The browser opens a private loopback link. Keep the terminal running. If the bro
 
 [![Local DepVoyage dashboard showing the Commerce order cancellation route, message topic, two consumers and their external calls](architecture/dashboard.png)](architecture/dashboard.png)
 
-Select the screenshot to view it at full size. The **Overview** shows a sample of connections. Use **Dependency graph** to filter by node, file path or relationship. **API & events** lists routes, schemas, RPCs and topics. Open **Code search** with **Ctrl+K** or **⌘K**. The dashboard also handles **Ctrl+Shift+F** or **⌘⇧F** when the browser passes the shortcut through.
+Select the screenshot to view it at full size. The **Overview** shows a sample of connections. Use **Dependency graph** to filter by node, file path or relationship. Open **Code search** with **Ctrl+K** or **⌘K**. The dashboard also handles **Ctrl+Shift+F** or **⌘⇧F** when the browser passes the shortcut through.
 
 **Privacy** The dashboard runs locally for one trusted user. Anyone with the private link can index and search files readable by your account. Never forward the port or share the link. The dashboard enables source retention for code search. It stores its private SQLite indexes and folder list in `~/.depvoyage/dashboard` unless you set `--home`. Removing a folder from the list keeps both the original files and the saved index. The MCP configuration grants access to the whole selected index. Use the [gateway](GATEWAY.md) for shared access.
+
+### Browse APIs and events
+
+Open **API & events** in your [local dashboard](#open-the-local-dashboard) or the [Commerce demo](https://linson007.github.io/depvoyage/dashboard.html?view=api). In **Exposed APIs**, expand `POST /v1/orders/cancel` to open its handler. Choose **Outbound calls** for the warehouse and carrier destinations. In **Message topics**, expand `order.cancelled` to see the publisher and both consumers. **gRPC** shows indexed RPC declarations, handlers and callers. **Schemas** shows indexed OpenAPI, Avro and protobuf fields.
+
+Filter by **Repository** in a Git workspace, or **Source folder** in the Commerce demo and other non-Git workspaces. Search by route, destination, topic, symbol or source path. The HTTP views also filter by method. Turn on **Include test code** when you want test classes and fixtures in the results. Each operation shows up to 12 source locations at a time. Use the filters to find other locations on busy routes or topics. The results reflect static index evidence and parser coverage. Outbound calls can target another service in the same workspace, and topics can share a name across environments. The catalog is a read-only view of indexed evidence.
+
+[![Message topic expanded to show the Commerce publisher and two consumers](architecture/api-events.png)](architecture/api-events.png)
+
+Restart `depvoyage web` after upgrading. The catalog reads the existing index.
 
 ### Find text in indexed files
 

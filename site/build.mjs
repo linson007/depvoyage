@@ -258,6 +258,9 @@ for (const [url, label, title, frame, guide] of demos) {
   const tabs = demos.map(([path, name]) =>
     `<a href="${path}"${path === url ? ' aria-current="page"' : ""}>${name}</a>`).join("");
   search.push([title, "Interactive dashboard · Commerce demo", url]);
+  if (url !== "review-portal.html") {
+    search.push(["API & events", "Exposed APIs, outbound calls and message topics · " + title, url + "?view=api"]);
+  }
   output.set(url, layout(common, {url, title, description: `Explore the ${title} with synthetic data from the read-only Commerce sample.`}, `
     <main id="main" class="demo-page">
       <div class="demo-bar"><h1>Commerce demo<span class="demo-context"> · ${title}</span></h1>

@@ -2,6 +2,8 @@
 
 Start with the native SQLite index. All examples work without Graphify or Repowise unless they explicitly select an export. Use separate private databases for independent source roots and deployment environments. Format 35 requires reindexing and rebuilding old replicas.
 
+For a visual starting point, open [API & events](../README.md#browse-apis-and-events) in the private dashboard. Repository filters scope the source evidence, so filtering a topic to one checkout can hide publishers or consumers elsewhere. Use the full workspace and verify the indexed broker and environment when tracing a topic across services.
+
 ## Coverage by workflow
 
 | Workflow | Independent DepVoyage capabilities | Optional evidence and limits |

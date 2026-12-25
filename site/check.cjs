@@ -122,13 +122,21 @@ const { chromium } = require("playwright-core"),
     await checkEnterprise(page, base);
     await page.goto(base);
     assert.equal(await page.locator(".hero .secondary").getAttribute("href"), "dashboard.html");
-    for (const [view, title] of [["files", "Files"], ["impact", "Impact analysis"], ["traces", "Incidents"]]) {
+    for (const [view, title] of [["files", "Files"], ["api", "API & events"], ["impact", "Impact analysis"], ["traces", "Incidents"]]) {
       await page.click(`#review a[href="dashboard.html?view=${view}"]`);
       await page.waitForURL(`**/dashboard.html?view=${view}`);
       const frame = page.frameLocator(".demo-page iframe");
       assert.equal(await frame.locator("h1").innerText(), title);
       await page.goBack();
     }
+    await page.click(".search");
+    await page.fill("dialog input", "outbound calls");
+    await page.locator('.results a[href="dashboard.html?view=api"]').waitFor();
+    await page.locator('.results a[href="enterprise-dashboard.html?view=api"]').waitFor();
+    assert.equal(await page.locator('.results a[href="review-portal.html?view=api"]').count(), 0);
+    await page.locator('.results a[href="dashboard.html?view=api"]').click();
+    await page.waitForURL("**/dashboard.html?view=api");
+    await page.goto(base);
     await page.click('#dashboard a[href="docs.html#open-the-local-dashboard"]');
     await page.waitForURL("**/docs.html#open-the-local-dashboard");
     assert.equal(await page.title(), "DepVoyage");
@@ -336,10 +344,39 @@ async function checkDemo(page) {
     await route("links");
     await click('[data-zoom="0.75"]');
     await route("api");
-    await click("details summary");
-    await click("details[open] [data-file]");
-    await demo.locator(".file-review mark").first().waitFor();
+    await demo.locator("#catalog-title").getByText("Exposed APIs").waitFor();
+    await click('.catalog-operation[data-method="POST"] summary');
+    await click('.catalog-operation[open] [data-file="orders/api.py"]');
+    await demo.locator(".file-review mark").getByText(/@app.post/).waitFor();
     await click("#close");
+    await click('[data-catalog-section="outbound"]');
+    await demo.locator(".catalog-operation summary").getByText("https://wms.example/release").waitFor();
+    assert.equal(await demo.locator(".catalog-operation").count(), 2);
+    await demo.locator('#catalog-filter [name=method]').selectOption("GET");
+    await demo.locator(".catalog-status").getByText("No matches", {exact:true}).waitFor();
+    await click("[data-catalog-reset]");
+    await click('[data-catalog-section="topics"]');
+    await demo.locator("#catalog-filter input[type=search]").fill("order.cancelled");
+    await click("#catalog-filter button.primary");
+    await demo.locator(".catalog-count").getByText("3 sources", {exact:true}).waitFor();
+    await click(".catalog-operation summary");
+    assert.deepEqual(await demo.locator(".catalog-evidence-role").allTextContents(), ["Publisher", "Consumer", "Consumer"]);
+    await demo.locator('#catalog-filter [name=scope]').selectOption("@warehouse");
+    await demo.locator(".catalog-count").getByText("1 source", {exact:true}).waitFor();
+    await click(".catalog-operation summary");
+    await click('.catalog-operation [data-file="warehouse/release.py"]');
+    await demo.locator(".file-review mark").getByText(/@broker.subscriber/).waitFor();
+    await click("#close");
+    await demo.getByLabel("Include test code").check();
+    await demo.locator(".catalog-count").getByText("1 source", {exact:true}).waitFor();
+    assert.equal(await demo.getByLabel("Include test code").isChecked(), true);
+    await click("[data-catalog-reset]");
+    for (const [id, title] of [["rpc", "gRPC"], ["schemas", "Schemas"]]) {
+      await click(`[data-catalog-section="${id}"]`);
+      await demo.getByRole("heading", {name: title, exact:true}).waitFor();
+      await demo.locator(".catalog-status").getByText("No matches", {exact:true}).waitFor();
+    }
+    assert.ok(await demo.locator("body").evaluate(b => b.scrollWidth <= b.clientWidth + 1));
     await route("review");
     await click("#draft button");
     await demo.locator("#results pre").getByText(/Team change review/).first().waitFor();
@@ -425,6 +462,11 @@ async function checkEnterprise(page, base) {
     await fits();
     await click('[data-page="services"]:visible');
     await frame.locator('[data-service="orders/"]').waitFor();
+    await page.goto(base + "enterprise-dashboard.html?view=api");
+    await frame.getByRole("heading", {name:"Exposed APIs", exact:true}).waitFor();
+    await click('[data-catalog-section="topics"]');
+    await frame.locator(".catalog-count").getByText("3 sources", {exact:true}).waitFor();
+    await fits();
     await page.goto(base + "enterprise-dashboard.html?view=review");
     await click("#onlyPending");
     assert.equal(await frame.locator('[data-pending]:visible').count(), 2);

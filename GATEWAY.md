@@ -10,7 +10,7 @@ To require both a trusted Unix account and a signed access token, see [federated
 
 Import [Graphify and Repowise exports](architecture/PROVIDERS.md#use-existing-exports) as the database operator. Agents behind the gateway can use `provider_status`, `explore_dependencies`, `provider_evidence` and `plan_business_change` against the resulting snapshot. A relationship needs both its source and peer files in the caller’s scope. If one side is absent, the agent cannot retrieve that link by its evidence key.
 
-Keep [live provider queries](architecture/PROVIDERS.md#live-lookups) and dashboard generation under operator control. Neither command authenticates against the socket. A generated HTML file contains the evidence visible when it was created. Revoking a grant cannot retract a copy already shared.
+Keep [live provider queries](architecture/PROVIDERS.md#live-lookups) and dashboard generation under operator control. Neither command authenticates against the socket. The private dashboard's repository filters, including **API & events**, work within the entire index opened by the operator. Gateway grants govern gateway sessions. A generated HTML file contains the evidence visible when it was created. Revoking a grant cannot retract a copy already shared.
 
 ## Try it under your own account
 

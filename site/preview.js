@@ -94,8 +94,22 @@ window.commercePreview = (() => {
       case "freshness": return data.release.freshness;
       case "governance_status": return data.release.policy;
       case "links":
-      case "api":
-        return data[action].filter(e => includes([e.source, e.relation, e.target, e.path].join(" "), value));
+        return data.links.filter(e => includes([e.source, e.relation, e.target, e.path].join(" "), value));
+      case "api": {
+        const {kind = "exposed", method = "", scope = null, tests = false, offset = 0} = args;
+        const {sections, methods, scopes, scope_label, page_size, citations} = data.api;
+        const tokens = (args.query || "").toLowerCase().trim().split(/\s+/).filter(Boolean);
+        const items = [];
+        for (const item of sections[kind]) {
+          if (method && item.method !== method) continue;
+          const evidence = item.evidence.filter(e =>
+            (scope === null || e.scope === scope) && (tests || !e.test) &&
+            tokens.every(t => `${item.method} ${item.name} ${e.search}`.toLowerCase().includes(t)));
+          if (evidence.length) items.push({...item, total: evidence.length, evidence: evidence.slice(0, citations)});
+        }
+        return {methods, scopes, scope_label, items: items.slice(offset, offset + page_size),
+          total: items.length, next_offset: offset + page_size < items.length ? offset + page_size : null};
+      }
       case "expand_node": return data.nodes[args.node];
       case "list_symbols": return {items: data.symbols.filter(s => matches(s.name) && (!args.path || args.path === s.path))};
       case "list_files": {

@@ -1049,6 +1049,82 @@ function freshnessPage(data) {
       badge(data.repositories.length + " repositories") + badge(gaps + " need attention", gaps ? "bad" : "good"));
 }
 
+const catalogSections = {
+  exposed: ["Exposed APIs", "Browse route handlers, OpenAPI operations and GraphQL fields."],
+  outbound: ["Outbound calls", "Browse destinations called by indexed code, including other services in this workspace."],
+  topics: ["Message topics", "Expand a topic to see its publishers and consumers."],
+  rpc: ["gRPC", "Browse protobuf RPCs, handlers and callers."],
+  schemas: ["Schemas", "Browse indexed OpenAPI, Avro and protobuf fields by schema."],
+};
+
+function apiCatalogPage(data, filters, offset) {
+  const kind = filters.kind || "exposed";
+  const [title, hint] = catalogSections[kind];
+  const verbs = kind === "exposed" || kind === "outbound";
+  const options = (choices, selected) => choices.map(([value, label]) =>
+    `<option value="${esc(value)}"${value === selected ? " selected" : ""}>${esc(label)}</option>`).join("");
+  const tabs = Object.entries(catalogSections).map(([id, [label]]) =>
+    `<button type="button" data-catalog-section="${id}" aria-pressed="${id === kind}">${label}</button>`).join("");
+  const scopeLabel = data.scope_label === "Repository" ? "All repositories" : "All folders";
+  // The empty scope is meaningful for files outside any checkout. Reserve a
+  // distinct value for "all" and prefix every indexed option.
+  const scopes = options([["", scopeLabel], ...data.scopes.map(([id, name]) => ["@" + id, name])],
+    filters.scope == null ? "" : "@" + filters.scope);
+  const methods = options([["", "All methods"], ...data.methods.map(m => [m, m])], filters.method || "");
+  const controls = `<form id="catalog-filter">
+    <label class="catalog-search">Search <input type="search" name="query" maxlength="250"
+      placeholder="${kind === "topics" ? "Topic, file or symbol" : "Path, destination or symbol"}" value="${esc(filters.query || "")}"></label>
+    <label>${data.scope_label}<select name="scope" aria-label="${esc(data.scope_label)}">${scopes}</select></label>
+    ${verbs ? `<label>HTTP method <select name="method" aria-label="HTTP method">${methods}</select></label>` : ""}
+    <button class="primary">Apply filters</button>
+    <label class="catalog-tests"><input type="checkbox" name="tests"${filters.tests ? " checked" : ""}> Include test code</label>
+    ${filters.query || filters.scope != null || filters.method || filters.tests
+      ? '<button type="button" class="link" data-catalog-reset>Clear filters</button>' : ""}
+  </form>`;
+  let lastSection;
+  const rows = data.items.map(item => {
+    const section = item.section && item.section !== lastSection ? `<h3>${esc(item.section)}</h3>` : "";
+    lastSection = item.section;
+    const evidence = item.evidence.map(e => `<li>
+      <div class="catalog-evidence-role">${esc(e.role)}${e.test ? badge("Test") : ""}</div>
+      <div>${citation(e)} <code>${esc(e.symbol)}</code></div>
+    </li>`).join("");
+    return section + `<details class="catalog-operation" data-method="${esc(item.method)}">
+      <summary>${item.method ? `<span class="catalog-method">${esc(item.method)}</span>` : ""}
+        <code>${esc(item.name)}</code><span class="catalog-count">${item.total} ${item.total === 1 ? "source" : "sources"}</span>
+      </summary>
+      <ul class="catalog-evidence">${evidence}</ul>
+      ${item.total > item.evidence.length ? "<p>Showing the first " + item.evidence.length +
+        " source locations. Filter by repository, path or symbol to find others.</p>" : ""}
+    </details>`;
+  }).join("");
+  let count = "No matches";
+  if (data.items.length) {
+    count = offset || data.next_offset != null
+      ? `Showing ${offset + 1}–${offset + data.items.length} of ${data.total}`
+      : `${data.total} ${data.total === 1 ? "result" : "results"}`;
+  }
+  return `<section class="panel catalog" aria-labelledby="catalog-title">
+    <div class="catalog-sections" role="group" aria-label="Catalog category">${tabs}</div>
+    <h2 id="catalog-title">${title}</h2>
+    <p>${hint}</p>
+    ${controls}
+    <p class="catalog-status" role="status">${count}</p>
+    <div class="catalog-operations">${rows || "<p>Nothing indexed in this category matches these filters.</p>"}</div>
+    ${pager(offset, data.next_offset, 25)}
+  </section>`;
+}
+
+function catalogFilters(form) {
+  return {
+    kind: currentFilter.kind || "exposed",
+    query: form.elements.query.value.trim(),
+    scope: form.elements.scope.value ? form.elements.scope.value.slice(1) : null,
+    method: form.elements.method?.value || "",
+    tests: form.elements.tests.checked,
+  };
+}
+
 const backToList = title => `<button class="link" data-list>← ${title}</button>`;
 let currentFilter = "", currentDetail = false, currentOffset = 0, listPosition;
 const searchHistory = new Map();
@@ -1228,7 +1304,7 @@ async function render(id = "home", filter = "", offset = 0, detail = false) {
     home: info.enterprise ? "Check repository publications and owner verification before release." : "Explore your services, dependencies and index health.",
     links:
       "Drag to pan, zoom with + and −, or select a node to inspect its connections.",
-    api: "Inspect HTTP calls, endpoints, schemas, RPCs and message topics.",
+    api: "Explore interfaces and integrations found in the indexed source.",
     search: "Find text across the retained source in this workspace.",
     impact:
       "Describe a change to find affected teams, files and external systems.",
@@ -1237,31 +1313,23 @@ async function render(id = "home", filter = "", offset = 0, detail = false) {
     tools: "Connect local exports and coding agents.",
   };
   let body = "";
-  if (["home", "links", "api"].includes(id)) {
-    const items = await api(id === "api" ? "api" : "links", {}, filter);
+  if (id === "api") {
+    const filters = filter || {};
+    const data = await api("api", {...filters, offset});
     if (serial !== token) return;
-    body =
-      id === "home"
-        ? (info.enterprise ? await organization(items) : overview(items))
-        : panel(
-            id === "api" ? "API catalog" : "Find connections",
-            form(
-              "filter",
-              prompt(
-                "query",
-                "Filter by node, path or relation",
-                filter,
-                false,
-              ),
-              "Filter",
-            ) +
-              (filter ? jump(id, "Clear filter") : "") +
-              (id === "links" && items.length ? graph(items, true) : "") +
-              (items.length > 200
-                ? note("Showing 200 results. Filter to narrow the list.")
-                : "") +
-              edges(items),
-          );
+    body = apiCatalogPage(data, filters, offset);
+  }
+  if (id === "home" || id === "links") {
+    const items = await api("links", {}, filter);
+    if (serial !== token) return;
+    body = id === "home"
+      ? (info.enterprise ? await organization(items) : overview(items))
+      : panel("Find connections",
+          form("filter", prompt("query", "Filter by node, path or relation", filter, false), "Filter") +
+          (filter ? jump(id, "Clear filter") : "") +
+          (items.length ? graph(items, true) : "") +
+          (items.length > 200 ? note("Showing 200 results. Filter to narrow the list.") : "") +
+          edges(items));
   }
   if (id === "links" && !preview)
     body =
@@ -1374,6 +1442,9 @@ async function render(id = "home", filter = "", offset = 0, detail = false) {
   if (pathFields) {
     for (const [name,value] of pathFields) $("#path").elements.namedItem(name).value = value;
   }
+  if (id === "api") $("#catalog-filter").onchange = e => {
+    if (e.target.name !== "query") e.currentTarget.requestSubmit();
+  };
   if ($("#compare select")) {
     $("#swap").onclick = () => {
       const base = $("#compare [name=base]"), head = $("#compare [name=head]");
@@ -1512,6 +1583,20 @@ document.onclick = async (e) => {
       else $("#draft").requestSubmit();
       return;
     }
+    if (d.catalogSection) {
+      const filters = catalogFilters($("#catalog-filter"));
+      if (filters.kind !== d.catalogSection) {
+        await render("api", {...filters, kind: d.catalogSection, method: ""});
+        $(`[data-catalog-section="${d.catalogSection}"]`)?.focus({preventScroll: true});
+      }
+      return;
+    }
+    if ("catalogReset" in d) {
+      const kind = currentFilter.kind;
+      await render("api", {kind});
+      $("#catalog-filter [name=query]")?.focus({preventScroll: true});
+      return;
+    }
     if (d.page) await render(d.page);
     if ("list" in d) await render(page, listPosition?.filter, listPosition?.offset);
     if (d.endpoint) {
@@ -1541,7 +1626,7 @@ document.onclick = async (e) => {
     if ("folder" in d) await render("files", {folder: d.folder});
     if ("status" in d) await render("files", {status: d.status});
     if ("file" in d) {
-      const showSource = b.closest(".test-details, .source-pages") || Number(d.line) > 1;
+      const showSource = b.closest(".test-details, .source-pages, .catalog-evidence") || Number(d.line) > 1;
       const line = Number(d.line || 1), offset = Number(d.start || 0);
       const review = await api("file_review", {path: d.file, line, offset, digest: d.digest || null});
       if (token !== serial) return;
@@ -1702,6 +1787,14 @@ document.onsubmit = async (e) => {
       } else await checkFiles(paths);
     }
     if (id === "files") await render("files", Object.fromEntries(Object.entries(a).filter(([,v]) => v.trim())));
+    if (id === "catalog-filter") {
+      const focused = document.activeElement?.name;
+      await render("api", catalogFilters(f));
+      if (page === "api") {
+        const field = $("#catalog-filter")?.elements.namedItem(focused || "query");
+        field?.focus({preventScroll: true});
+      }
+    }
     if (id === "filter") await render(page, a.query, 0, currentDetail);
     if (id === "compare") {
       const r = await api("compare",a);
@@ -1758,7 +1851,7 @@ document.onsubmit = async (e) => {
       );
     }
   } catch (err) {
-    if (request === requestId && (token === serial || ["filter","files","import"].includes(id))) fail(err);
+    if (request === requestId && (token === serial || ["filter","files","import","catalog-filter"].includes(id))) fail(err);
   } finally {
     btn.disabled = false;
     btn.textContent = old;
