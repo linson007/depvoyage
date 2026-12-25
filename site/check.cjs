@@ -380,19 +380,28 @@ async function checkDemo(page) {
     }
     assert.ok(await demo.locator("body").evaluate(b => b.scrollWidth <= b.clientWidth + 1));
     await route("review");
-    await click("#draft button");
-    await demo.locator("#results pre").getByText(/Team change review/).first().waitFor();
-    assert.equal(await demo.locator("#saveReview, #loadNotes, #draft [name=manifest]").count(), 0);
+    await demo.getByRole("button", {name:"Build review draft", exact:true}).click();
+    const summary = demo.getByRole("heading", {name:"Change review summary", exact:true});
+    await summary.waitFor();
+    assert.equal(await summary.evaluate(h => h === document.activeElement), true);
+    await demo.getByRole("heading", {name:"Who to involve", exact:true}).waitFor();
+    await demo.locator(".review-findings").getByText("team:shop/warehouse", {exact:true}).waitFor();
+    // The sample offers precomputed file sets. Arbitrary indexed-file search requires a private workspace.
+    assert.equal(await demo.locator("#saveReview, #markdown, #review-file-search, #loadNotes, #draft [name=manifest]").count(), 0);
     assert.ok(await demo.locator("body").evaluate(b => b.scrollWidth <= b.clientWidth + 1));
     if (process.env.DEMO_SHOTS) await page.screenshot({path: `/tmp/depvoyage-review-${width}.png`});
+    await demo.getByRole("button", {name:"Preview draft", exact:true}).click();
+    await demo.locator("#team-markdown pre").getByText(/Team change review/).waitFor();
     await click('#results [data-file="warehouse/release.py"]');
     await demo.locator(".file-review mark").first().waitFor();
     await click("dialog [data-draft-path]");
-    await demo.locator("#results pre").first().waitFor();
-    assert.equal(await demo.locator("#draft select").inputValue(), "warehouse/release.py");
-    await demo.locator("#draft select").selectOption({label:"orders/api.py + shipping/listener.py"});
+    await demo.locator("#team-review-output > .panel > p").getByText("warehouse", {exact:true}).waitFor();
+    const paths = demo.getByLabel("Sample changed files", {exact:true});
+    assert.equal(await paths.inputValue(), "warehouse/release.py");
+    await paths.selectOption({label:"orders/api.py + shipping/listener.py"});
+    await demo.locator("#previousReview").getByText(/File selection changed/).waitFor();
     await click("#draft button");
-    assert.match(await demo.locator("#results").innerText(), /Changed services .*orders, shipping/);
+    await demo.locator("#team-review-output").getByText("orders, shipping", {exact:true}).waitFor();
     await route("impact");
     await click("#impact button");
     await demo.locator("#results .bad").first().waitFor();

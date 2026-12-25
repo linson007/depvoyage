@@ -959,17 +959,27 @@ function operatorReview(data) {
 }
 
 function draftForm() {
-  const shared = info.enterprise;
+  if (!info.enterprise) return panel("Choose changed files", form("draft", `
+    <label for="review-paths">${preview ? "Sample changed files" : "Changed files"}</label>
+    <textarea id="review-paths" name="paths" rows="2" required spellcheck="false"
+      aria-describedby="${preview ? "draft-error" : "draft-hint draft-error"}">${key === "demo" ? "orders/api.py" : ""}</textarea>
+    ${preview ? "" : '<p id="draft-hint">Paste workspace-relative paths, one per line, or find indexed files below.</p>'}`,
+    "Build review draft") + '<p id="draft-error" role="alert"></p>' +
+    (preview ? "" : `<details class="review-file-picker">
+      <summary>Find indexed files</summary>
+      ${form("review-file-search", '<label>File name or path <input type="search" name="query" required></label>', "Find files")}
+      <p id="review-file-status" role="status"></p><ul id="review-file-matches"></ul>
+    </details>`) + '<p id="draft-status" role="status"></p>');
+
   const fields = `<label>${preview ? "Commerce sample" : "Indexed paths · one per line"}
     <textarea name="paths" rows="2" required placeholder="orders/api.py">${key === "demo" ? "orders/api.py" : ""}</textarea></label>` +
-    (shared && preview ? "<p>Using the sample staging release and its expected revisions.</p>" : shared ? `<label>Expected revisions · JSON
+    (preview ? "<p>Using the sample staging release and its expected revisions.</p>" : `<label>Expected revisions · JSON
       <textarea name="manifest" required rows="5" spellcheck="false"
         placeholder='{"environment":"","max_sync_age_seconds":3600,"repositories":{"orders":"…"}}'></textarea></label>
       <label>Load a release plan <input type="file" id="planFile" accept=".json"></label>
-      <p>Paste or load an independent release plan. The report includes every repository on this host.</p>` : "");
-  return panel(shared ? "Check a release plan" : "Review a change",
-    form("draft", fields, shared ? "Check coverage" : "Build review"),
-    shared ? jump("freshness", "Inspect publications") : jump("files", "Find paths"));
+      <p>Paste or load an independent release plan. The report includes every repository on this host.</p>`);
+  return panel("Check a release plan", form("draft", fields, "Check coverage"),
+    jump("freshness", "Inspect publications"));
 }
 
 function publicationPanel(p) {
@@ -1051,7 +1061,7 @@ function wireTracker(report) {
   };
 }
 
-function showDraft({report, markdown}) {
+function showEnterpriseDraft({report, markdown}) {
   const r = report.impact, p = report.publication;
   const metrics = [[report.paths.length,"Paths"], [r.totals.services,"Other services"],
     [r.totals.teams,"Teams"], [r.tests?.candidates.length || 0,"Suggested tests"]];
@@ -1069,32 +1079,202 @@ function showDraft({report, markdown}) {
     panel("Markdown draft", (preview ? "<pre>" + esc(markdown) + "</pre>" :
       '<p>Check the audience before sharing. Edits stay here until you download the draft.</p><textarea id="markdown" aria-label="Markdown draft" rows="12"></textarea>'),
       preview ? "" : '<button id="saveReview">Download Markdown</button>');
-  if (!preview) {
-    const lines = markdown.split("\n");
-    const choices = lines.flatMap((text, index) => /^- (?:\[ \] )?`/.test(text)
-      ? [`<label><input type="checkbox" data-cite="${index}" checked> ${esc(text.slice(2))}</label>`] : []);
-    const editor = $("#markdown");
-    if (choices.length) {
-      editor.insertAdjacentHTML("beforebegin", `<details class="draft-choices">
-        <summary>Choose citations and tests</summary>${choices.join("")}
-        <button id="applyDraft">Regenerate from selection</button></details>`);
-      let previous = markdown;
-      $("#applyDraft").onclick = () => {
-        if (editor.value !== previous && !confirm("Replace manual edits with the selected evidence?")) return;
-        const omitted = new Set([...document.querySelectorAll("[data-cite]:not(:checked)")].map(el => Number(el.dataset.cite)));
-        previous = lines.filter((line,i) => !omitted.has(i)).join("\n") +
-          (omitted.size ? "\n\nSome citations or test suggestions were omitted by the reviewer." : "");
-        editor.value = previous;
-      };
-    }
-    editor.value = markdown;
-    $("#saveReview").onclick = () => download("change-review.md", $("#markdown").value);
-  }
+  if (!preview) wireDraftEditor(markdown);
   if (p) $("#issuesOnly").onchange = e => {
     for (const row of document.querySelectorAll('[data-issue="false"]')) row.hidden = e.target.checked;
   };
   if (track) wireTracker(report);
   $(".review-counts").scrollIntoView({block:"nearest"});
+}
+
+function wireDraftEditor(markdown) {
+  const lines = markdown.split("\n");
+  const choices = lines.flatMap((text, index) => /^- (?:\[ \] )?`/.test(text)
+    ? [`<label><input type="checkbox" data-cite="${index}" checked> ${esc(text.slice(2))}</label>`] : []);
+  const editor = $("#markdown");
+  if (choices.length) {
+    editor.insertAdjacentHTML("beforebegin", `<details class="draft-choices">
+      <summary>Choose citations and tests</summary>${choices.join("")}
+      <button id="applyDraft">Regenerate from selection</button></details>`);
+    let previous = markdown;
+    $("#applyDraft").onclick = () => {
+      if (editor.value !== previous && !confirm("Replace manual edits with the selected evidence?")) return;
+      const omitted = new Set([...document.querySelectorAll("[data-cite]:not(:checked)")].map(el => Number(el.dataset.cite)));
+      previous = lines.filter((line,i) => !omitted.has(i)).join("\n") +
+        (omitted.size ? "\n\nSome citations or test suggestions were omitted by the reviewer." : "");
+      editor.value = previous;
+    };
+  }
+  editor.defaultValue = editor.value = markdown;
+  $("#saveReview").onclick = () => {
+    download("change-review.md", editor.value);
+    editor.defaultValue = editor.value;
+  };
+}
+
+function showTeamDraft({report, markdown}) {
+  const r = report.impact;
+  const known = report.paths.filter(path => !r.unknown_paths.includes(path));
+  const gapLabels = {
+    depth_limit: "The dependency search reached its depth limit.",
+    edge_limit: "The dependency search reached its link limit.",
+    stale_repository: "A repository snapshot is stale. Check Hub & freshness.",
+    parse_errors: "Some files in the affected services could not be parsed.",
+    unresolved_calls: counted(r.unresolved_calls.total, "call") + " could not be linked across the index.",
+    missing_owners: "Some affected services have no recorded owner.",
+    more_services: "Showing up to 200 affected services. Use Impact analysis for the rest.",
+  };
+  const gaps = report.gaps.filter(gap => gap !== "unknown_start").map(gap => gapLabels[gap] || gap.replaceAll("_", " "));
+  const unknown = r.unknown_paths.length ? `<p>Missing from this index and omitted from the analysis</p>
+    <ul>${r.unknown_paths.map(path => `<li><code>${esc(path)}</code></li>`).join("")}</ul>
+    <button type="button" class="link" id="fixReviewPaths">Edit changed files</button>` : "";
+  const coverage = unknown || gaps.length ? `<section class="notice warn review-coverage">
+    <h3>Check coverage before sharing</h3>${unknown}
+    ${gaps.length ? `<ul>${gaps.map(gap => `<li>${esc(gap)}</li>`).join("")}</ul>` : ""}</section>` : "";
+  const links = evidence => evidence.map(e => `<li>${citation(e)} <small>${
+    e.relation === "consumes" && e.target.startsWith("topic:") ? "Subscribes to " + esc(e.target.slice(6)) :
+      esc(e.relation.replaceAll("_", " "))}</small></li>`).join("");
+  const groups = r.groups.map(g => `<div class="list"><strong>${esc(g.service)}</strong>
+    <small>${esc(g.owners.join(", ") || "No owner recorded")}</small>
+    ${g.evidence.length ? `<ul>${links(g.evidence)}</ul>` : ""}</div>`).join("");
+  const actions = `<div class="review-actions">
+    <button id="openReviewDraft" type="button" class="${preview ? "primary" : ""}">${preview ? "Preview draft" : "Edit draft"}</button>
+    ${preview ? "" : '<button id="saveReview" type="button" class="primary">Download Markdown</button>'}</div>`;
+  $("#results").innerHTML = `<div id="team-review-output">${panel("Change review summary", `
+    <p><strong>${esc(r.changed_services.join(", ") || "Unknown service")}</strong> · ${esc(r.changed_owners.join(", ") || "No owner recorded")}
+    · ${counted(known.length, "indexed file")}</p>
+    <p id="previousReview" class="notice warn" hidden></p>${coverage}
+    <div class="review-findings"><div><h3>Who to involve</h3>
+    ${groups ? '<p>Ask the owners of these potentially affected services to review the cited dependencies.</p>' + groups :
+      '<p>No other services found in this index. Check known callers and related repositories.</p>'}</div>
+    <div>${testList(r.tests || {candidates: []})}</div></div>
+    <details class="review-scope"><summary>Reviewed files and same-service evidence</summary>
+    <ul>${known.map(path => `<li>${fileButton({path}, path)}</li>`).join("")}${links(r.own_service_evidence)}</ul>
+    </details><p>Based on the current index. Missing links can hide dependencies.</p>`, actions)}
+    <details id="team-markdown" class="panel"><summary>Markdown draft</summary>
+    ${preview ? `<pre>${esc(markdown)}</pre>` : `<p>Check citations and remove private details before sharing.</p>
+    <textarea id="markdown" aria-label="Markdown draft" rows="12"></textarea>`}</details></div>`;
+  if (!preview) wireDraftEditor(markdown);
+  $("#openReviewDraft").onclick = () => {
+    const draft = $("#team-markdown");
+    draft.open = true;
+    ($("#markdown") || draft.querySelector("summary")).focus();
+  };
+  if (unknown) $("#fixReviewPaths").onclick = () => $("#review-paths").focus();
+  return $("#team-review-output h2");
+}
+
+const changedPaths = value => [...new Set(value.split(/\r?\n/).filter(path => path.trim()))];
+function editedTeamDraft() {
+  const editor = $("#team-review-output #markdown");
+  return editor && editor.value !== editor.defaultValue;
+}
+
+function setupTeamReview() {
+  const form = $("#draft"), field = form.elements.paths, button = form.querySelector("button");
+  const status = $("#draft-status"), error = $("#draft-error");
+  const selection = () => JSON.stringify(changedPaths(field.value).sort());
+  let reviewed;
+  field.oninput = () => {
+    error.textContent = "";
+    field.removeAttribute("aria-invalid");
+    const stale = reviewed !== undefined && selection() !== reviewed;
+    const previous = $("#previousReview");
+    if (previous) {
+      previous.hidden = !stale;
+      previous.textContent = stale ? "File selection changed. This draft still covers the previous selection." : "";
+    }
+    status.textContent = stale ? "File selection changed. Build a new draft when ready." : "";
+  };
+  form.onsubmit = async e => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (button.disabled) return;
+    const paths = changedPaths(field.value), submitted = selection();
+    if (!paths.length || paths.length > 100) {
+      error.textContent = "Enter 1 to 100 indexed file paths.";
+      field.setAttribute("aria-invalid", "true");
+      field.focus();
+      return;
+    }
+    button.disabled = true;
+    error.textContent = "";
+    status.textContent = "Building review draft…";
+    const current = () => field.isConnected && selection() === submitted;
+    try {
+      const result = await api("change_review", {paths});
+      if (!current()) return;
+      if (result.report.impact.unknown_paths.length === result.report.paths.length) {
+        error.textContent = "No files matched this index. Check the paths or choose indexed files below.";
+        field.setAttribute("aria-invalid", "true");
+        field.focus();
+        status.textContent = "";
+        return;
+      }
+      if (editedTeamDraft() && !confirm("Replace the current draft and discard your edits?")) {
+        status.textContent = "Kept the current draft.";
+        field.focus();
+        return;
+      }
+      const heading = showTeamDraft(result);
+      reviewed = submitted;
+      status.textContent = "Review draft ready.";
+      heading.tabIndex = -1;
+      heading.focus({preventScroll: true});
+      heading.closest(".panel").scrollIntoView({block: "start"});
+    } catch (err) {
+      if (!current()) return;
+      error.textContent = err.message;
+      status.textContent = "";
+      field.focus();
+    } finally {
+      button.disabled = false;
+    }
+  };
+  if (!preview) setupReviewFileSearch(field);
+}
+
+function setupReviewFileSearch(field) {
+  const form = $("#review-file-search"), query = form.elements.query;
+  const status = $("#review-file-status"), matches = $("#review-file-matches");
+  query.oninput = () => {
+    matches.replaceChildren();
+    status.textContent = "";
+  };
+  form.onsubmit = async e => {
+    e.preventDefault();
+    e.stopPropagation();
+    const button = form.querySelector("button"), term = query.value.trim(), limit = 8;
+    if (button.disabled || !term) return;
+    const current = () => query.isConnected && query.value.trim() === term;
+    button.disabled = true;
+    matches.replaceChildren();
+    status.textContent = "Finding indexed files…";
+    try {
+      const {files, total} = await api("list_files", {query: term, limit});
+      if (!current()) return;
+      status.textContent = total === 0 ? "No indexed files match. Try a shorter file name." :
+        total > limit ? `Showing ${limit} of ${total} matches. Narrow the search for more specific results.` : counted(total, "matching file");
+      matches.innerHTML = files.map(file => `<li><button type="button" class="link" data-add-path="${esc(file.path)}">
+        Add <code>${esc(file.path)}</code></button></li>`).join("");
+    } catch (err) {
+      if (current()) status.textContent = err.message;
+    } finally {
+      button.disabled = false;
+    }
+  };
+  matches.onclick = e => {
+    const path = e.target.closest("[data-add-path]")?.dataset.addPath;
+    if (!path) return;
+    const paths = changedPaths(field.value);
+    if (paths.includes(path)) {
+      status.textContent = `${path} is already in Changed files.`;
+      return;
+    }
+    field.value = [...paths, path].join("\n");
+    field.dispatchEvent(new Event("input", {bubbles: true}));
+    status.textContent = `Added ${path} to Changed files.`;
+  };
 }
 
 function freshnessPage(data) {
@@ -1329,7 +1509,15 @@ async function showSearch(args, cursors = [null], moveFocus = false, request = +
   }
 }
 
-async function render(id = "home", filter = "", offset = 0, detail = false) {
+async function render(id = "home", filter = "", offset = 0, detail = false, workspace = key) {
+  if (editedTeamDraft() && !confirm("Leave Team review and discard your edits?")) {
+    project.value = key;
+    return;
+  }
+  if (workspace !== key) {
+    key = workspace;
+    localStorage.project = key;
+  }
   if (!detail) listPosition = null;
   else if ((id === "packages" || id === "services") && !currentDetail)
     listPosition = {filter: currentFilter, offset: currentOffset};
@@ -1361,7 +1549,7 @@ async function render(id = "home", filter = "", offset = 0, detail = false) {
   const demo = key === "demo";
   const descriptions = {
     review: info.enterprise ? "Compare expected revisions, investigate gaps and track consumer migrations." :
-      "Follow callers, verify ownership and prepare a test checklist from the indexed snapshot.",
+      "Prepare a Markdown draft for your pull request with affected teams, source citations and suggested tests.",
     health: "Choose a file to inspect its source, owners, impact and suggested tests.",
     symbols: "Find declarations by name and inspect indexed callers and callees.",
     architecture: "Follow direct links between services or folders. Select a neighbor to change focus.",
@@ -1546,6 +1734,7 @@ async function render(id = "home", filter = "", offset = 0, detail = false) {
   if (preview) preview.prepare(id);
   else followJobs();
   wireGraph();
+  if (id === "review" && !info.enterprise) setupTeamReview();
   if (id === "search") setupSearch($("#search"));
   if (!preview) window.scrollTo(0, 0);
 }
@@ -1554,11 +1743,12 @@ function fail(err) {
   $("#error").scrollIntoView();
 }
 async function select(k) {
-  key = k;
-  localStorage.project = k;
-  await render();
+  await render("home", "", 0, false, k);
 }
 project.onchange = () => select(project.value).catch(fail);
+if (!preview) window.addEventListener("beforeunload", e => {
+  if (editedTeamDraft()) e.preventDefault();
+});
 document.onkeydown = (e) => {
   if (e.isComposing) return;
   const shortcut = (e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === "k" || e.shiftKey && e.key.toLowerCase() === "f");
@@ -1582,6 +1772,7 @@ let lastPaths, requestId = 0;
 document.addEventListener("input", (e) => {
   const form = e.target.form;
   if (!form || !["search","impact","changed","draft","path"].includes(form.id)) return;
+  if (form.id === "draft" && !info.enterprise) return;
   requestId++;
   $(form.id === "path" ? "#pathResult" : "#results").replaceChildren();
   $("#error").textContent = "";
@@ -1632,10 +1823,12 @@ document.onclick = async (e) => {
       return;
     }
     if (d.draftPath) {
-      await render("review");
+      if (!$("#review-paths")) await render("review");
       if (page !== "review") return;
+      dialog.close();
       const field = $("#draft [name=paths]");
       field.value = d.draftPath;
+      field.dispatchEvent(new Event("input", {bubbles: true}));
       if (info.enterprise && !preview) $("#draft [name=manifest]").focus();
       else $("#draft").requestSubmit();
       return;
@@ -1683,7 +1876,7 @@ document.onclick = async (e) => {
     if ("folder" in d) await render("files", {folder: d.folder});
     if ("status" in d) await render("files", {status: d.status});
     if ("file" in d) {
-      const showSource = b.closest(".test-details, .source-pages, .catalog-evidence") || Number(d.line) > 1;
+      const showSource = b.closest(".test-details, .source-pages, .catalog-evidence, .review-findings") || Number(d.line) > 1;
       const line = Number(d.line || 1), offset = Number(d.start || 0);
       const review = await api("file_review", {path: d.file, line, offset, digest: d.digest || null});
       if (token !== serial) return;
@@ -1826,11 +2019,11 @@ document.onsubmit = async (e) => {
       $("#results").scrollIntoView();
     }
     if (id === "changed" || id === "draft") {
-      const paths = [...new Set(a.paths.split(/\r?\n/).filter((p) => p.trim()))];
+      const paths = changedPaths(a.paths);
       if (!paths.length || paths.length > 100) throw Error("Enter 1 to 100 file paths.");
       if (id === "draft") {
         const result = await api("change_review", {paths, manifest:a.manifest});
-        if (token === serial && request === requestId) showDraft(result);
+        if (token === serial && request === requestId) showEnterpriseDraft(result);
       } else await checkFiles(paths);
     }
     if (id === "files") await render("files", Object.fromEntries(Object.entries(a).filter(([,v]) => v.trim())));

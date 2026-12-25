@@ -18,7 +18,7 @@
 
 Use the demo switcher to see how the same change looks to three people. All data is synthetic. No login, uploads or live services are required.
 
-1. **Developer** — In the [Teams dashboard](https://linson007.github.io/depvoyage/dashboard.html?view=review), build a review for `orders/api.py`. Follow the cancellation event to Shipping and Warehouse.
+1. **Developer** — In the [Teams dashboard](https://linson007.github.io/depvoyage/dashboard.html?view=review), choose **Build review draft** for `orders/api.py`. Follow the cancellation event to Shipping and Warehouse under **Who to involve**, then use **Preview draft** to see the Markdown.
 2. **Release operator** — In the [Enterprise dashboard](https://linson007.github.io/depvoyage/enterprise-dashboard.html), check why the staging release is on hold. Open **Publication details** to see which Warehouse revision is pending. In **Enterprise review**, choose **Check coverage** and filter to repositories needing attention.
 3. **Service owner** — In the [review portal](https://linson007.github.io/depvoyage/review-portal.html), filter the registry by `blocked`. Expand **Migration history** to read the Warehouse decision. In **Incident timeline**, enter 21 September 2026 at 14:13 UTC to see the artifacts observed during the sample incident.
 
@@ -56,7 +56,7 @@ depvoyage team-review --workspace shop orders/src/pricing.py
 depvoyage web --workspace shop
 ```
 
-Open **Team review** to inspect callers in Cart and Support. Select citations and tests, then download the edited draft. Run those tests separately. Check for missing repositories and remove private details before sharing. After edits, run `depvoyage refresh --workspace shop`.
+Open **Team review** and build a draft from your changed files. Use the owner and test sections to inspect callers in Cart and Support and decide what to verify. Select citations and tests, then download the edited draft. Run those tests separately. Check for missing repositories and remove private details before sharing. After edits, run `depvoyage refresh --workspace shop`.
 
 These commands leave agent settings alone. [Connect an assistant](../README.md#connect-a-coding-agent) or [share a portable team.json](SMALL_TEAM.md#share-a-portable-workspace) so colleagues can index their own checkouts.
 

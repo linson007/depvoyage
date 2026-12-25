@@ -81,7 +81,9 @@ depvoyage team-review --workspace shop orders/src/pricing.py
 depvoyage team-review --workspace shop --json orders/src/pricing.py orders/api.py
 ```
 
-In `depvoyage web --workspace shop`, open **Team review** and enter the same paths, one per line. Choose **Build review**, open the caller citations and check suggested tests. Edit the Markdown draft to remove private details and choose **Download Markdown** before leaving the page or changing inputs. The dashboard keeps no saved copy. **Files → Review this change** starts a new draft from one file.
+In `depvoyage web --workspace shop`, open **Team review**. Paste workspace-relative paths into **Changed files**, one per line, or choose **Find indexed files** and add matching paths. Choose **Build review draft**. **Who to involve** shows the owners and source citations for potentially affected services. Check the suggested tests and any omitted paths before choosing **Edit draft** and **Download Markdown**. **Files → Review this change** starts a draft from one file.
+
+Changing the file selection marks the displayed draft as covering the previous selection. A failed build leaves that draft available. When a successful rebuild would replace unsaved edits, the dashboard asks first. Download your draft before leaving if you want to keep it. The dashboard keeps no saved copy. In the Commerce demo, choose a sample file set and use **Preview draft**.
 
 Look for the handler in Orders and caller citations in Cart and Support. Verify field use in source before requesting a migration. Suggested tests are candidates. Run them separately. Inspect unknown paths, missing owners and unresolved calls even if traversal finished. The review only covers the selected index. A checkout omitted at setup can be invisible. Keep drafts private until you have checked the audience.
 

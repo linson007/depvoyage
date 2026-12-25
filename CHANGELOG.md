@@ -1,5 +1,9 @@
 # Project updates
 
+## v0.10.13 · Clearer Team review drafts · 26 December 2026
+
+- [Prepare a Team review](architecture/SMALL_TEAM.md#draft-a-team-review) with an indexed-file picker, affected owners, source citations and suggested tests. Correct omitted files from the coverage summary. The private dashboard keeps the current draft when inputs change or a rebuild fails, and asks before replacing unsaved edits. Try **Preview draft** in the read-only Commerce demo. Restart the dashboard after upgrading. Existing indexes work without migration.
+
 ## v0.10.12 · Documentation and packaging corrections · 26 December 2026
 
 - Clarify [Enterprise setup](architecture/ENTERPRISE.md), [dashboard code search](README.md#find-text-in-indexed-files) and [optional outbound requests](SECURITY.md#optional-outbound-operations). The dashboard shortcut now uses the same **Code search** label as navigation. Restart the dashboard after upgrading to see the label.

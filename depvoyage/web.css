@@ -692,6 +692,31 @@ nav button { margin: 2px 0; padding-block: 8px; }
   font: 13px/1.55 ui-monospace, monospace;
   color: inherit;
 }
+#draft label[for="review-paths"] { color: inherit; font-weight: 600; }
+#review-paths { margin: 0; }
+#draft-hint { margin: 0; }
+#draft-error { color: #a53823; margin: 0; }
+#draft-status:not(:empty), #draft-error:not(:empty) { margin-top: 12px; }
+#draft-status:empty, #review-file-status:empty { margin-top: 0; }
+#review-file-matches:empty { display: none; }
+#review-file-search { justify-content: flex-start; align-items: end; margin: 10px 0; }
+#review-file-search label { flex: 1 1 220px; max-width: 400px; }
+#review-file-search input { display: block; margin-top: 4px; }
+#review-file-matches { padding-left: 18px; margin-block: 8px 0; }
+.review-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+#team-review-output > .panel { scroll-margin-top: 12px; }
+.review-findings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; margin-top: 16px; }
+.review-findings > div { min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 10px; }
+.review-findings h3, .review-coverage h3 { margin: 0; font-size: 15px; }
+.review-findings .list { padding: 10px 0; }
+.review-findings .list:last-child { padding-bottom: 0; }
+.review-findings .list > small { display: block; }
+.review-findings ul, .review-scope ul, .review-coverage ul { margin-block: 6px 0; padding-left: 20px; }
+#team-review-output :is(.review-findings, .review-scope) button.link, #review-file-matches button { text-align: left; max-width: 100%; overflow-wrap: anywhere; }
+#team-review-output h2:focus { outline: none; }
+#team-markdown .draft-choices label { display: block; margin-block: 6px; }
+#team-markdown .draft-choices input { width: auto; }
+.review-coverage p { color: inherit; }
 .review-counts {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -710,6 +735,7 @@ nav button { margin: 2px 0; padding-block: 8px; }
 .publication-list { max-height: 380px; overflow: auto; }
 .publication-list [hidden] { display: none; }
 @media (max-width: 650px) {
+  .review-findings { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .review-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 12px; }
   .review-counts div:nth-child(3) { border: none; }
   .migration { grid-template-columns: minmax(0, 1fr); }

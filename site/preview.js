@@ -220,9 +220,18 @@ window.commercePreview = (() => {
       title.querySelector("h1").after(review);
     }
     if (id === "review") {
-      const select = choices("paths", "Sample change", data.changes.map(c => [c.paths.join("\n"), c.paths.join(" + ")]));
+      const field = document.querySelector("#draft textarea");
+      const select = choices("paths", enterprise ? "Sample change" : "Sample changed files",
+        data.changes.map(c => [c.paths.join("\n"), c.paths.join(" + ")]));
       select.value = "orders/api.py";
-      document.querySelector("#draft textarea").replaceWith(select);
+      if (!enterprise) {
+        select.id = field.id;
+        select.required = true;
+        select.setAttribute("aria-describedby", field.getAttribute("aria-describedby"));
+        select.removeAttribute("aria-label");
+        select.onchange = null;
+      }
+      field.replaceWith(select);
     }
     if (id === "impact") {
       const form = document.querySelector("#impact");

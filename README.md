@@ -214,7 +214,7 @@ depvoyage team-review --workspace shop orders/api.py orders/src/pricing.py
 depvoyage --db graph.sqlite enterprise-review --expect expected.json orders/api.py
 ```
 
-In the [Commerce sample](https://linson007.github.io/depvoyage/dashboard.html?view=review), select **Team review → Build review**. Follow a caller citation and choose **Review this change** to start from that file. In a private dashboard, edit the draft and download Markdown. Open a synchronized hub with `depvoyage web --graph graph.sqlite` for **Enterprise review** and private migration notes. Restart the dashboard after upgrading.
+In the [Commerce sample](https://linson007.github.io/depvoyage/dashboard.html?view=review), choose **Build review draft**. See who to involve, follow their source citations and check the suggested tests. Choose **Preview draft** to see the Markdown. In `depvoyage web --workspace shop`, paste changed paths or choose **Find indexed files**, then use **Edit draft** and **Download Markdown** to prepare a pull request handoff. Open a synchronized hub with `depvoyage web --graph graph.sqlite` for **Enterprise review** and private migration notes. Restart the dashboard after upgrading.
 
 Both commands accept 1–100 indexed paths and print to standard output. Add `--json` for structured results. They read one snapshot, execute no tests and post nothing. Exit zero means the report ran, even with gaps. Check `gaps` and the underlying evidence. The report shows up to 200 other services. For additional results, repeat the paths with `impact_summary --paths PATH` and use `--offset` with the reported next offset. For deleted files or removed contracts use [base and head comparison](architecture/ENTERPRISE.md#report-on-pull-requests).
 
