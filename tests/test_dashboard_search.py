@@ -45,6 +45,21 @@ class DashboardSearchTests(unittest.TestCase):
         self.assertEqual(self.search("Ship", match_case=True)["files"][0]["matches"][0]["count"], 1)
         self.assertEqual(self.search("shipment", whole_words=True)["files"][0]["matches"][0]["count"], 1)
 
+    def test_ranked_and_literal_facets(self):
+        for i in range(27):
+            self.write(f"orders/api{i}.py", "def ship(): pass")
+        self.write("orders/tests/test_api.py", "def test_ship(): ship()")
+        self.write("other/api.py", "def ship(): pass")
+        engine.index(self.db, self.root, code=True)
+        filters = dict(scope="orders",language="Python",service="orders")
+        self.assertEqual(len(self.search("ship",filters=filters)["files"]),25)
+        page = dashboard_search.ranked(self.db, "ship", filters, masks="!test*")
+        self.assertEqual(page["after"],25)
+        other = dashboard_search.ranked(self.db, "ship", filters, masks="!test*", offset=25)
+        self.assertEqual(len(other["matches"]),2)
+        self.assertTrue(all(row["path"].startswith("orders/api") for row in page["matches"]+other["matches"]))
+        self.assertFalse(dashboard_search.ranked(self.db,"ship",dict(filters,owner="nobody"))["matches"])
+
     def test_multiline_retained_source_and_clipping(self):
         file = self.write("app.py", "# filler\n" * 15 + "# before\n# after\n# " + "😀" * 420 + "end\n")
         self.write("package.json", '{\n  "password": "synthetic-test-value"\n}\n')

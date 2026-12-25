@@ -5,7 +5,8 @@ from bisect import bisect_right
 from fnmatch import fnmatchcase
 from itertools import chain, groupby
 
-from depvoyage import context
+from depvoyage import context, dashboard_browse, dashboard_catalog
+from depvoyage.services import Catalog
 
 PAGE_SIZE = 25
 LINE_WIDTH = 400
@@ -124,13 +125,38 @@ def snippet(index, group, offsets, lines):
     return {"line": index + 1, "count": count, "lines": rows, "clipped": clipped}
 
 
-def find(db, query, *, regex=False, match_case=False, whole_words=False, folder="", masks="", after=None):
-    if not context.active(db):
-        raise ValueError("Source search disabled. Index with --code first.")
-    if not isinstance(query, str) or not 0 < len(query) <= 2000 or "\0" in query:
-        raise ValueError("Enter a search of 1 to 2,000 characters.")
-    if any(type(flag) is not bool for flag in (regex, match_case, whole_words)) or regex and whole_words:
-        raise ValueError("Use Whole words with text search.")
+def options(db):
+    import importlib.util
+
+    files = list(dashboard_browse.records(db, Catalog(db)))
+    scopes = dashboard_catalog.Scopes(db)
+    return dict(
+        dashboard_browse.facets(files),
+        scopes=sorted(scopes.labels.items()),
+        label=scopes.label,
+        regex=importlib.util.find_spec("re2") is not None,
+    )
+
+
+def eligible(db, filters):
+    if not filters:
+        return lambda path: True
+    if not isinstance(filters, dict) or not all(
+        k in {"scope", "language", "owner", "service", "role"} and isinstance(v, str)
+        for k, v in filters.items()
+    ):
+        raise ValueError("Choose valid search filters.")
+    scopes = dashboard_catalog.Scopes(db)
+    paths = {
+        f["path"]
+        for f in dashboard_browse.records(db, Catalog(db))
+        if dashboard_browse.matches(f, filters)
+        and ("scope" not in filters or scopes.for_path(f["path"]) == filters["scope"])
+    }
+    return paths.__contains__
+
+
+def directory(folder, masks):
     if not isinstance(folder, str) or not isinstance(masks, str) or max(len(folder), len(masks)) > 1000:
         raise ValueError("Enter an indexed folder and file masks of at most 1,000 characters.")
     folder = folder.strip()
@@ -141,6 +167,50 @@ def find(db, query, *, regex=False, match_case=False, whole_words=False, folder=
         folder = ""
     if folder and any(part in ("", ".", "..") for part in folder.split("/")):
         raise ValueError("Use a folder relative to the workspace root, such as orders or orders/tests.")
+    return folder
+
+
+def ranked(db, query, filters, folder="", masks="", offset=0):
+    """Page filtered chunks in BM25 order, preserving the engine's ranking limit."""
+    if not isinstance(query, str) or not 0 < len(query) <= 2000 or type(offset) is not int or offset < 0:
+        raise ValueError("Choose a valid keyword query and page.")
+    folder = directory(folder, masks)
+    allows = masks_for(masks)
+    selected = eligible(db, filters)
+    result = context.search_code(db, query, limit=500)
+    hits = [
+        hit
+        for hit in result["matches"]
+        if selected(hit["path"])
+        and allows(hit["path"])
+        and (not folder or hit["path"].startswith(folder + "/"))
+    ]
+    end = offset + PAGE_SIZE
+    return dict(
+        matches=hits[offset:end], after=end if end < len(hits) else None, truncated=result["truncated"]
+    )
+
+
+def find(
+    db,
+    query,
+    *,
+    filters=None,
+    regex=False,
+    match_case=False,
+    whole_words=False,
+    folder="",
+    masks="",
+    after=None,
+):
+    if not context.active(db):
+        raise ValueError("Source search disabled. Index with --code first.")
+    if not isinstance(query, str) or not 0 < len(query) <= 2000 or "\0" in query:
+        raise ValueError("Enter a search of 1 to 2,000 characters.")
+    if any(type(flag) is not bool for flag in (regex, match_case, whole_words)) or regex and whole_words:
+        raise ValueError("Use Whole words with text search.")
+    folder = directory(folder, masks)
+    selected = eligible(db, filters)
     if after is not None and (
         not isinstance(after, list)
         or len(after) != 2
@@ -156,7 +226,7 @@ def find(db, query, *, regex=False, match_case=False, whole_words=False, folder=
     groups = []
     size = 0
     for path, digest in retained_paths(db, first, folder):
-        if not allows(path):
+        if not allows(path) or not selected(path):
             continue
         source = retained_source(db, path)
         for index, group, offsets, lines in matching_lines(source, pattern):

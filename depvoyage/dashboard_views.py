@@ -1,6 +1,9 @@
 """Read-only service, package and publication views for the private dashboard."""
 
+import hashlib
 import json
+import os
+import stat
 import subprocess
 from pathlib import Path
 
@@ -59,15 +62,20 @@ def local_changes(db, root, offset=0, *, collect=None):
 
         def visible(path):
             return (only is None or (path.parts[0] if len(path.parts) > 1 else ".") in only) and not (
-                skip.intersection(path.parts[:-1]) or any(
+                skip.intersection(path.parts[:-1])
+                or any(
                     parent != active and parent.is_relative_to(active) and parent in members
                     for parent in (path, *path.parents)
                 )
             )
 
         try:
-            if (directory.resolve() != directory or not directory.is_relative_to(root) or
-                    not (directory / ".git").exists() or worktrees.describe(directory)[0] != group["id"]):
+            if (
+                directory.resolve() != directory
+                or not directory.is_relative_to(root)
+                or not (directory / ".git").exists()
+                or worktrees.describe(directory)[0] != group["id"]
+            ):
                 raise ValueError("Checkout moved")
             for code, filename, previous in worktrees.status(directory):
                 path = active / filename
@@ -86,17 +94,75 @@ def local_changes(db, root, offset=0, *, collect=None):
                 changes.append(change)
                 shown.append(change)
         except (OSError, subprocess.SubprocessError, ValueError):
-            item["error"] = "Could not read Git status for this checkout. Check the checkout or refresh the workspace."
+            item["error"] = (
+                "Could not read Git status for this checkout. Check the checkout or refresh the workspace."
+            )
 
     if shown:
         paths = [change["path"] for change in shown]
         placeholders = ",".join("?" * len(paths))
-        indexed = {path for (path,) in db.execute(f"SELECT path FROM files WHERE path IN ({placeholders})", paths)}
+        indexed = {
+            path for (path,) in db.execute(f"SELECT path FROM files WHERE path IN ({placeholders})", paths)
+        }
         for change in shown:
             change["indexed"] = change["path"] in indexed
-    return {"repositories": repositories, "total": total,
-            "next_offset": offset + limit if offset + limit < total else None,
-            "previous_offset": max(0, offset - limit) if offset else None}
+    return {
+        "repositories": repositories,
+        "total": total,
+        "next_offset": offset + limit if offset + limit < total else None,
+        "previous_offset": max(0, offset - limit) if offset else None,
+    }
+
+
+def review_snapshot(db, root, paths):
+    """Compare only indexed regular files. Reject symlinks at every path component."""
+    from contextlib import ExitStack
+
+    metadata = dict(db.execute("SELECT key,value FROM metadata"))
+    from depvoyage.staging import owner
+
+    active = {g["active"]: g["members"][g["active"]] for g in worktrees.load(db).values() if g["active"]}
+    times = json.loads(metadata.get("checkout_times", "{}"))
+    states = []
+    for path in paths:
+        record = db.execute("SELECT digest FROM files WHERE path=?", (path,)).fetchone()
+        if not record:
+            continue
+        state = "unavailable"
+        parts = path.split("/")
+        if not path.startswith("@") and not set(parts).intersection(("", "..", ".")):
+            try:
+                with ExitStack() as stack:
+                    parent = None
+                    for part in (root, *parts[:-1]):
+                        parent = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+                        stack.callback(os.close, parent)
+                    if stat.S_ISREG(os.stat(parts[-1], dir_fd=parent, follow_symlinks=False).st_mode):
+                        fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+                        with os.fdopen(fd, "rb") as stream:
+                            if stat.S_ISREG(os.fstat(fd).st_mode):
+                                digest = hashlib.sha256()
+                                for chunk in iter(lambda: stream.read(65536), b""):
+                                    digest.update(chunk)
+                                state = "unchanged" if digest.hexdigest() == record[0] else "modified"
+            except FileNotFoundError:
+                state = "missing"
+            except OSError:
+                pass
+        checkout = owner(path, active)
+        member = active.get(checkout, {})
+        states.append(
+            dict(
+                path=path,
+                state=state,
+                digest=record[0],
+                checkout=checkout,
+                branch=member.get("branch"),
+                commit=member.get("commit"),
+                indexed=times.get(checkout, metadata.get("full_refresh", metadata.get("refreshed_at"))),
+            )
+        )
+    return dict(indexed=metadata.get("refreshed_at"), files=states)
 
 
 def freshness(db):
@@ -111,6 +177,7 @@ def freshness(db):
             times[prefix.rstrip("/")] = shard["refreshed_at"]
     names = set(times) | set(revisions) | stale | set(json.loads(meta.get("checkout_stats", "{}")))
     manifest = json.loads(meta.get("hub_manifest", "{}"))
+    members = {g["active"]: g["members"][g["active"]] for g in worktrees.load(db).values() if g["active"]}
     repositories = []
     for name in sorted(names):
         waiting = pending.get(name)
@@ -129,7 +196,8 @@ def freshness(db):
         repositories.append(
             dict(
                 name=name,
-                revision=revisions.get(name),
+                revision=revisions.get(name) or members.get(name, {}).get("commit"),
+                branch=members.get(name, {}).get("branch"),
                 target=target,
                 status=status,
                 error=rejected.get(name),

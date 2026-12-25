@@ -63,7 +63,8 @@ def snapshot(home):
             raise ValueError(f"Demo exceeds one page for {action}")
         return result
 
-    summary = read("summary")
+    summary = read("summary", search=True, impact=True, traces=True)
+    summary["search"]["regex"] = False
     del summary["mcp"]
     files = read("list_files", limit=25)["files"]
     reviews = {}

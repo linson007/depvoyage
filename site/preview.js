@@ -29,7 +29,7 @@ window.commercePreview = (() => {
     return pattern.slice(j).every(char => char === "*");
   }
 
-  function findInFiles({query, match_case, whole_words, folder, masks, after}) {
+  function searchScope({filters={}, folder="", masks=""}) {
     const maskList = masks.split(",").map(mask => mask.trim()).filter(Boolean);
     if (maskList.length > 32 || maskList.includes("!")) {
       throw Error("Use up to 32 comma-separated file masks. Add a pattern after !.");
@@ -40,6 +40,20 @@ window.commercePreview = (() => {
     if (directory && directory !== "." && directory.split("/").some(part => ["", ".", ".."].includes(part))) {
       throw Error("Use a folder relative to the workspace root, such as orders or orders/tests.");
     }
+    return path => {
+      const file = data.browse.files.items.find(f=>f.path===path);
+      if (!file || ["language","service","role"].some(k=>filters[k] && filters[k]!==file[k])) return false;
+      if (filters.owner && !file.owners.includes(filters.owner)) return false;
+      if ("scope" in filters && filters.scope!==(path.includes("/") ? path.split("/")[0] : ".")) return false;
+      if (directory && directory !== "." && !path.startsWith(directory+"/")) return false;
+      const matchesMask = mask => glob(mask, mask.includes("/") ? path : path.split("/").at(-1));
+      return (!includes.length || includes.some(matchesMask)) && !excludes.some(matchesMask);
+    };
+  }
+
+  function findInFiles(args) {
+    const {query, match_case, whole_words, after} = args;
+    const allows = searchScope(args);
     const literal = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const word = "[\\p{L}\\p{N}_]";
     const pattern = new RegExp(whole_words ? `(?<!${word})${literal}(?!${word})` : literal, match_case ? "gu" : "giu");
@@ -47,9 +61,7 @@ window.commercePreview = (() => {
     let size = 0;
     for (const [path, source] of Object.entries(data.sources)) {
       if (after && path < after[0]) continue;
-      if (directory && directory !== "." && !path.startsWith(directory + "/")) continue;
-      const matchesMask = mask => glob(mask, mask.includes("/") ? path : path.split("/").at(-1));
-      if (includes.length && !includes.some(matchesMask) || excludes.some(matchesMask)) continue;
+      if (!allows(path)) continue;
       const lines = source.split("\n"), hits = new Map();
       let line = 0, offset = 0;
       for (const match of source.matchAll(pattern)) {
@@ -115,15 +127,19 @@ window.commercePreview = (() => {
         const {kind = "exposed", method = "", scope = null, tests = false, offset = 0} = args;
         const {sections, methods, scopes, scope_label, page_size, citations} = data.api;
         const tokens = (args.query || "").toLowerCase().trim().split(/\s+/).filter(Boolean);
-        const items = [];
+        const items = [], f=args.filters || {};
+        const evidenceRows=sections[kind].flatMap(item=>item.evidence);
+        const unique=k=>[...new Set(evidenceRows.flatMap(e=>e[k]))].sort();
+        const facets={services:unique("service"),owners:unique("owners"),languages:unique("language"),roles:unique("role")};
         for (const item of sections[kind]) {
           if (method && item.method !== method) continue;
           const evidence = item.evidence.filter(e =>
-            (scope === null || e.scope === scope) && (tests || !e.test) &&
+            (!f.owner || e.owners.includes(f.owner)) && ["role","service","language"].every(k=>!f[k] || f[k]===e[k]) &&
+            (scope === null || e.scope === scope) && (tests || !e.test) && (!args.unresolved || e.unresolved) &&
             tokens.every(t => `${item.method} ${item.name} ${e.search}`.toLowerCase().includes(t)));
           if (evidence.length) items.push({...item, total: evidence.length, evidence: evidence.slice(0, citations)});
         }
-        return {methods, scopes, scope_label, items: items.slice(offset, offset + page_size),
+        return {methods, scopes, scope_label, facets, items: items.slice(offset, offset + page_size),
           total: items.length, next_offset: offset + page_size < items.length ? offset + page_size : null};
       }
       case "expand_node": return data.nodes[args.node];
@@ -169,10 +185,12 @@ window.commercePreview = (() => {
       }
       case "find_in_files": return findInFiles(args);
       case "search_code": {
+        const allows=searchScope(args);
         const terms = [...new Set(args.query.toLowerCase().match(/[\p{L}\p{N}]+/gu))];
         if (!terms.length) throw Error("Include searchable words");
         const results = [];
         for (const [path, source] of Object.entries(data.sources)) {
+          if (!allows(path)) continue;
           const lines = source.split("\n");
           const text = (path + "\n" + source).toLowerCase();
           const coverage = terms.filter(term => text.includes(term)).length;
@@ -185,7 +203,7 @@ window.commercePreview = (() => {
             score:coverage + Number(text.includes(args.query.trim().toLowerCase()))});
         }
         results.sort((a, b) => b.score - a.score);
-        return {matches:results.slice(0, args.limit), truncated:results.length > args.limit};
+        return {matches:results.slice(args.offset, args.offset+25), after:results.length > args.offset+25 ? args.offset+25 : null, truncated:false};
       }
       default: throw Error("Run depvoyage web locally for this operation.");
     }

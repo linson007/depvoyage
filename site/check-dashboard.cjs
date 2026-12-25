@@ -209,6 +209,9 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     await click("#applyDraft");
     assert.doesNotMatch(await page.inputValue("#markdown"), /warehouse\/release.py/);
     assert.match(await page.inputValue("#markdown"), /test_cancel/);
+    await page.selectOption("#team-markdown [name=preset]","HTTP API");
+    await click("#append-check");
+    assert.match(await page.inputValue("#markdown"),/response compatibility/);
     await page.fill("#markdown", "A reviewed draft");
     const download = async (button) => {
       const [file] = await Promise.all([page.waitForEvent("download"), click(button)]);
@@ -474,25 +477,37 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     if (process.env.SEARCH_PREVIEW) await page.screenshot({path:process.env.SEARCH_PREVIEW + "-mobile.png", fullPage:true});
     await page.setViewportSize({width:1350, height:890});
     if (process.env.SEARCH_PREVIEW) await page.screenshot({path:process.env.SEARCH_PREVIEW + "-desktop.png"});
-    await page.selectOption("#search [name=mode]", "regex");
-    assert(await page.locator("#search [name=whole_words]").isDisabled());
-    await query.fill("^async def cancel_.*");
-    await click("#search button");
     const hasRe2 = execFileSync(python, ["-c", "import importlib.util; print(bool(importlib.util.find_spec('re2')))"], {cwd:root}).toString().trim() === "True";
     if (hasRe2) {
+      await page.selectOption("#search [name=mode]", "regex");
+      assert(await page.locator("#search [name=whole_words]").isDisabled());
+      await query.fill("^async def cancel_.*");
+      await click("#search button");
       await page.locator("#results mark").getByText(/async def cancel_order/).waitFor();
       await query.fill("[");
       await click("#search button");
       await page.locator("#error").getByText(/Invalid or unsupported RE2/).waitFor();
-    } else await page.locator("#error").getByText(/Install the regex extra/).waitFor();
+    } else {
+      assert(await page.locator('#search option[value="regex"]').isDisabled());
+      await page.locator("#search").getByText(/Install the regex extra/).waitFor();
+    }
     await page.selectOption("#search [name=mode]", "keywords");
-    assert(!(await page.locator("#search fieldset").isVisible()));
+    assert(await page.locator("#search fieldset").isVisible());
+    await page.selectOption("#search [name=language]", "Python");
+    await page.check("#remember-search");
     await query.fill("release");
     await click("#search button");
     await page.locator("#results").getByRole("heading", {name:"Ranked results"}).waitFor();
     const recent = page.locator("#search [name=recent]");
     await recent.selectOption(await recent.locator("option").filter({hasText:"CANCEL_ORDER"}).last().getAttribute("value"));
     await page.locator("#results mark").getByText("cancel_order", {exact:true}).waitFor();
+    await page.reload();
+    await page.waitForSelector(".canvas");
+    await route("search");
+    await page.locator("#search [name=recent]").waitFor();
+    assert(await page.isChecked("#remember-search"));
+    await page.uncheck("#remember-search");
+    assert.equal(await page.locator("#search [name=recent]").isVisible(),false);
     await route("repos");
     const workspace = path.join(home, "depvoyage_testing");
     const repos = ["api", "batch", "consumer"];
@@ -525,6 +540,10 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     const incomplete = {...observed, trace: "c".repeat(32), parent: "2".repeat(16), error: true};
     fs.writeFileSync(path.join(workspace, "examples", "requests.incident.jsonl"),
       [observed, incomplete].map(row => JSON.stringify(row)).join("\n") + "\n");
+    page.once("dialog", async dialog=>{
+      assert.match(dialog.message(), /supported files/);
+      await dialog.accept();
+    });
     await page.fill("form input", workspace);
     await click("form button");
     await click("[data-refresh]");
@@ -569,6 +588,9 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     await page.locator("#compare button:enabled").waitFor();
     assert.equal(await page.locator("#error").textContent(), "");
     assert.match(await page.locator("#results").innerText(), /1 changed indexed file/);
+    await click("#results [data-pinned]");
+    await page.locator("dialog").getByText(/Commit /).waitFor();
+    await click("#close");
     await click("#swap");
     assert.equal(await page.inputValue("#compare [name=head]"), "feature/orders");
     assert.equal(await page.innerText("#results"), "");
@@ -603,6 +625,7 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     assert.equal(await page.inputValue("#filter input"), "sdk");
     await route("freshness");
     await page.getByText("3 repositories", {exact:true}).waitFor();
+    await page.getByText("Snapshot only", {exact:true}).waitFor();
     await route("repos");
     await page.locator('[data-repo="api"]:enabled').waitFor();
     assert.deepEqual(await page.locator(".checkouts b").allTextContents(), repos);
@@ -614,6 +637,7 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     await click("[data-refresh]:not([data-repo])");
     await page.locator(".checkouts").getByText(/2 files/).nth(1).waitFor();
     await page.locator(".worktrees").getByText(/feature\/orders/).waitFor();
+    page.once("dialog", dialog => dialog.accept());
     await click('[data-tree="api-feature"]');
     await page.locator('[data-repo="api-feature"]:enabled').waitFor();
     assert.equal(await page.locator('[data-tree="api"]').count(), 1);
@@ -661,7 +685,13 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     await untracked.uncheck();
     await page.locator("#previousReview").getByText(/File selection changed/).waitFor();
     await buildDraft();
-    await page.locator(".review-coverage").waitFor({state:"detached"});
+    await page.locator(".review-coverage").getByText("modified", {exact:true}).waitFor();
+    assert.match(await page.inputValue("#markdown"), /WARNING · modified/);
+    await page.check("#snapshot-details");
+    await click("#refresh-review");
+    await page.locator("#refresh-review").waitFor({state:"detached"});
+    assert.match(await page.inputValue("#markdown"), /feature\/orders/);
+    assert.doesNotMatch(await page.inputValue("#markdown"), /WARNING · modified/);
     await route("api");
     await page.locator('#catalog-filter [name=scope]').selectOption({label: "api"});
     await page.locator(".catalog-operation summary").getByText("/active-api", {exact:true}).waitFor();

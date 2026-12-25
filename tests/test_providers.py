@@ -106,6 +106,29 @@ class ProviderTests(unittest.TestCase):
         export.write_text(json.dumps(doc))
         return providers.ingest(self.db, provider, export, attest=attest)
 
+    def test_preview_replace_and_remove_generation(self):
+        from depvoyage.providers.store import remove_export
+
+        export = self.out / "export.json"
+        export.write_text(json.dumps(graphify()))
+        plan = providers.ingest(self.db, "graphify", export, attest=True, preview=True)
+        self.assertEqual(plan["added"], 1)
+        self.assertFalse(providers.health(self.db))
+        providers.ingest(self.db, "graphify", export, attest=True, expected=plan["artifact"])
+        with self.assertRaisesRegex(ValueError, "provider changed"):
+            providers.ingest(self.db, "graphify", export, attest=True, generation=plan["generation"])
+        export.write_text(json.dumps({**graphify(), "nodes": []}))
+        with self.assertRaisesRegex(ValueError, "changed since preview"):
+            providers.ingest(self.db, "graphify", export, attest=True, expected=plan["artifact"])
+        removal = providers.ingest(self.db, "graphify", export, attest=True, preview=True)
+        self.assertEqual(removal["removed"], 1)
+        self.assertEqual(providers.health(self.db)["graphify"]["active"], 1)
+        with self.assertRaises(ValueError):
+            remove_export(self.db, "graphify", removal["artifact"])
+        self.assertEqual(remove_export(self.db, "graphify", plan["artifact"]), {"removed": 1})
+        self.assertFalse(providers.health(self.db))
+        self.assertEqual(self.load()["added"], 1)
+
     def test_locate_route_with_optional_links(self):
         self.load("repowise")
         native = graph.run(self.db, "locate_code", query="POST /release")["matches"]

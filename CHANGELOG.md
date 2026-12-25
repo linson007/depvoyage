@@ -1,5 +1,11 @@
 # Project updates
 
+## v0.10.17 · Verify dashboard evidence before sharing · 26 December 2026
+
+- [Team review](architecture/SMALL_TEAM.md) flags selected files that changed after indexing and can rebuild the draft. [Branch comparison](README.md#compare-branches-and-review-suggested-tests) respects single-checkout boundaries and opens source at each commit.
+- Follow incident and policy citations, filter unresolved API destinations, inspect replica sync age and collect search hits for review. [Code search](README.md) adds team filters, paged keywords and optional browser history.
+- Preview local workspace scope and [provider imports](architecture/PROVIDERS.md#how-the-plan-is-built) before confirming. Keep export JSON to restore removed links. Restart the dashboard after upgrading. Existing indexes and Helm settings work without migration.
+
 ## v0.10.16 · Review changes across dashboard views · 26 December 2026
 
 - Check coverage, ownership and compiler gaps, filter files and symbols, follow component evidence and [collect files for review](architecture/SMALL_TEAM.md#draft-a-team-review). Try the updated [read-only Commerce demo](https://linson007.github.io/depvoyage/dashboard.html).

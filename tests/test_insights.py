@@ -88,6 +88,42 @@ class Insights(unittest.TestCase):
             text=True,
         ).strip()
 
+    def test_compare_single_checkout_and_stale_review(self):
+        workspace = web.Workspace(self.base / "home", demo=False)
+        self.git(self.root, "init", "-q")
+        (self.root / "src").mkdir()
+        (self.root / "tests").mkdir()
+        api = self.root / "src/api.py"
+        api.write_text('@app.get("/orders")\ndef orders(): pass\n')
+        test = self.root / "tests/test_api.py"
+        test.write_text('def test_orders(): requests.get("https://api.example/orders")\n')
+        self.git(self.root, "add", ".")
+        self.git(self.root, "commit", "-qm", "first")
+        self.git(self.root, "branch", "baseline")
+        api.write_text("def orders(): pass\n")
+        test.write_text("def test_orders(): pass\n")
+        self.git(self.root, "commit", "-qam", "second")
+        key = workspace.add(self.root, {})["key"]
+        args = dict(repository=".", base="baseline", head="HEAD", merge="on")
+        report = workspace.run("compare", key, args=args)
+        for impact in report["impact"].values():
+            self.assertEqual(impact["changed_services"], ["shop"])
+            self.assertEqual(impact["totals"]["services"], 0)
+        self.assertEqual(report["diff"]["src/api.py"]["removed"], "1")
+        ref = report["base_revisions"][""]
+        api.write_text("# working copy\n")
+        source = workspace.run("compare_source", key, args=dict(repository=".", ref=ref, path="src/api.py", line=1))
+        self.assertIn("/orders", source["untrusted_lines"][0])
+        test.unlink()
+        paths = ["src/api.py", "tests/test_api.py", "unknown.py"]
+        draft = workspace.run("change_review", key, args={"paths": paths})
+        self.assertEqual([f["state"] for f in draft["report"]["snapshot"]["files"]], ["modified", "missing"])
+        self.assertIn("WARNING · modified", draft["markdown"])
+        self.assertNotIn("working copy", draft["markdown"])
+        test.symlink_to(api)
+        snapshot = workspace.run("change_review", key, args={"paths": paths})["report"]["snapshot"]
+        self.assertEqual(snapshot["files"][1]["state"], "unavailable")
+
     def test_selective_git_history_and_compare(self):
         workspace = web.Workspace(self.base / "home", demo=False)
         for name in ("orders", "cart"):

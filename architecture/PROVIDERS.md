@@ -4,6 +4,10 @@ Already using Graphify or Repowise but still switching between repositories to w
 
 ## How the plan is built
 
+For a managed workspace, open **Integrations** in `depvoyage web`. Enter an absolute path to a local Graphify `graph.json` or Repowise `contracts.json` export up to 128 MiB. Choose **Preview import**. DepVoyage validates the file and rolls back the preview transaction. Review added, removed, skipped and duplicate counts before confirming replacement. If the artifact, refresh or previous projection changes, preview again.
+
+Comparable revisions must match. Attest only if you verified identical inputs where revision data is missing. Stale links stop contributing to results. Inspect the artifact digest, import time and revision pairs on the provider panel. Removal deletes that provider's projection and keeps native files. Keep previous JSON exports privately to restore by importing again against matching inputs. Shared graphs are read-only.
+
 **DepVoyage can run on top of Graphify, Repowise or both.** Keep each tool's existing index. Import its structured export into the same DepVoyage workspace as your code. A developer or agent can then ask one question across all three sources. [Switch the inputs in the interactive example](https://linson007.github.io/depvoyage/#integrations) to see which conclusions change.
 
 In the [Commerce dashboard](https://linson007.github.io/depvoyage/dashboard.html?view=impact), choose **Describe a change** and select **Analyze proposal**. **External systems** shows each reached partner endpoint and the policy or call site behind its status. With `paid, before_dispatch`, the warehouse policy blocks the release. With `paid` alone, the policy does not apply and the warehouse needs confirmation. **Check changed files** starts from indexed paths and answers which services and tests to review.

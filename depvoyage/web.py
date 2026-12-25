@@ -79,7 +79,7 @@ LINKS = """SELECT path,src,rel,dst,line FROM edges
                   AND substr(d.path,1,instr(d.path,'/')) != substr(r.path,1,instr(r.path,'/')))) AND r.role IN ('py_calls','py_receiver')"""
 
 
-def summary(db, path, *, overview=True):
+def summary(db, path, *, overview=True, trace_details=False):
     status = graph.provider_status(db)
     counts = dict(db.execute(f"SELECT rel,count(*) FROM ({LINKS}) GROUP BY rel")) if overview else {}
     services = rows(
@@ -88,9 +88,16 @@ def summary(db, path, *, overview=True):
         ELSE '.' END AS folder, count(*) files,count(error) errors FROM files GROUP BY folder
         ORDER BY files DESC,folder""",
     )
+    detail = (
+        """,count(*) OVER() AS total,group_concat(DISTINCT service) AS services,
+        sum(coalesce(json_extract(body,'$.error'),0)) AS errors,
+        group_concat(DISTINCT json_extract(body,'$.http_status')) AS http"""
+        if trace_details
+        else ""
+    )
     traces = rows(
         db,
-        """SELECT trace,environment,max(at) AS latest,count(*) records
+        f"""SELECT trace,environment,max(at) AS latest,count(*) records{detail}
         FROM incidents WHERE trace IS NOT NULL GROUP BY trace,environment ORDER BY latest DESC LIMIT 101""",
     )
     return dict(
@@ -132,6 +139,8 @@ class Workspace:
                     )
                 )
                 return {
+                    "index": str(path),
+                    "bytes": path.stat().st_size,
                     "worktrees": json.loads(metadata.get("worktrees", "{}")),
                     "indexed": metadata.get("full_refresh", metadata.get("refreshed_at")),
                     "times": json.loads(metadata.get("checkout_times", "{}")),
@@ -262,7 +271,8 @@ class Workspace:
 
     def _run(self, action, key, value, args):
         if key == "shared" and (
-            not self.shared or action in ("remove", "refresh", "start", "import", "cancel", "job")
+            not self.shared
+            or action in ("remove", "refresh", "start", "import", "remove_export", "cancel", "job")
         ):
             raise ValueError("Shared graphs are read-only.")
         if action in ("add", "remove", "refresh", "start", "start_add"):
@@ -271,7 +281,44 @@ class Workspace:
             return jobs.status(self.home, key)
         if action == "cancel":
             return jobs.cancel(self.home, key, value)
-        if action in ("summary", "import", "compare", "branches"):
+        if action == "preview_scope":
+            root = Path(value).expanduser()
+            if not root.is_absolute():
+                raise ValueError("Enter the full folder path.")
+            root = onboarding.root_for(root)
+            saved = next((k for k, v in self.catalog_entries().items() if v == str(root)), None)
+            scope = (self.selection(saved) if saved else None) or {}
+            if args.get("repos_only"):
+                scope = {"repos_only": True}
+            only = folders.selected(root, scope)
+            skipped = engine.skipped_counts()
+            skip = engine.SKIP.union(scope.get("exclude", ()))
+            samples = []
+            count = 0
+            previous = self.workspace_details(saved).get("worktrees", {}) if saved else {}
+            trees = worktrees.plan(root, skip, only, previous)
+            sources = (
+                source
+                for name in sorted(worktrees.roots(trees))
+                for source in engine.sources(
+                    root, skipped, skip, only=only, inactive=worktrees.excluded(trees), subtree=root / name
+                )
+            )
+            for source in sources:
+                if source.is_symlink() or not source.is_file():
+                    continue
+                count += 1
+                if len(samples) < 10:
+                    samples.append(str(source.relative_to(root)))
+            return dict(
+                count=count,
+                repositories=sorted(trees),
+                examples=samples,
+                skipped=skipped,
+                exclude=sorted(skip),
+                only=sorted(only) if only is not None else None,
+            )
+        if action in ("summary", "import", "compare", "branches", "compare_source", "remove_export"):
             self.repos = self.catalog_entries()
         if key not in ("demo", "shared") and key not in self.repos:
             raise ValueError("Workspace unavailable. Switch workspaces.")
@@ -282,8 +329,10 @@ class Workspace:
             from depvoyage import governance
 
             return governance.status(self.review_state, path)
-        if action in ("compare", "branches"):
-            fields = ("repository",) if action == "branches" else ("repository", "base", "head")
+        if action in ("compare", "branches", "compare_source"):
+            fields = {"branches": ("repository",), "compare_source": ("repository", "ref", "path")}.get(
+                action, ("repository", "base", "head")
+            )
             if not all(isinstance(args.get(k), str) and args[k] for k in fields):
                 raise ValueError("Choose a repository and two local revisions.")
             if key not in self.repos:
@@ -312,17 +361,39 @@ class Workspace:
                             "refs/heads",
                         )
                         return {"branches": branches.splitlines()}
-                    return worktrees.compare(directory, args["base"], args["head"], scope.get("exclude", ()))
+                    exclude = scope.get("exclude", ())
+                    if action == "compare_source":
+                        return worktrees.compare_source(
+                            directory, args["ref"], exclude, args["path"], args["line"]
+                        )
+                    report = worktrees.compare(
+                        directory, args["base"], args["head"], exclude, merge_base=args.get("merge") == "on"
+                    )
+                    report["prefix"] = "" if group["active"] == "." else group["active"] + "/"
+                    return report
                 except subprocess.SubprocessError as exc:
                     raise ValueError("Could not read the selected Git revisions.") from exc
-        if action == "import" and key != "demo":
+        if action == "remove_export" and key in self.repos:
+            from depvoyage.providers.store import remove_export
+
+            with jobs.acquire(self.home, self.repos[key]), jobs.writer(path) as db:
+                return remove_export(db, args["provider"], args["artifact"])
+        if action == "import" and key in self.repos:
             from depvoyage.providers import ingest
 
             artifact = Path(value).expanduser()
             if not artifact.is_absolute() or not artifact.is_file():
                 raise ValueError("Provide a full path to a local JSON export.")
             with jobs.acquire(self.home, self.repos[key]), jobs.writer(path) as db:
-                return ingest(db, args["provider"], artifact, attest=args.get("attest") is True)
+                return ingest(
+                    db,
+                    args["provider"],
+                    artifact,
+                    attest=args.get("attest") is True,
+                    preview=args.get("preview") is True,
+                    expected=args.get("artifact"),
+                    generation=args.get("generation"),
+                )
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
             db.execute("BEGIN")
             if action == "change_review":
@@ -339,7 +410,34 @@ class Workspace:
                 elif manifest is not None:
                     raise ValueError("Open a synchronized graph to check repository revisions.")
                 report = change_report.build(db, args["paths"], manifest)
-                return {"report": report, "markdown": change_report.markdown(report)}
+                markdown = change_report.markdown(report)
+                if key in self.repos:
+                    snapshot = dashboard_views.review_snapshot(db, Path(self.repos[key]), report["paths"])
+                    report["snapshot"] = snapshot
+                    notes = [
+                        f"Indexed evidence · {change_report.code(snapshot['indexed'])} · selected files checked at draft time."
+                    ]
+                    if args.get("provenance"):
+                        for item in snapshot["files"]:
+                            values = [
+                                item["path"],
+                                item["indexed"],
+                                item["branch"],
+                                item["commit"],
+                                item["digest"],
+                            ]
+                            notes.append(
+                                "Indexed · " + " · ".join(change_report.code(v) for v in values if v)
+                            )
+                    for item in snapshot["files"]:
+                        if item["state"] != "unchanged":
+                            notes.append(
+                                f"WARNING · {item['state']} since indexing or inaccessible · "
+                                + change_report.code(item["path"])
+                            )
+                    title, body = markdown.split("\n", 1)
+                    markdown = title + "\n\n" + "\n".join("> " + line + "  " for line in notes) + "\n" + body
+                return {"report": report, "markdown": markdown}
             if action == "find_in_files":
                 engine.require_current_index(db)
                 return dashboard_search.find(db, **args)
@@ -369,7 +467,14 @@ class Workspace:
                 if key not in self.repos:
                     raise ValueError("Select a managed local workspace to see Git changes.")
                 engine.require_current_index(db)
-                return dashboard_views.local_changes(db, Path(self.repos[key]), **args)
+                root = Path(self.repos[key])
+                data = dashboard_views.local_changes(db, root, args.get("offset", 0))
+                if args.get("check"):
+                    changed = [f for repo in data["repositories"] for f in repo["changes"] if f["indexed"]]
+                    states = dashboard_views.review_snapshot(db, root, [f["path"] for f in changed])
+                    for file, state in zip(changed, states["files"]):
+                        file["state"] = state["state"]
+                return data
             if action == "freshness":
                 return dashboard_views.freshness(db)
             if action == "inventory":
@@ -394,13 +499,44 @@ class Workspace:
                 return result
             if action == "summary":
                 result = dict(
-                    summary(db, path, overview=args.get("overview", True)),
+                    summary(db, path, overview=args.get("overview", True), trace_details=args.get("traces")),
                     repos=self.repos,
                     shared=bool(self.shared),
                     governance=key == "shared" and bool(self.review_state),
                     enterprise=key == "shared"
                     and bool(db.execute("SELECT 1 FROM metadata WHERE key='hub_synced_at'").fetchone()),
                 )
+                if args.get("tools"):
+                    result["compact"] = sorted(graph.COMPACT)
+                if args.get("tools") and key in self.repos:
+                    from depvoyage.providers.store import installed
+
+                    if installed(db):
+                        result["artifacts"] = rows(
+                            db,
+                            """SELECT provider,artifact, max(imported) imported, revision,peer_revision,count(*) links
+                            FROM provider_links GROUP BY provider,artifact,revision,peer_revision ORDER BY provider,links DESC LIMIT 100""",
+                        )
+                if args.get("search") and result["status"]["native"]["source_search"]:
+                    result["search"] = dashboard_search.options(db)
+                if args.get("impact"):
+                    result["capabilities"] = [
+                        n
+                        for (n,) in db.execute(
+                            "SELECT DISTINCT node FROM words WHERE node GLOB 'capability:*' OR node GLOB 'alias:*' ORDER BY node LIMIT 200"
+                        )
+                    ]
+                    conditions = set()
+                    for (body,) in db.execute(
+                        "SELECT body FROM edges JOIN excerpts USING(path,line) WHERE rel IN ('blocks','supports') LIMIT 500"
+                    ):
+                        try:
+                            rule = json.loads(body)
+                            if isinstance(rule, dict) and isinstance(rule.get("conditions"), list):
+                                conditions.update(c for c in rule["conditions"] if isinstance(c, str))
+                        except (ValueError, TypeError):
+                            continue
+                    result["conditions"] = sorted(conditions)[:100]
                 if args.get("compare") and key in self.repos:
                     result["checkouts"] = worktrees.load(db)
                 if key not in ("demo", "shared"):
@@ -424,7 +560,11 @@ class Workspace:
                 )
             if action not in graph.FUNCTIONS or not isinstance(args, dict):
                 raise ValueError("Unknown query.")
-            result = graph.run(db, action, **args)
+            if action == "search_code" and "filters" in args:
+                engine.require_current_index(db)
+                result = dashboard_search.ranked(db, **args)
+            else:
+                result = graph.run(db, action, **args)
             if action in ("expand_node", "find_path", "plan_business_change"):
                 for row in result["evidence"]:
                     if row.get("provider", "native") == "native":

@@ -172,8 +172,17 @@ def load(db):
 
 def status(directory):
     """Read the index and working tree without changing either one."""
-    raw = git(directory, "-c", "core.fsmonitor=false", "status", "--porcelain=v1", "-z",
-              "--untracked-files=all", "--ignore-submodules=all", "--renames")
+    raw = git(
+        directory,
+        "-c",
+        "core.fsmonitor=false",
+        "status",
+        "--porcelain=v1",
+        "-z",
+        "--untracked-files=all",
+        "--ignore-submodules=all",
+        "--renames",
+    )
     entries = iter(raw.split("\0")[:-1])
     for entry in entries:
         code, path = entry[:2], entry[3:]
@@ -194,19 +203,57 @@ def revision(directory, ref):
         raise ValueError(f"Unknown commit or local branch: {ref}") from exc
 
 
-def compare(directory, base, head, exclude):
+def compare_source(directory, ref, exclude, path, line):
+    """Show retained lines from a pinned commit, even for a deleted file."""
+    from depvoyage import context, engine
+
+    if type(line) is not int or not 1 <= line <= 100000000:
+        raise ValueError("Choose a valid source line.")
+    commit = revision(directory, ref)
+    with TemporaryDirectory() as tmp, closing(sqlite3.connect(Path(tmp) / "source")) as db:
+        engine.index(db, directory, git_mode=True, pins=[commit], exclude=exclude, code=True)
+        return context.file_at(db, path, commit, line=max(1, line - 6), count=24)
+
+
+def compare(directory, base, head, exclude, *, merge_base=False):
     """Read committed Git objects into two independent, disposable indexes."""
     from depvoyage import engine, review, impact, services
 
     with TemporaryDirectory() as tmp, ExitStack() as stack:
+        base, head = revision(directory, base), revision(directory, head)
+        if merge_base:
+            base = git(directory, "merge-base", base, head)
         snapshots = []
         for label, ref in (("base", base), ("head", head)):
             db = stack.enter_context(closing(sqlite3.connect(Path(tmp) / label)))
-            engine.index(db, directory, git_mode=True, pins=[revision(directory, ref)], exclude=exclude)
+            engine.index(db, directory, git_mode=True, pins=[ref], exclude=exclude)
+            # Each disposable snapshot represents one checkout, just like a managed root.
+            db.execute("INSERT OR REPLACE INTO metadata VALUES('root_checkout',?)", (directory.name,))
+            db.execute("INSERT OR REPLACE INTO metadata VALUES('checkout_stats','{}')")
+            db.commit()
             snapshots.append(db)
         report = review.compare(*snapshots)
         changed = report["changed"]
         report["impact"] = {}
+        report["diff"] = {}
+        if changed:
+            numstat = git(
+                directory,
+                "diff",
+                "--numstat",
+                "-z",
+                "--no-renames",
+                "--no-ext-diff",
+                "--no-textconv",
+                base,
+                head,
+                "--",
+            )
+            indexed = set(changed)
+            for row in numstat.rstrip("\0").split("\0"):
+                added, removed, path = row.split("\t", 2)
+                if path in indexed:
+                    report["diff"][path] = dict(added=added, removed=removed)
         reviewers = set()
         present = {}
         for side, db in zip(("base", "head"), snapshots):
@@ -217,6 +264,7 @@ def compare(directory, base, head, exclude):
                 catalog = services.Catalog(db)
                 reviewers.update(owner for p in paths for owner in catalog.owners(p)[0])
                 report["impact"][side] = impact.from_paths(db, paths, suggest=True)
+                report["impact"][side]["changed_services"] = sorted({catalog.service(p) for p in paths})
         report["file_status"] = {
             p: "added" if p not in present["base"] else "deleted" if p not in present["head"] else "modified"
             for p in changed

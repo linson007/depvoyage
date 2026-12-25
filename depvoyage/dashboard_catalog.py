@@ -3,6 +3,9 @@
 import json
 from functools import lru_cache
 
+from pathlib import PurePosixPath
+
+from depvoyage.dashboard_browse import LANGUAGES, facets, matches
 from depvoyage.services import Catalog
 from depvoyage.staging import owner
 from depvoyage.test_selection import is_support, is_test, java_tests
@@ -120,13 +123,30 @@ def entries(db, kind, scopes, *, scope_filter=None):
         path_filter = "AND e.path>=? AND e.path<?"
         params = [*relations, scope_filter + "/", scope_filter + "0"]
     annotated = java_tests(db)
-    catalog = Catalog(db) if kind == "exposed" else None
+    catalog = Catalog(db)
 
     @lru_cache(maxsize=4096)
     def file_scope(path):
         scope = scopes.for_path(path)
-        section = catalog.root(path).rstrip("/") if catalog else ""
-        return scope, section, is_test(path, annotated) or is_support(path)
+        entry = catalog.entry(path) or {}
+        section = catalog.root(path).rstrip("/")
+        cluster = entry.get("kafka_cluster") or ""
+        environment = entry.get("environment") or ""
+        owners, provenance = catalog.owners(path)
+        suffix = PurePosixPath(path).suffix
+        return (
+            scope,
+            section,
+            cluster,
+            environment,
+            dict(
+                test=is_test(path, annotated) or is_support(path),
+                service=catalog.component_name(path),
+                owners=owners,
+                owner_source=provenance,
+                language=LANGUAGES.get(suffix, suffix or "Other"),
+            ),
+        )
 
     # Derived HTTP links can repeat the raw handler or call at the same source
     # location. Prefer the route or literal URL, and use a resolved link in place
@@ -149,7 +169,7 @@ def entries(db, kind, scopes, *, scope_filter=None):
             ORDER BY e.path,e.line,e.rel,e.src,e.dst""",
         params,
     ):
-        scope, section, test = file_scope(path)
+        scope, section, cluster, environment, details = file_scope(path)
         method, name = display(kind, path, source, relation, target)
         role = roles.get(relation, "Caller")
         if kind == "topics" and source.startswith("asyncapi:"):
@@ -157,7 +177,10 @@ def entries(db, kind, scopes, *, scope_filter=None):
         symbol = target if relation in SOURCE_CONTRACT else source
         # Keep schemas with the file that declared them. Independent services
         # can expose the same method and path in one checkout.
-        group = (scope, section) if catalog else (scope, path) if kind == "schemas" else ("", "")
+        group = {"exposed": (scope, section), "schemas": (scope, path), "topics": (cluster, environment)}.get(
+            kind, ("", "")
+        )
+        node = source if relation in SOURCE_CONTRACT else target
         yield (
             (*group, name, method),
             {
@@ -165,21 +188,53 @@ def entries(db, kind, scopes, *, scope_filter=None):
                 "line": line,
                 "digest": digest,
                 "scope": scope,
-                "test": test,
+                **details,
+                "unresolved": node.startswith(("config:", "unresolved:")),
                 "role": role,
                 "symbol": (symbol.partition(":")[2] or symbol).removeprefix(path + "."),
-                "search": " ".join((path, source, relation, target, role, scopes.labels.get(scope, ""))),
+                "search": " ".join(
+                    (
+                        path,
+                        source,
+                        relation,
+                        target,
+                        role,
+                        scopes.labels.get(scope, ""),
+                        details["service"],
+                        *details["owners"],
+                        details["language"],
+                        cluster,
+                        environment,
+                    )
+                ),
             },
         )
 
 
-def groups(db, kind, scopes, *, query="", scope=None, method="", tests=False, export=False):
+def groups(
+    db,
+    kind,
+    scopes,
+    *,
+    query="",
+    scope=None,
+    method="",
+    tests=False,
+    unresolved=False,
+    filters=None,
+    options=None,
+    export=False,
+):
     tokens = query.lower().split()
     result = {}
     for key, evidence in entries(db, kind, scopes, scope_filter=scope):
         group_scope, section, name, verb = key
+        if options is not None:
+            options.setdefault((evidence["path"], evidence["role"]), evidence)
         if not export and (
-            (evidence["test"] and not tests)
+            (filters and not matches(evidence, filters))
+            or (unresolved and not evidence["unresolved"])
+            or (evidence["test"] and not tests)
             or (scope is not None and evidence["scope"] != scope)
             or (method and verb != method)
             or (
@@ -189,6 +244,8 @@ def groups(db, kind, scopes, *, query="", scope=None, method="", tests=False, ex
             continue
         if key not in result:
             title = (section or scopes.labels.get(group_scope, "")) if kind == "exposed" else ""
+            if kind == "topics" and (group_scope or section):
+                title = f"Cluster {group_scope or 'unspecified'} · {section or 'environment unspecified'}"
             result[key] = {
                 "name": name,
                 "method": verb,
@@ -208,7 +265,9 @@ def groups(db, kind, scopes, *, query="", scope=None, method="", tests=False, ex
     ]
 
 
-def browse(db, kind="exposed", query="", scope=None, method="", tests=False, offset=0):
+def browse(
+    db, kind="exposed", query="", scope=None, method="", tests=False, unresolved=False, offset=0, filters=None
+):
     if (
         not isinstance(kind, str)
         or kind not in SECTIONS
@@ -217,13 +276,37 @@ def browse(db, kind="exposed", query="", scope=None, method="", tests=False, off
         or (scope is not None and not isinstance(scope, str))
         or method not in ("", *METHODS)
         or type(tests) is not bool
+        or type(unresolved) is not bool
+        or (
+            filters is not None
+            and (
+                not isinstance(filters, dict)
+                or not all(
+                    k in ("service", "language", "owner", "role") and isinstance(v, str)
+                    for k, v in filters.items()
+                )
+            )
+        )
         or type(offset) is not int
         or offset < 0
     ):
         raise ValueError("Choose a catalog category and valid filters.")
     scopes = Scopes(db)
-    page = groups(db, kind, scopes, query=query, scope=scope, method=method, tests=tests)
+    options = {}
+    page = groups(
+        db,
+        kind,
+        scopes,
+        query=query,
+        scope=scope,
+        method=method,
+        tests=tests,
+        unresolved=unresolved,
+        filters=filters,
+        options=options,
+    )
     return {
+        "facets": facets(options.values()),
         "scope_label": scopes.label,
         "scopes": sorted(scopes.labels.items()),
         "methods": METHODS,

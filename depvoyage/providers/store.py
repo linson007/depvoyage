@@ -71,7 +71,21 @@ class Index:
         return self.db.execute("SELECT src,rel,dst FROM edges WHERE path=? AND line=?", (path, line))
 
 
-def ingest(db, provider, artifact, *, attest=False):
+def remove_export(db, provider, artifact):
+    """Remove just the generation displayed when the operator confirmed."""
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        keys = list(
+            db.execute("SELECT key FROM provider_links WHERE provider=? AND artifact=?", (provider, artifact))
+        )
+        if not keys:
+            raise ValueError("Export changed or unavailable. Reload Integrations.")
+        for table in ("provider_terms", "provider_details", "provider_links"):
+            db.executemany(f"DELETE FROM {table} WHERE key=?", keys)
+    return {"removed": len(keys)}
+
+
+def ingest(db, provider, artifact, *, attest=False, preview=False, expected=None, generation=None):
     """Replace one export atomically. A failed import preserves the previous generation."""
     from depvoyage.context import endpoint_key
     from depvoyage.graph import terms
@@ -85,14 +99,15 @@ def ingest(db, provider, artifact, *, attest=False):
     if len(data) > 128 * 1024 * 1024:
         raise ValueError("Export exceeds 128 MiB")
     digest = hashlib.sha256(data).hexdigest()
+    if expected is not None and digest != expected:
+        raise ValueError("Export changed since preview. Review the new export first.")
     doc = json.loads(data)
     if not isinstance(doc, dict):
         raise ValueError("Expected a JSON object")  # noqa: TRY004 - malformed external input
     adapter = ADAPTERS[provider]
     stamp = datetime.now(timezone.utc).isoformat()
-    db.executescript(SCHEMA)
     with db:
-        db.execute("BEGIN IMMEDIATE")
+        db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA)
         index = Index(db, attest)
         previous = {
             key: old
@@ -100,6 +115,11 @@ def ingest(db, provider, artifact, *, attest=False):
                 "SELECT key,artifact FROM provider_links WHERE provider=?", (provider,)
             )
         }
+        if preview or generation is not None:
+            refreshed = db.execute("SELECT value FROM metadata WHERE key='refreshed_at'").fetchone()
+            current = hashlib.sha256(json.dumps([refreshed, previous], sort_keys=True).encode()).hexdigest()
+            if generation is not None and current != generation:
+                raise ValueError("Index or provider changed since preview. Review the export again.")
         if digest in previous.values():
             active = db.execute(
                 "SELECT count(*)" + VISIBLE + " WHERE " + CURRENT + " AND provider=?", (provider,)
@@ -164,7 +184,10 @@ def ingest(db, provider, artifact, *, attest=False):
         removed = previous.keys() - seen
         for table in ("provider_terms", "provider_details", "provider_links"):
             db.executemany(f"DELETE FROM {table} WHERE key=?", ((key,) for key in removed))
+        if preview:
+            db.rollback()
     return {
+        **({"artifact": digest, "generation": current} if preview else {}),
         "provider": provider,
         "links": len(seen),
         "added": changed,

@@ -366,6 +366,10 @@ async function checkDemo(page) {
     await click('[data-catalog-section="outbound"]');
     await demo.locator(".catalog-operation summary").getByText("https://wms.example/release").waitFor();
     assert.equal(await demo.locator(".catalog-operation").count(), 2);
+    await demo.locator('#catalog-filter [name=unresolved]').check();
+    await demo.locator(".catalog-status").getByText("No matches", {exact:true}).waitFor();
+    await click("[data-catalog-reset]");
+    await demo.locator(".catalog-operation").first().waitFor();
     await demo.locator('#catalog-filter [name=method]').selectOption("GET");
     await demo.locator(".catalog-status").getByText("No matches", {exact:true}).waitFor();
     await click("[data-catalog-reset]");
@@ -375,6 +379,8 @@ async function checkDemo(page) {
     await demo.locator(".catalog-count").getByText("3 sources", {exact:true}).waitFor();
     await click(".catalog-operation summary");
     assert.deepEqual(await demo.locator(".catalog-evidence-role").allTextContents(), ["Publisher", "Consumer", "Consumer"]);
+    await demo.locator('#catalog-filter [name=role]').selectOption("Consumer");
+    await demo.locator(".catalog-count").getByText("2 sources", {exact:true}).waitFor();
     await demo.locator('#catalog-filter [name=scope]').selectOption("@warehouse");
     await demo.locator(".catalog-count").getByText("1 source", {exact:true}).waitFor();
     await click(".catalog-operation summary");
@@ -422,6 +428,9 @@ async function checkDemo(page) {
     await demo.locator("#results").getByText("Blocked", {exact:true}).last().waitFor();
     await demo.getByText("Blocking policy · partners/rules.depvoyage.jsonl:2", {exact:true}).click();
     await demo.locator(".impact-policy pre").getByText(/Fictional warehouse policy 42/).waitFor();
+    await click(".impact-policy [data-file]");
+    await demo.locator(".file-review h2").getByText("partners/rules.depvoyage.jsonl").waitFor();
+    await click("#close");
     await demo.getByLabel("Order conditions").selectOption("paid");
     assert.equal(await demo.locator("#results h2").count(), 0);
     await proposal.getByRole("button", {name:"Analyze proposal"}).click();
@@ -446,7 +455,9 @@ async function checkDemo(page) {
     assert.equal(await demo.getByLabel("Order conditions").inputValue(), "paid");
     await route("traces");
     await demo.getByText(/order cancellation hit a warehouse timeout in staging/).waitFor();
+    await demo.locator("#trace-filter").fill("staging");
     await demo.getByRole("button", {name: /Inspect trace/}).click();
+    await demo.locator(".trace-finding").getByText("Deployment unknown").waitFor();
     await demo.getByRole("heading", {name: "Likely failure"}).waitFor();
     await demo.getByRole("heading", {name: "Recorded evidence"}).waitFor();
     await demo.getByRole("heading", {name: "Possible callers in source"}).waitFor();
@@ -459,6 +470,7 @@ async function checkDemo(page) {
     await route("search");
     // Regular expressions use the optional local RE2 engine. The public demo has no server.
     assert.equal(await demo.locator('#search [name=mode] option[value="regex"]').count(), 0);
+    await demo.locator("#search [name=language]").selectOption("Python");
     await demo.locator("#search textarea").fill("CANCEL_ORDER");
     await demo.locator("#search [name=whole_words]").check();
     await demo.locator("#search [name=folder]").fill("orders");
@@ -483,6 +495,7 @@ async function checkDemo(page) {
     await demo.locator("#search textarea").fill("cancel_order");
     await click("#search button");
     await demo.getByRole("heading", {name:"Ranked results"}).waitFor();
+    await demo.locator("#results mark").first().waitFor();
     const recent = demo.locator("#search [name=recent]");
     await recent.selectOption(await recent.locator("option").filter({hasText:"CANCEL_ORDER"}).last().getAttribute("value"));
     await demo.locator("#results mark").getByText("cancel_order", {exact:true}).waitFor();

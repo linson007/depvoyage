@@ -976,3 +976,20 @@ nav button { margin: 2px 0; padding-block: 8px; }
 }
 .map-choice { margin: 0; }
 .map-choice select { max-width: min(180px, 55vw); padding: 5px; }
+
+.search-facets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.search-facets select, .search-fields label { min-width: 0; }
+.search-switches[hidden], .trace-choice[hidden], [data-freshness][hidden] { display: none; }
+.trace-finding, .trace-events li, #results .list, #view .list small { overflow-wrap: anywhere; }
+.trace-events li:target { outline: 2px solid var(--accent); }
+#trace-filter, #fresh-filter { max-width: 100%; }
+#review-git-pages { flex-wrap: wrap; }
+.review-git-file[hidden] { display: none; }
+#catalog-filter .search-facets { width: 100%; margin: 0; }
+#team-review-output details p { overflow-wrap: anywhere; }
+#review-filter, #owner-question { max-width: 100%; }

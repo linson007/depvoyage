@@ -127,7 +127,11 @@ class TeamWorkflow(unittest.TestCase):
         dashboard = web.Workspace(self.home, demo=False)
         (key,) = dashboard.repos
         query = {"paths": ["orders/src/pricing.py"]}
-        self.assertEqual(dashboard.run("change_review", key, args=query)["markdown"], draft.rstrip())
+        review = dashboard.run("change_review", key, args=query)
+        self.assertEqual(review["report"]["snapshot"]["files"][0]["state"], "unchanged")
+        header, evidence, body = review["markdown"].split("\n\n", 2)
+        self.assertIn("Indexed evidence", evidence)
+        self.assertEqual(header + "\n\n" + body, draft.rstrip())
         with self.assertRaisesRegex(ValueError, "synchronized graph"):
             dashboard.run("change_review", key, args=dict(query, manifest="{}"))
         report = json.loads(self.cli(*args, "missing.py", "--json"))

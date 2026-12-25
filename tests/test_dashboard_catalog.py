@@ -24,6 +24,20 @@ class DashboardCatalogTests(unittest.TestCase):
     def names(self, kind="exposed", **args):
         return [row["name"] for row in catalog.browse(self.db, kind, **args)["items"]]
 
+    def test_topic_cluster_and_unresolved_filters(self):
+        self.write("depvoyage.services.json", json.dumps({"services": [
+            dict(name=name, path=name, kafka_cluster="shared", environment=name, owner="team:ops")
+            for name in ("shop", "billing")
+        ]}))
+        for name in ("shop", "billing"):
+            self.write(name+"/run.py", 'def emit(): broker.publish({}, topic="created")\n')
+        engine.index(self.db, self.root)
+        self.assertEqual(self.names("topics"), ["shared/created", "shared/created"])
+        self.assertEqual(self.names("topics",query="shop ops Python"), ["shared/created"])
+        self.db.execute("INSERT INTO edges(path,line,src,rel,dst) VALUES('shop/run.py',1,'fn','calls_get','config:shop')")
+        self.assertEqual(self.names("outbound",unresolved=True), ["Config · shop"])
+        self.assertEqual(self.names("topics",unresolved=True), [])
+
     def test_split_categories_and_hide_test_files(self):
         self.write(
             "orders/main.py",
