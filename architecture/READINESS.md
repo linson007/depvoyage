@@ -8,7 +8,7 @@ DepVoyage is a developer preview for local use and controlled pilots. A passing 
 | --- | --- | --- |
 | Installability | [Package job](../.github/workflows/test.yml) builds a source archive and wheel. [Isolated smoke test](../scripts/check_dist.py) installs the wheel, checks assets and commands, indexes twice and queries MCP after removing the example sources. | Optional compilers and model files need separate provisioning. |
 | Correctness | [Tests](../tests) cover extraction, queries, gateway restrictions, identity, synchronization and incident analysis. | Candidate dependencies and incident rankings require human review. Measure false positives and missed links on representative changes. |
-| Capacity | [Team workload](TEAM.md) exercises synthetic identities, concurrent queries and grant changes. | The CI run with 550 identities uses 16 clients. It cannot establish capacity for 550 simultaneous requests. |
+| Capacity | [Team workload](TEAM.md) exercises synthetic identities, concurrent queries and grant changes. | The [CI run](../.github/workflows/test.yml#L42) with 550 identities uses 16 clients. It cannot establish capacity for 550 simultaneous requests. |
 
 ## Before expanding a pilot
 

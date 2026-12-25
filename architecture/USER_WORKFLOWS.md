@@ -1,5 +1,7 @@
 # Small-team usability review
 
+**Historical snapshot · 25 December 2026.** [DepVoyage review source and evidence at commit 27516b2](https://github.com/linson007/depvoyage/blob/27516b2/architecture/USER_WORKFLOWS.md).
+
 This review covers a developer working in one checkout and a team of five to ten sharing a few repositories. The DepVoyage evidence comes from the local working tree, including unreleased changes. The comparison uses the [Repowise local dashboard guide](https://github.com/repowise-dev/repowise/blob/main/docs/start/DASHBOARD.md) and [agent documentation](https://github.com/repowise-dev/repowise#readme). Repowise was not installed or timed. Hosted-only functionality is outside this comparison.
 
 **Decision.** Start a guided usability pilot for file impact and ownership. Dashboard breadth alone cannot establish which tool makes review easier. DepVoyage has a concrete workflow worth evaluating where a business requirement crosses service boundaries and partner constraints. The [five-repository exercise](../README.md#what-the-five-repository-demo-measured) scores imported evidence within DepVoyage. It cannot establish a winner between products.

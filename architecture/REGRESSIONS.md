@@ -1,6 +1,6 @@
 # Compiler regression catalog
 
-Return to the [roadmap](ROADMAP.md).
+Engineering appendix for the [compiler guide](COMPILER.md), [dependency slices](SLICES.md) and [roadmap](ROADMAP.md). The cases cover scoped call resolution, data flow, evidence, and parity between incremental refresh and a clean rebuild. Use the [contributor commands](../CONTRIBUTING.md#run-locally) to verify the current checkout.
 
 ## Detailed coverage
 
@@ -354,4 +354,4 @@ The 12 nested reassignment states passed with both locals initialized before the
 
 The reassignment increment passed 19 focused Go tests. All 12 new refresh states passed with the caller fixed at `chosen, spare = (Pair(items))` or its imported or forwarded equivalent. Neither unread initializer survives. Only the first result reaches the range target, so the path from `items` disappears on the leaf edit and returns on reversal. Calls and arguments stay fixed. These runs verified the evidence, isolation, recompilation and eight-table checks above.
 
-The select increment passed all 86 tests in `test_go`. Offline discovery passed 234 of 238 tests in the isolated checkout. Three gateway tests and the identity relay test could not bind their temporary Unix sockets (`PermissionError`), including on a focused retry.
+Run the [Go regression suite](../tests/test_go.py) with `python3 -m unittest tests.test_go -v`. See the [contributor setup](../CONTRIBUTING.md#run-locally) for the Go toolchain and optional parser dependencies.

@@ -4,6 +4,12 @@ Use `investigate_change` to plan a change against the current index. Use `inspec
 
 Already using Graphify or Repowise? After identifying a failed URL, [follow it back to upstream callers](PROVIDERS.md#trace-a-failure-back-to-the-order-api) using your imported exports. The incident diagnosis and dependency search are separate queries.
 
+| Task | Start with |
+| --- | --- |
+| Review a proposed change | `investigate_change` |
+| Understand a local branch | `inspect_flow` |
+| Explain a recorded failure | `diagnose_incident`, then verify span and source evidence |
+
 ## Try the warehouse example
 
 Use the [language parsers and TypeScript compiler](../README.md#resolve-typescript-calls-across-files) for this multi-language demo. The fictional trace is independent of the policy declaration.
@@ -101,7 +107,7 @@ For the cancellation example the result is `likely`. The primary site is evidenc
 | `findings[].reconciliation` | Index into the top-level URL matches, or null. Up to ten Python callers receive function, branch and definition line context when the statement is unambiguous |
 | `findings[].next_check` | A proposed verification step. No changes or remediation run automatically |
 
-The OTLP converter accepts HTTP error status attributes and recognized `error.type` or `exception.type` values. Reconvert existing exports to recover these details. After upgrading, reindex to retry previously unsupported records. For manually prepared span records, optional `http_status` is an integer from 400 to 599. Optional `failure` is one of `timeout`, `connection_refused`, `dns_failure`, `invalid_payload`, `missing_key`, `null_reference` or `memory_exhaustion`. A log can supply a recognized failure only when its environment, service, trace and span match the failed site. Nearby metrics, alerts, warnings and unlinked logs cannot select a cause.
+The OTLP converter accepts HTTP error status attributes and recognized `error.type` or `exception.type` values. Reconvert existing exports to recover these details. After upgrading, reindex to retry previously unsupported records. For manually prepared span records, optional `http_status` is an integer from 400 to 599. Optional `failure` is one of `timeout`, `connection_refused`, `dns_failure`, `invalid_payload`, `missing_key`, `null_reference` or `memory_exhaustion`. HTTP status can also produce diagnosis labels such as `authentication` or `rate_limit`. These are available as `mechanism` values for `evaluate_hypothesis`. A log can supply a recognized failure only when its environment, service, trace and span match the failed site. Nearby metrics, alerts, warnings and unlinked logs cannot select a cause.
 
 Only spans explicitly marked as errors become candidates. Generic HTTP errors alone, missing detail or evidence gaps result in `inconclusive`. Distinct specific mechanisms on one site produce `conflicting_evidence`. Independent failed branches produce `multiple_candidates`. With no failed spans and no recognized gaps the result is `no_observed_failure`. Treat even a `likely` result as a hypothesis. A trace can omit a caught exception or a retry, and the indexed code may differ from the deployed revision.
 

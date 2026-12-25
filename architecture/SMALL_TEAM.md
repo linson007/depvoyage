@@ -20,11 +20,11 @@ From this source checkout, run the [workflow tests](../tests/test_team_workflow.
 uv run --no-project --python 3.13 --with-requirements requirements/identity.txt python -m unittest -v tests.test_team_workflow
 ```
 
-Expect ten passing tests with the identity dependencies installed. The example creates temporary Git repositories, builds private indexes, launches MCP over stdio and uses a temporary Unix socket. Ten synthetic identities use one OS account. Five see both callers and five can see only Cart. Each request must have a distinct audit identity. Without the optional identity dependencies the ten-reader test skips.
+The suite creates temporary Git repositories, builds private indexes, launches MCP over stdio and uses a temporary Unix socket. Ten synthetic identities use one OS account. Five see both callers and five can see only Cart. Each request must have a distinct audit identity. Without the optional identity dependencies the ten-reader test skips.
 
 ## Check one real checkout
 
-[Install the latest DepVoyage release](../README.md#quick-start). Version 0.10.4 is the minimum for Team reviews. After upgrading an existing workspace, run one full refresh before selective refresh. Substitute your own directories and paths below.
+[Install the latest DepVoyage release](../README.md#quick-start). [Team reviews require v0.10.4 or later](../CHANGELOG.md#release-compatibility). After upgrading an existing workspace, run one full refresh before selective refresh. Substitute your own directories and paths below.
 
 ```sh
 depvoyage init ~/shop/orders --yes --client none

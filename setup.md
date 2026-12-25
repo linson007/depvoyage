@@ -12,7 +12,7 @@ Teams and Enterprise are both free and open source. These steps configure Teams 
 
 ## Review an indexed change
 
-For a source checkout, check `depvoyage serve --help` for `--compact`. Use it only when a smaller local tool set is requested. It still gives the agent access to the selected index. Keep the default for specialist tools. Check the connected client's tool list before using new features.
+Check `depvoyage serve --help` for `--compact`. Use it only when a smaller local tool set is requested. It still gives the agent access to the selected index. Keep the default for specialist tools. Check the connected client's tool list before using new features.
 
 When asked to review files, call `index_status`, then `list_files` if available. Pass exact indexed paths to `impact_summary` using `path` for one file or `paths` for up to 100 files when supported. Report unknown paths, incomplete results and unresolved calls. Verify citations with `file_at` using the returned digest as `revision_id`. Distinguish suggested tests from tests actually run.
 

@@ -14,6 +14,9 @@ def check():
     files = subprocess.check_output(["git", "ls-files", "-z", "*.md"], text=True)
     for filename in filter(None, files.split("\0")):
         path = Path(filename)
+        # A deleted guide remains in the index until its removal is staged.
+        if not path.exists():
+            continue
         body = re.sub(r"^```.*?^```", "", path.read_text(), flags=re.M | re.S)
         if body.count("<details>") != body.count("</details>"):
             errors.append(f"{path} has unbalanced details tags")

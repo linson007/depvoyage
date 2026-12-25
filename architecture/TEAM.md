@@ -5,7 +5,7 @@ A team of 550 developers can have a few active requests or hundreds arriving tog
 ## Preparing a pilot
 
 1. Pick one trust boundary and one environment per index. Use a dedicated service account, local storage and a private database directory. Follow the [gateway](../GATEWAY.md) and [identity](IDENTITY.md) setup. Each request receives the intersection of its OS and token grants. When federating users behind one UID, retain the identity provider's logs for subject attribution. Gateway logs contain the UID and omit the subject.
-2. Rebuild a separate index before switching clients to a new schema. Use `sync.py --wal` for concurrent reads and refreshes. WAL is persistent and creates sidecar files. Keep them under the same access controls as the database. Use SQLite's online backup API for live backups. Rehearse restoring a snapshot and replaying Git refreshes with fresh policies.
+2. Rebuild a separate index before switching clients to a new schema. Use `depvoyage-sync --wal` for concurrent reads and refreshes. WAL is persistent and creates sidecar files. Keep them under the same access controls as the database. Use SQLite's online backup API for live backups. Rehearse restoring a snapshot and replaying Git refreshes with fresh policies.
 3. Start with the default 16 active handlers. The requested socket backlog is 1,024 and the OS may cap it. A relay retries connection admission with jitter for up to 30 seconds before sending its message. It never resends after writing. A SQLite progress callback interrupts long queries after approximately 20 seconds of processing. It cannot impose a wall-clock deadline on Python code or blocked I/O.
 4. Monitor audit outcomes, `duration_ms`, client-side queueing, refresh age, parse errors, memory, disk use and WAL growth. Audit timing starts at authorization and excludes the connection queue. Check token expiry, policy revocation, missing grants, stale exports and interrupted refreshes with test accounts.
 5. Roll out by team. Compare burst and sustained latency with your service objectives. Require zero out-of-scope results and reconcile every tool response with the audit. Pause rollout on access errors or unexplained evidence gaps. If one host cannot meet the agreed latency at peak traffic, partition by trust boundary and capacity. Each partition has independent evidence coverage.
@@ -41,13 +41,18 @@ Four overlapping local workloads on 23 December 2026 exercised 342,400 requests.
 
 Times include connecting, server processing, response transfer and client checks, excluding time waiting to start a client thread. Each row summarizes per-round percentiles. The four-hour tests included idle intervals. The back-to-back test averaged about 286 requests per second, with a refresh per round. Its fixture used 100 teams and 10,300 initial files. The worst mixed burst coincided with other workloads. Allow capacity for overlapping work.
 
+<details>
+<summary>Engineering appendix · Revocation and audit workload</summary>
+
 With `--rotate-grants`, the harness replaces the issuer policy atomically before each round, moves users between team grants and removes every tenth subject on a rotating basis. The same signed tokens are reused. Revoked subjects must receive an access denial. Permitted users must see evidence from their new team. The harness reconciles both outcomes against the audit log.
+
+</details>
 
 These measurements support a staged pilot. They cover one local OS account and synthetic identities. They do not certify remote latency, organization-wide authorization, production availability or concurrent model inference. Re-run with representative repositories, restrictions and traffic before setting service objectives.
 
 ## Repeated synchronized requests
 
-The [latest gateway results](../benchmarks/distributed_results.json) use 550 synthetic identities, 55 teams, 16 gateway workers and 180 extra Python files per team. Each team also has a handler, a policy file and incident evidence. That gives 10,065 initial files and one version file added during refresh. A writer reindexes on every round. Assignments rotate every five seconds, revoking 55 users per round. Each client checks its visible evidence or expected denial, and the harness reconciles the final audit counts.
+For a representative synchronized run, use the last command in the appendix below. The [recorded gateway results](../benchmarks/distributed_results.json) use 550 synthetic identities, 55 teams, 16 gateway workers and 180 extra Python files per team. Each team also has a handler, a policy file and incident evidence. That gives 10,065 initial files and one version file added during refresh. A writer reindexes on every round. Assignments rotate every five seconds, revoking 55 users per round. Each client checks its visible evidence or expected denial, and the harness reconciles the final audit counts.
 
 | Client limit | Start barrier | Duration | Rounds | Verified requests | Expected denials | Median round p95 | Worst round p95 |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -57,8 +62,13 @@ The [latest gateway results](../benchmarks/distributed_results.json) use 550 syn
 
 The three local runs verified 90,750 requests, including 9,075 expected denials. Some runs overlapped with one another and with other development work. The first began on the previous index version. These measurements describe one host with small synthetic files and a local socket. Client latency starts after the barrier and excludes time waiting for a client thread. A barrier releases waiting clients together while the gateway processes up to 16 requests at a time. Allow for queueing and additional network latency when planning a pilot.
 
+<details>
+<summary>Engineering appendix · Synchronized run commands</summary>
+
 ```sh
 python -m benchmarks.benchmark_team --users 550 --clients 48 --teams 55 --mixed --extra 180 --rotate-grants --duration 600 --interval 5
 python -m benchmarks.benchmark_team --users 550 --clients 550 --teams 55 --mixed --extra 180 --rotate-grants --duration 30 --interval 5
 python -m benchmarks.benchmark_team --users 550 --clients 550 --teams 55 --mixed --extra 180 --rotate-grants --synchronize --duration 180 --interval 5
 ```
+
+</details>

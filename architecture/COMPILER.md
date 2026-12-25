@@ -72,7 +72,7 @@ The class query includes imported constructor calls, direct `isinstance` and `is
 
 ## Java method resolution
 
-Add `--java` to `engine.py index` or `sync.py` with a JDK 17+ installation available on PATH and the language dependencies installed. It can be combined with `--typescript`. Changing compiler flags rebuilds the extraction index.
+Add `--java` to `depvoyage index` or `depvoyage-sync` with a JDK 17+ installation available on PATH and the language dependencies installed. It can be combined with `--typescript`. Changing compiler flags rebuilds the extraction index.
 
 [The Java helper](../depvoyage/compiler/AnalyzeJava.java) calls javac's parse and analyze phases on a snapshot of one top-level folder. It uses an empty project classpath and source path with annotation processing disabled. It does not execute the project's build or generate bytecode. A user with access to an indexed folder can see method names and source references within that folder.
 
@@ -89,6 +89,11 @@ Add `--go` to the indexer or poller with the Go toolchain on PATH and the option
 DepVoyage runs [its own Go helper](../depvoyage/compiler/analyze_go.go) from a temporary directory. It parses the supplied source text and uses go/types with an in-memory importer. The helper compiles against the Go standard library, with module fetching and toolchain downloads disabled. It does not run application code, build the target project, fetch its dependencies or execute go generate. The first invocation may need time to build the helper.
 
 Local calls emit `go_calls`. Named arguments flowing into parameters, simple assignments and single returns use `go_flows` and `go_returns`. A change to go.mod invalidates the associated scope. Run `.venv/bin/python -m unittest tests.test_go -v` to check an aliased package import, argument and result dependencies, unchanged refresh and removal of a path after a module rename.
+
+Go uses static receiver types to resolve local methods, including embedded methods. An interface call has no concrete body in the graph. Ties at the same embedding depth remain unresolved. Pointer receiver selection depends on the method set and whether a value can be addressed. See the [Go tests](../tests/test_go.py) for source cases and refresh coverage.
+
+<details>
+<summary>Engineering appendix · Go receiver regression cases</summary>
 
 For a parameter declared through a same-package type alias, the static receiver type determines the method target. The [Go regression](../tests/test_go.py) changes only the alias from `Retail` to `Rate` (an interface) to `Wholesale`. Each concrete value receiver links the unchanged caller to its own method body, including argument and return flow. The interface call yields one `no_body` sample at the caller and no call or flow edges to either implementation. The resolver does not infer runtime receiver types by enumerating matching methods.
 
@@ -138,7 +143,9 @@ Two tests keep `items map[int]Wrapper` and value embedding fixed for same-packag
 
 Shop reports three, two and three `no_declaration` sites. The line 3 gap at UTF-16 column 12 clears during the edit. The other gaps move from lines 9 and 13 to 10 and 14 at column 19. The resolved pointer calls move from lines 6 and 17 to 7 and 18. Both factory calls persist and all sites return to their original lines on revert. These tests do not evaluate whether the map contains the key.
 
-All six indexed receiver tests verify current caller digests and excerpts, rejection of stale digests, unchanged sibling evidence and diagnostics, and cross-repository evidence denial in both directions. Only shop recompiles on edits. Each state matches a clean eight-table rebuild before and after an unchanged refresh with zero Go compilations. All 34 tests in `test_go` passed offline without skips. This checks static selection within one module and leaves runtime nil pointer behavior untested.
+All six indexed receiver tests verify current caller digests and excerpts, rejection of stale digests, unchanged sibling evidence and diagnostics, and cross-repository evidence denial in both directions. Only shop recompiles on edits. Each state matches a clean eight-table rebuild before and after an unchanged refresh with zero Go compilations. This checks static selection within one module and leaves runtime nil pointer behavior untested.
+
+</details>
 
 With Go 1.18 or later, direct calls such as `Convert[int](n)` and `p.First[int, string](n, label)` use the instantiation recorded by go/types and the function declaration from the snapshot. Call, argument and result edges share the same declaration across type arguments, so paths can combine different instantiations. A bracketed expression alone is insufficient. Indexed function values and calls through variables holding instantiated functions remain unresolved. Type errors can still leave partial checker information.
 

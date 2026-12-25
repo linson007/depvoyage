@@ -20,6 +20,21 @@ const { chromium } = require("playwright-core"),
       await page.setViewportSize({ width: 1350, height: 875 });
       await page.goto(base + file);
       await page.evaluate(() => document.fonts.ready);
+      if (file.startsWith("commerce")) {
+        assert.equal(await page.locator('meta[name="robots"]').getAttribute("content"), "noindex");
+        const policy = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute("content");
+        assert.match(policy, /connect-src 'none'/);
+        if (file === "commerce-portal.html") assert.match(policy, /form-action 'none'/);
+      } else {
+        const canonical = file === "index.html" ? "" : file;
+        assert.equal(await page.locator('link[rel="canonical"]').getAttribute("href"),
+          "https://linson007.github.io/depvoyage/" + canonical);
+        const description = await page.locator('meta[name="description"]').getAttribute("content");
+        assert.ok(description.length > 40, file);
+        assert.equal(await page.locator('meta[property="og:description"]').getAttribute("content"), description);
+        assert.equal(await page.locator('meta[name="twitter:title"]').getAttribute("content"),
+          await page.locator('meta[property="og:title"]').getAttribute("content"));
+      }
       if (await page.locator(".diagram").count()) {
         await page
           .waitForFunction(
@@ -55,7 +70,19 @@ const { chromium } = require("playwright-core"),
         if (errors.length) problems.push([file, width, errors]);
       }
     }
+    const sitemap = await page.request.get(base + "sitemap.xml");
+    assert.ok(sitemap.ok());
+    assert.match(await sitemap.text(), /\/products\.html<\/loc>/);
+    assert.doesNotMatch(await sitemap.text(), /commerce[-.]|\/teams\.html/);
+    assert.ok(!pages.includes("teams.html"));
+    const robots = await page.request.get(base + "robots.txt");
+    assert.match(await robots.text(), /^Sitemap: https:\/\/linson007\.github\.io\/depvoyage\/sitemap\.xml$/m);
     await page.goto(base);
+    const update = page.locator(".news a");
+    assert.doesNotMatch(await update.innerText(), /Unreleased/);
+    await update.click();
+    await page.waitForURL("**/changelog.html#*");
+    await page.goBack();
     for (const url of ["context.html", "context.html#review-a-change", "shadow.html"]) {
       assert.equal(await page.locator(`.cards a[href="${url}"]`).count(), 1);
     }
@@ -63,6 +90,17 @@ const { chromium } = require("playwright-core"),
     await page.click('#primary a[href="products.html"]');
     await page.waitForURL("**/products.html");
     assert.equal(await page.locator(".deployments h1").innerText(), "Teams vs Enterprise");
+    assert.equal(await page.title(), "Teams vs Enterprise · DepVoyage");
+    assert.match(await page.locator('meta[name="description"]').getAttribute("content"), /shared release readiness/);
+    for (const width of [1350, 380]) {
+      await page.setViewportSize({ width, height: 800 });
+      const readList = selector => page.locator(selector).evaluateAll(items =>
+        items.map(item => [getComputedStyle(item).display, getComputedStyle(item).backgroundColor]));
+      assert.deepEqual(await readList(".deployments article > ul:first-of-type > li"),
+        [["flex", "rgb(255, 255, 255)"], ["flex", "rgb(239, 237, 255)"]]);
+      assert.deepEqual(await readList("#enterprise-pilot-limits + ul > li"),
+        Array.from({ length: 4 }, () => ["list-item", "rgba(0, 0, 0, 0)"]));
+    }
     assert.match(await page.locator(".deployments h1 + p").innerText(), /both deployments are free and open source/i);
     assert.equal(await page.locator('.deployments a[href$="/LICENSE"]').count(), 1);
     assert.deepEqual(await page.locator(".deployments th").allTextContents(), ["Capability", "Teams", "Enterprise"]);
@@ -93,6 +131,7 @@ const { chromium } = require("playwright-core"),
     }
     await page.click('#dashboard a[href="docs.html#open-the-local-dashboard"]');
     await page.waitForURL("**/docs.html#open-the-local-dashboard");
+    assert.equal(await page.title(), "DepVoyage");
     assert.equal(await page.locator("#open-the-local-dashboard ~ pre code").first().textContent().then((text) => text.trim()), "depvoyage web");
     assert.equal(await page.locator('article img[src="dashboard.png"]').count(), 1);
     await page.goto(base);
@@ -158,6 +197,8 @@ const { chromium } = require("playwright-core"),
     }
     await page.click('.compare-links a[href="compare.html"]');
     await page.waitForURL("**/compare.html");
+    assert.equal(await page.title(), "DepVoyage vs Graphify vs Repowise · DepVoyage");
+    assert.equal(await page.locator("fieldset legend").textContent(), "Evidence sources");
     assert.equal(await page.locator('[data-result]:visible').getAttribute("data-result"), "combined");
     for (const [mode, hits, endpoints] of [
       ["graphify", 2, 0], ["repowise", 3, 0], ["native", 5, 3],
@@ -168,15 +209,24 @@ const { chromium } = require("playwright-core"),
       assert.equal(await result.getAttribute("data-result"), mode);
       assert.equal(await result.locator(".found").count(), hits);
       assert.equal(await result.locator(".lab-title strong").textContent(), `${hits}/6 links · ${endpoints} endpoints`);
+      assert.match(await page.locator("#comparison-status").textContent(), new RegExp(`${hits} of 6 links, ${endpoints} endpoints`));
     }
     assert.deepEqual(await page.locator("#standalone td:nth-child(2)").allTextContents(), ["2/2", "3/4", "5/6"]);
     await page.click(".toggle");
-    await page.click('nav a[href="docs.html"]');
+    await page.click('#primary a[href="walkthrough.html"]');
+    await page.waitForURL("**/walkthrough.html");
     await page.click(".sidebar button");
     await page.locator('#directory a[href="tools.html"]').click();
     await page.waitForLoadState("load");
     await page.waitForFunction(() => Boolean(document.querySelector(".search").onclick));
     await page.keyboard.press("/");
+    await page.fill("dialog input", "release");
+    assert.match(await page.locator(".search-status").textContent(), /^\d+ results$/);
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("End");
+    assert.ok(await page.locator(".results a:last-child").evaluate(el => el === document.activeElement));
+    await page.keyboard.press("Home");
+    assert.ok(await page.locator(".results a:first-child").evaluate(el => el === document.activeElement));
     await page.fill("dialog input", "python_impact");
     await page.keyboard.press("Enter");
     await page.waitForURL("**/tools.html#python_impact", { timeout: 5000 });
@@ -346,6 +396,8 @@ async function checkEnterprise(page, base) {
     await fits();
     await click('.metrics [data-page="freshness"]');
     await frame.getByText("Hub synchronization").waitFor();
+    await page.waitForURL("**/enterprise-dashboard.html?view=freshness");
+    assert.match(await page.title(), /Commerce demo/);
     assert.match(await frame.locator("#view").innerText(), /Waiting for 333/);
     await fits();
     await click('[data-page="services"]:visible');
@@ -369,6 +421,12 @@ async function checkEnterprise(page, base) {
     assert.equal(await frame.locator('#login, #logout, input[type=password], #screen form').count(), 0);
     await fits();
     await click("#timeline");
+    await page.waitForURL("**/review-portal.html?view=timeline");
+    await page.reload();
+    const filter = frame.getByRole("textbox", { name: "Filter by artifact, repository or reference" });
+    await filter.fill("no-such-commerce-artifact");
+    await frame.getByText("No visible matches.").waitFor();
+    await filter.clear();
     const time = frame.locator("input[type=datetime-local]");
     await time.fill("2026-09-21T16:00");
     await frame.getByText("No visible matches.").waitFor();

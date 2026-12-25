@@ -8,6 +8,7 @@ import { home, layout } from "./templates.mjs";
 
 process.chdir(import.meta.dirname);
 const repo = "https://github.com/linson007/depvoyage";
+const siteUrl = "https://linson007.github.io/depvoyage/";
 const read = (file) => readFileSync("../" + file, "utf8");
 const git = (...args) => execFileSync("git", args, { cwd: "..", encoding: "utf8" }).trim();
 const rev = git("rev-parse", "--short", "HEAD");
@@ -54,7 +55,7 @@ const groups = {
     EVALUATION: "Cross-repository study",
     TEAM: "Team load tests",
   },
-  Project: { ROADMAP: "Roadmap", REGRESSIONS: "Compiler regressions", "CONTRIBUTING.md": "Contributing" },
+  Project: { ROADMAP: "Roadmap", "CONTRIBUTING.md": "Contributing" },
 };
 const pages = new Map();
 function register(group, key, label) {
@@ -68,6 +69,11 @@ function register(group, key, label) {
 }
 for (const [group, items] of Object.entries(groups))
   for (const [key, label] of Object.entries(items)) register(group, key, label);
+register("Engineering appendix", "REGRESSIONS", "Compiler regressions");
+Object.assign(pages.get("architecture/PRODUCTS.md"), {
+  description: "Compare local change review in DepVoyage Teams with shared release readiness, migration tracking and governance in Enterprise.",
+});
+pages.get("README.md").description = "Install or upgrade DepVoyage, connect a coding agent, and review changes with the local dashboard, CLI and MCP tools.";
 for (const file of files) {
   if (/^architecture\/[^/]+\.md$/.test(file) && !pages.has(file))
     register("Understand the system", file, read(file).split("\n")[0].replace(/^# /, ""));
@@ -93,6 +99,7 @@ const esc = (s) =>
 const catalog = [...pages.values()];
 const search = [];
 function describeField(spec) {
+  const number = value => value.toLocaleString("en-US");
   const details = [spec.items ? "array of " + spec.items.type + "s" : spec.type];
   if (spec.enum) details.push(spec.enum.join(", "));
   for (const [min, max, unit] of [
@@ -100,7 +107,8 @@ function describeField(spec) {
     [spec.minLength, spec.maxLength, " characters"],
     [spec.minItems, spec.maxItems, " items"],
   ]) {
-    if (max != null) details.push((min == null ? "up to " + max : min + "–" + max) + unit);
+    if (max != null)
+      details.push((min == null ? "up to " + number(max) : number(min) + "–" + number(max)) + unit);
   }
   return esc(details.join(" · "));
 }
@@ -161,7 +169,7 @@ function render(page) {
     page.headings.push({ id: "compact-mode", label: "Compact mode" });
     search.push(["Compact mode", page.title, "tools.html#compact-mode"]);
     const compactLinks = compact.map((name) => `<a href="#${name}"><code>${name}</code></a>`);
-    const rows = tools.map((tool) => {
+    const rows = [...tools].sort((a, b) => a.name.localeCompare(b.name)).map((tool) => {
       const { name, description, inputSchema: schema } = tool;
       page.headings.push({ id: name, label: name });
       search.push([name, description, "tools.html#" + name]);
@@ -192,7 +200,7 @@ function render(page) {
       tools.length +
       ' read-only tools come from the current registry. <a href="docs.html#connect-a-coding-agent">Connect a coding agent</a> to get started.</p>' +
       `<h2 id="compact-mode">Compact mode</h2>
-      <p>In the <a href="docs.html#install-from-this-checkout">source checkout</a>, run
+      <p>Run
       <code>depvoyage serve --workspace shop --compact</code> with your workspace name.
       The local stdio server exposes only these ${compact.length} tools. It retains access to the selected index.
       Use <a href="gateway.html">gateway grants</a> to restrict access.</p>
@@ -207,7 +215,7 @@ function render(page) {
   return html.replaceAll("<table>", '<div class="table"><table>').replaceAll("</table>", "</table></div>");
 }
 for (const page of catalog) page.html = render(page);
-const common = { catalog, repo, rev, esc, groups: Object.keys(groups) };
+const common = { catalog, repo, rev, esc, groups: Object.keys(groups), siteUrl };
 const output = new Map();
 for (const page of catalog) {
   const deploymentsPage = page.base === "products"
@@ -221,7 +229,7 @@ writeFileSync("dist/commerce.js", "window.commerceData=" + demo + ";");
 for (const name of ["web.css", "web.js"]) copy("../depvoyage/" + name, name);
 for (const name of ["preview.css", "preview.js"]) copy(name, name);
 const workspace = read("depvoyage/web.html")
-  .replace("<head>", `<head><meta http-equiv="Content-Security-Policy" content="connect-src 'none'">`)
+  .replace("<head>", `<head><meta name="robots" content="noindex"><meta http-equiv="Content-Security-Policy" content="connect-src 'none'">`)
   .replace('href="/web.css"', `href="web.css?v=${rev}"`)
   .replace('<script defer src="/web.js"></script>', `<link rel="stylesheet" href="preview.css?v=${rev}">
     <script defer src="commerce.js?v=${rev}"></script>
@@ -232,7 +240,7 @@ output.set("commerce-enterprise.html", workspace.replace("<body>", "<body data-e
 copy("../depvoyage/web.portal.js", "web.portal.js");
 copy("portal-preview.js", "portal-preview.js");
 const portal = read("depvoyage/web.portal.html")
-  .replace("<head>", `<head><meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'">`)
+  .replace("<head>", `<head><meta name="robots" content="noindex"><meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'">`)
   .replace('href="/review/style.css"', `href="web.css?v=${rev}"`)
   .replace('<script defer src="/review/app.js"></script>', `<script defer src="commerce.js?v=${rev}"></script>
     <script defer src="portal-preview.js?v=${rev}"></script>
@@ -250,13 +258,14 @@ for (const [url, label, title, frame, guide] of demos) {
   const tabs = demos.map(([path, name]) =>
     `<a href="${path}"${path === url ? ' aria-current="page"' : ""}>${name}</a>`).join("");
   search.push([title, "Interactive dashboard · Commerce demo", url]);
-  output.set(url, layout(common, {url, title: title + " · DepVoyage", label: title + " · Read-only Commerce demo"}, `
+  output.set(url, layout(common, {url, title, description: `Explore the ${title} with synthetic data from the read-only Commerce sample.`}, `
     <main id="main" class="demo-page">
       <div class="demo-bar"><h1>Commerce demo<span class="demo-context"> · ${title}</span></h1>
         <nav aria-label="Switch demo">${tabs}</nav>
-        <p>Read-only sample</p>
+        <p>Synthetic data · Read-only</p>
         <a href="${guide}">Setup guide →</a>
       </div>
+      <noscript><p>The interactive sample requires JavaScript. <a href="${guide}">Read the setup guide</a>.</p></noscript>
       <iframe width="100%" height="720" src="${frame}?v=${rev}" title="${title}"></iframe>
     </main>`));
 }
@@ -265,7 +274,7 @@ const plans = JSON.parse(read("benchmarks/provider_example.json"));
 const comparison = {
   url: "compare.html",
   title: "DepVoyage vs Graphify vs Repowise",
-  label: "Compare standalone checks and combined change analysis in an interactive five-repository benchmark.",
+  description: "Compare standalone checks and combined change analysis in an interactive five-repository benchmark.",
 };
 search.push([comparison.title, "Compare", comparison.url], ["Provider benchmarks", "Compare", "compare.html#benchmarks"]);
 output.set(comparison.url, layout(common, comparison,
@@ -284,6 +293,15 @@ output.set(
   ),
 );
 writeFileSync("dist/search.js", "window.sections=" + JSON.stringify(search) + ";");
+const publicUrls = [...output.keys()]
+  .filter(url => !url.startsWith("commerce"))
+  .map(url => `  <url><loc>${siteUrl}${url === "index.html" ? "" : url}</loc></url>`);
+writeFileSync("dist/sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${publicUrls.join("\n")}
+</urlset>
+`);
+writeFileSync("dist/robots.txt", `User-agent: *\nSitemap: ${siteUrl}sitemap.xml\n`);
 for (const [url, html] of output) {
   for (const [, ref] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
     if (/^(https?:|mailto:)/.test(ref)) continue;

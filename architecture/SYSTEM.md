@@ -48,6 +48,8 @@ In a [shared deployment](ENTERPRISE.md), CI publishes signed repository facts to
 
 Imagine 500 checkouts and 100 agent questions. A full search for each question repeatedly reads unrelated files. DepVoyage pays the parsing cost during refresh. A query reads SQLite terms, relationships and short evidence lines. Git mode checks each checkout's current commit and reads changed blobs. Directory discovery and Git invocations still cost time, even when no files change.
 
+These tables illustrate how the index answers common questions.
+
 | Table | Role | Example |
 | --- | --- | --- |
 | history | Recent commit IDs and times for indexed paths when available | Files frequently changed together |

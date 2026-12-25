@@ -1,9 +1,17 @@
 # Project updates
 
-## Unreleased · Teams vs Enterprise · 25 December 2026
+## Unreleased · Documentation and Commerce demo improvements · 25 December 2026
+
+- [Start from the documentation walkthrough](architecture/README.md) and find setup, dashboard and MCP guides by task. The deployment comparison now distinguishes pilot limits from deployment options. The site exposes searchable headings, accessible comparison controls and shareable Commerce demo views.
+- Use the [release compatibility table](#release-compatibility) for shared review requirements. The portal timeline filter now names all three supported fields.
+
+## v0.10.6 · Enterprise pilot limits · 25 December 2026
+
+- [Compare Teams and Enterprise](architecture/PRODUCTS.md) in one guide covering local review artifacts, declared release scope and the shared pilot's limits. Install the latest package for either workflow. The [Enterprise image example](architecture/ENTERPRISE.md#run-the-shared-service) uses the version from its release checkout.
+
+## v0.10.5 · Teams vs Enterprise · 25 December 2026
 
 - [Explore three Commerce demos](architecture/PRODUCTS.md#follow-one-commerce-release) with a shared staging release, repository health, migration history and incident timeline. Synchronized private dashboards now open an organization overview. Restart the dashboard to load the new view. No index migration or new dependency is required.
-- [Compare Teams and Enterprise](architecture/PRODUCTS.md) in one guide covering local review artifacts, declared release scope and the shared pilot's limits. Install the latest package for either workflow. The [Enterprise image example](architecture/ENTERPRISE.md#run-the-shared-service) uses the version from its release checkout.
 
 ## v0.10.4 · Team and Enterprise reviews · 25 December 2026
 
@@ -34,7 +42,7 @@
 
 [Upgrade DepVoyage](README.md#upgrade-depvoyage) or [install this checkout](README.md#install-from-this-checkout), restart dashboard, watch and MCP processes, then run a full `depvoyage refresh` for each managed workspace to populate Git history. The index remains at format 35.
 
-## v0.10.0 · Shared service graph and index format 35
+## v0.10.0 · Shared service graph and index format 35 · 25 December 2026
 
 Many repositories can now feed [one shared graph](architecture/ENTERPRISE.md). Each build publishes signed facts for its own repository, and query hosts apply only what changed.
 
@@ -134,3 +142,13 @@ Developers can now ask [`python_impact`](architecture/COMPILER.md#python-symbol-
 ## December 2026 · Multi-module and service analysis
 
 Java projects can [group related source sets](architecture/PUBLIC_BENCHMARK.md#java-source-sets) for compiler analysis. The [public project evaluation](architecture/PUBLIC_BENCHMARK.md) covers local calls, remote handlers, Kubernetes service discovery and a live payment failure exercise.
+
+## Release compatibility
+
+| Workflow | First supported release | Upgrade step |
+| --- | --- | --- |
+| Named workspaces and repository-scoped refresh | v0.10.0 | Refresh using the saved workspace selection. |
+| Team review drafts and Enterprise release governance | v0.10.4 | Keep installed extras. Refresh the workspace and restart running processes. Back up the Enterprise review state before upgrading. |
+| Enterprise Organization overview and release-readiness panel | v0.10.5 | Restart the dashboard. Use a synchronized graph and configured review state for the policy panel. |
+
+See the [upgrade commands](README.md#upgrade-depvoyage) and [Enterprise backup instructions](architecture/ENTERPRISE.md#back-up-and-upgrade).

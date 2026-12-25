@@ -35,6 +35,8 @@ python -m unittest discover -v
 python -m benchmarks.benchmark_incidents
 ```
 
+The [compiler regression appendix](architecture/REGRESSIONS.md) records source cases and refresh coverage.
+
 See the [compiler](architecture/COMPILER.md), [semantic search](architecture/DISCOVERY.md) and [provider](architecture/PROVIDERS.md) guides for optional setup.
 
 ## Submit a change

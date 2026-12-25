@@ -1439,7 +1439,7 @@ body:has(.demo-page) {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 355px), 1fr));
   gap: 22px;
 }
-.deployments ul > li {
+.deployments article > ul:first-of-type > li {
   display: flex;
   flex-direction: column;
   background: white;
@@ -1448,20 +1448,20 @@ body:has(.demo-page) {
   border-radius: 16px;
   margin: 0;
 }
-.deployments ul > li:last-child {
+.deployments article > ul:first-of-type > li:last-child {
   background: #efedff;
   border-color: #d9d4fa;
 }
-.deployments ul li p:first-child strong {
+.deployments article > ul:first-of-type > li p:first-child strong {
   font: 500 clamp(27px, 3vw, 38px)/1.15 var(--serif);
   letter-spacing: -0.04em;
 }
-.deployments ul li p:last-child {
+.deployments article > ul:first-of-type > li p:last-child {
   margin: auto 0 0;
   font-size: 14px;
   font-weight: 750;
 }
-.deployments ul li a:first-child {
+.deployments article > ul:first-of-type > li a:first-child {
   display: block;
   width: fit-content;
   margin-bottom: 10px;
@@ -1471,7 +1471,7 @@ body:has(.demo-page) {
   color: white;
   text-decoration: none;
 }
-.deployments ul li a:first-child:hover {
+.deployments article > ul:first-of-type > li a:first-child:hover {
   background: #422cb9;
 }
 .deployments th:first-child {
@@ -1523,4 +1523,29 @@ body:has(.demo-page) {
   .demo-bar { flex-wrap: wrap; }
   .demo-bar nav { order: 3; width: 100%; }
   .demo-bar nav a { flex: 1; text-align: center; padding: 6px 3px; }
+}
+
+.source-group {
+  border: 0;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.search-status {
+  margin: 0;
+  padding: 8px 14px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.toc a[aria-current="location"] {
+  color: var(--brand);
+  font-weight: 700;
 }

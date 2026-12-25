@@ -4,7 +4,7 @@
 
 DepVoyage gives coding agents a way to trace dependencies across repositories and partner APIs through MCP. Before writing code, your agent can flag business rules that block a change, identify affected teams and show the evidence behind each finding.
 
-[Project site](https://linson007.github.io/depvoyage/) · [Interactive demos](https://linson007.github.io/depvoyage/dashboard.html) · [Documentation](https://linson007.github.io/depvoyage/docs.html#quick-start) · [Project updates](CHANGELOG.md)
+[Project site](https://linson007.github.io/depvoyage/) · [Interactive demos](https://linson007.github.io/depvoyage/dashboard.html) · [Documentation](https://linson007.github.io/depvoyage/walkthrough.html) · [Project updates](CHANGELOG.md)
 
 ## Choose a deployment
 
@@ -117,7 +117,7 @@ depvoyage init ~/projects --yes --repos-only --client codex
 
 A full refresh updates one workspace, including all repositories and loose files in its saved scope. For example, if `shop` and `billing` are separate workspaces and both contain an `api` checkout, refreshing `shop/api` leaves the billing index unchanged.
 
-**On v0.9.0 and later**, pass the saved workspace root. These commands work from any directory.
+Pass the saved workspace root. These commands work from any directory.
 
 ```sh
 depvoyage refresh ~/projects/shop
@@ -127,7 +127,7 @@ depvoyage connect --root ~/projects/shop --print
 depvoyage web ~/projects/shop
 ```
 
-**On v0.10.0 and later**, you can select a saved workspace by name from any directory. Use `--repo` to limit the refresh within it. A watch keeps the same selection on each pass.
+You can select a saved workspace by name from any directory. Use `--repo` to limit the refresh within it. A watch keeps the same selection on each pass.
 
 ```sh
 depvoyage workspaces list
@@ -169,7 +169,7 @@ To compare **committed** versions of one repository, run the following from the 
 depvoyage compare api --base main --head feature/payment
 ```
 
-This command builds two temporary indexes, prints a JSON review with changed files, candidate changes and parse errors, then discards the indexes. The [source checkout adds reviewer and test suggestions](#compare-branches-and-review-suggested-tests). It leaves the active graph unchanged. Uncommitted changes and other repositories are outside the comparison.
+This command builds two temporary indexes, prints a JSON review with changed files, candidate changes and parse errors, then discards the indexes. The [review also suggests reviewers and tests](#compare-branches-and-review-suggested-tests). It leaves the active graph unchanged. Uncommitted changes and other repositories are outside the comparison.
 
 ## Refresh individual repositories
 
@@ -192,7 +192,7 @@ Keep the private dashboard directory on a local disk. Managed indexes use SQLite
 
 ## Review files before changing them
 
-**Try it in the Commerce demo** from [this checkout](#install-from-this-checkout). Run `depvoyage web`, open **Files** and search for `api.py`. Select `orders/api.py`. The report identifies two other services and two teams. Follow the citation to `warehouse/release.py` and inspect the suggested test in `orders/tests/test_cancel.py`. This demo uses different files from the [four-language example](#follow-a-change-across-four-languages).
+**Try it in the [Commerce demo](https://linson007.github.io/depvoyage/dashboard.html?view=files).** To run it locally, start `depvoyage web`. In either demo, open **Files** and search for `api.py`. Select `orders/api.py`. The report identifies two other services and two teams. Follow the citation to `warehouse/release.py` and inspect the suggested test in `orders/tests/test_cancel.py`. This demo uses different files from the [four-language example](#follow-a-change-across-four-languages).
 
 Open **Files** or select an indexed folder on Overview. Filter by path, folder or diagnostic status. Select a file to see [its impact and source preview](architecture/file-review.png), then follow a citation to its caller. When source was retained, use **Earlier lines** and **Later lines** to read 24 lines at a time. The highlighted line marks the start of the excerpt. Long files with more than 12 declarations have a shortcut to search **Symbols** within that file. Recent commits appear only when the snapshot has recorded history. Copy the CLI command or MCP call parameters to repeat the impact query. The CLI command contains local paths and requires the same machine and index.
 
@@ -207,7 +207,7 @@ depvoyage impact_summary --workspace shop --paths orders/api.py --paths orders/s
 
 ### Team and Enterprise change reviews
 
-Use [this checkout](#install-from-this-checkout) if your CLI lacks these commands. No index migration is required. **Teams** drafts a private Markdown checklist with owners, sample caller citations, suggested tests and coverage gaps. **Enterprise** adds a [repository revision and sync check](architecture/ENTERPRISE.md#check-expected-revisions) for authorized query host operators.
+If your CLI lacks these commands, [upgrade DepVoyage](#upgrade-depvoyage). No index migration is required. **Teams** drafts a private Markdown checklist with owners, sample caller citations, suggested tests and coverage gaps. **Enterprise** adds a [repository revision and sync check](architecture/ENTERPRISE.md#check-expected-revisions) for authorized query host operators.
 
 ```sh
 depvoyage team-review --workspace shop orders/api.py orders/src/pricing.py
