@@ -114,4 +114,13 @@ Native refresh and each provider import are separate transactions. During an upd
 
 ## Code map
 
-[engine.py](../depvoyage/engine.py) owns indexing and MCP dispatch. [git_sources.py](../depvoyage/git_sources.py) reads Git snapshots. [extractors.py](../depvoyage/extractors.py) and [languages.py](../depvoyage/languages.py) emit facts. [graph.py](../depvoyage/graph.py) queries the index. [gateway.py](../depvoyage/gateway.py) controls shared access. [Provider adapters](../depvoyage/providers/) normalize exports. [Planning](../depvoyage/planning.py) groups citations and evaluates policies. [The dashboard generator](../depvoyage/dashboard.py) writes a self-contained report. [sync.py](../depvoyage/sync.py) handles scheduled refresh. [incidents.py](../depvoyage/incidents.py) normalizes runtime observations, and [correlation.py](../depvoyage/correlation.py) finds prior failures. [flow.py](../depvoyage/flow.py) inspects structured flow. [views.py](../depvoyage/views.py) selects pinned snapshots, and [compatibility.py](../depvoyage/compatibility.py) compares their interfaces.
+| Workflow | Code |
+| --- | --- |
+| Index and refresh | [CLI and MCP dispatch](../depvoyage/engine.py), [background refresh jobs](../depvoyage/jobs.py), [staging and publication](../depvoyage/staging.py), [scheduled sync](../depvoyage/sync.py) |
+| Select and read sources | [Folder selection](../depvoyage/folders.py), [Git worktrees](../depvoyage/worktrees.py), [Git snapshots](../depvoyage/git_sources.py), [workspace onboarding](../depvoyage/onboarding.py) |
+| Extract and import facts | [Native extractors](../depvoyage/extractors.py), [language adapters](../depvoyage/languages.py), [provider adapters](../depvoyage/providers/) |
+| Query and explore | [Graph and tool registry](../depvoyage/graph.py), [impact queries](../depvoyage/impact.py), [service declarations](../depvoyage/services.py), [architecture insights](../depvoyage/insights.py), [flow slices](../depvoyage/flow.py) |
+| Plan and review changes | [Evidence and policy planning](../depvoyage/planning.py), [test selection](../depvoyage/test_selection.py), [reviews](../depvoyage/review.py), [change reports](../depvoyage/change_report.py), [pinned views](../depvoyage/views.py), [interface comparison](../depvoyage/compatibility.py) |
+| Investigate incidents | [Normalize incident evidence](../depvoyage/incidents.py), [correlate previous failures](../depvoyage/correlation.py) |
+| Serve dashboards | [Local dashboard server](../depvoyage/web.py), [dashboard queries](../depvoyage/dashboard_views.py), [offline report](../depvoyage/dashboard.py) |
+| Operate shared deployments | [Hub ingest and replication](../depvoyage/hub.py), [scoped gateway](../depvoyage/gateway.py), [release governance](../depvoyage/governance.py), [shared review portal](../depvoyage/portal.py) |

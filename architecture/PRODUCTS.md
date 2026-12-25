@@ -70,7 +70,7 @@ Time how long it takes reviewers to verify the first caller with their usual wor
 
 If Cart and Support deploy independently, check which commits their owners verified. A platform operator sets up the hub once. Developers can keep using Teams.
 
-1. [Install the hub extra](ENTERPRISE.md#publish-from-each-repository) in a dedicated Python 3.13 environment.
+1. [Install the hub extra](ENTERPRISE.md#publish-from-each-repository) in a dedicated Python 3.12 environment, as used by the deployment image and CI examples.
 2. [Configure repository signing](ENTERPRISE.md#publish-from-each-repository) and [start the shared service](ENTERPRISE.md#run-the-shared-service). Publish each repository from trusted CI and synchronize the query host.
 3. Prepare [expected.json](ENTERPRISE.md#check-expected-revisions) from independent release records. On the trusted host with the synchronized graph, run the checks below.
 
@@ -90,7 +90,7 @@ For shared decisions, [register a release](ENTERPRISE.md#register-a-release) and
 - **Release and deployment scope.** One active release per portal and SQLite state file. The hub tracks one deployed revision per repository and environment, including monorepos. Service-level approvals, regions, clusters, canaries and append-only deployment history are outside the pilot.
 - **Administration and access.** Operators register JSON plans and reviewer IDs through the CLI. The gate evaluates the newest decision for each repository and holds if that decision fails verification, evidence, reviewer or bundle checks. The portal accepts a pasted bearer token from one issuer and audience. Writes require repository access, reviewer registration and the `depvoyage:review` scope. Follow the [portal setup guide](ENTERPRISE.md#start-the-shared-portal) for access limits.
 - **Release gate.** Protected CI reads local graph and state files on a trusted query host. It checks declared paths and repositories and flags extra repositories in the graph. The result is unsigned and local. Independently verify the plan covers the full diff and all affected services.
-- **Operations.** Helm deploys the hub and query hosts, each with its own SQLite graph. Configure the portal separately and manage review-state backups, audit retention and source retention with the [operator guide](ENTERPRISE.md#operate-it). A highly available portal is outside the pilot.
+- **Operations.** Helm deploys the ingest hub and query hosts. In the documented deployment, the hub writes to PostgreSQL and each query host maintains its own synchronized SQLite graph. Configure the portal separately and manage review-state backups, audit retention and source retention with the [operator guide](ENTERPRISE.md#operate-it). A highly available portal is outside the pilot.
 
 ## When should we use both?
 

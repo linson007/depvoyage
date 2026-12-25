@@ -82,6 +82,8 @@ const { chromium } = require("playwright-core"),
     assert.doesNotMatch(await update.innerText(), /Unreleased/);
     await update.click();
     await page.waitForURL("**/changelog.html#*");
+    const headingId = new URL(page.url()).hash.slice(1);
+    assert.equal(await page.locator("h2").first().getAttribute("id"), headingId);
     await page.goBack();
     for (const url of ["context.html", "context.html#review-a-change", "shadow.html"]) {
       assert.equal(await page.locator(`.cards a[href="${url}"]`).count(), 1);

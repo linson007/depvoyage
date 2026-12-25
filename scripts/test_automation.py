@@ -20,6 +20,11 @@ class AutomationTests(unittest.TestCase):
         check(["depvoyage/engine.py", "architecture/SYSTEM.md"])
         check(["depvoyage/engine.py"], "Refactor only, identical output")
         check(["tests/test_graph.py", "site/app.js"])
+        for path in ("MANIFEST.in", "requirements/regex.txt", "requirements/ci.lock"):
+            with self.subTest(path=path):
+                with self.assertRaises(SystemExit):
+                    check([path])
+                check([path, "CONTRIBUTING.md"])
 
     def test_versions_and_review_in_git(self):
         with tempfile.TemporaryDirectory() as tmp:

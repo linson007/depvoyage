@@ -285,6 +285,7 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     await route("tools");
     await page.waitForSelector("#copy");
     await route("home");
+    await page.locator("header").getByRole("button", {name: /^Code search/}).waitFor();
     await page.keyboard.press("Control+Shift+F");
     const query = page.locator("#search textarea");
     await query.waitFor();

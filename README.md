@@ -74,7 +74,7 @@ depvoyage --version
 
 `depvoyage update` is an alias for `depvoyage upgrade`. Both use uv to upgrade the current tool installation. For pipx installations, use `pipx upgrade depvoyage`.
 
-Restart running dashboard and MCP processes after upgrading. Run `depvoyage refresh` from your project to refresh the index with the saved folder selection.
+Restart running dashboard, watch and MCP processes after upgrading. Run `depvoyage refresh` from your project to refresh the index with the saved folder selection.
 
 ### Choose what to index
 
@@ -311,7 +311,7 @@ Restart `depvoyage web` after upgrading. The catalog reads the existing index.
 
 ### Find text in indexed files
 
-In **Code search**, choose **Text** to find a phrase as written, ignoring case by default. Use **Match case** or **Whole words** to narrow results. Press Enter to search and Shift+Enter to add a line. Use **Directory** for a workspace-relative folder such as `orders`, including its subfolders. **File masks** accepts comma-separated patterns, for example `*.py,*.java,!test_*.py`. Use `*` for any number of characters and `?` for one. A mask without a slash checks the basename. A mask with a slash checks the workspace-relative path. Masks are case-sensitive.
+In **Code search**, choose **Text** to find a phrase as written, ignoring case by default. Use **Match case** or **Whole words** to narrow results. Press Enter to search and Shift+Enter to add a line. Use **Directory** for a workspace-relative folder such as `orders`, including its subfolders. **File masks** accepts comma-separated patterns, for example `*.py,*.java,!test_*.py`. Use `*` for any number of characters and `?` for one. A mask without a slash checks the basename. A mask with a slash checks the workspace-relative path. Masks are case-sensitive. Enter 1 to 2,000 characters per query and up to 1,000 characters each for **Directory** and **File masks**. Supply up to 32 masks. An exclusion needs a pattern after `!`, such as `!test_*.py`.
 
 Try `cancel_order` with **Directory** set to `orders` and **File masks** set to `*.py,!test_*.py` in the [Commerce dashboard](https://linson007.github.io/depvoyage/dashboard.html?view=search). Results group by file and list up to 25 matching lines per page. Open a line to inspect its indexed source or copy its `path:line` reference. **Recent searches** keeps up to ten entries for each workspace while the dashboard tab stays open. Choose **Ranked keywords** to search source, declaration headers and paths by relevance.
 
@@ -413,7 +413,7 @@ python3 -m venv .venv
 
 Run `source .venv/bin/activate` before using the bare `depvoyage` commands in this guide. Check that `depvoyage serve --help` lists `--compact` for the compact review workflow.
 
-The installation provides `depvoyage`, `depvoyage-web`, `depvoyage-gateway`, `depvoyage-sync`, `depvoyage-hub` and `depvoyage-pr`. Use an absolute executable and database path in MCP configurations. Use the [editable setup](CONTRIBUTING.md#run-locally) when working on the code or adding the TypeScript compiler.
+The installation provides `depvoyage`, `depvoyage-web`, `depvoyage-gateway`, `depvoyage-sync`, `depvoyage-hub`, `depvoyage-governance` and `depvoyage-pr`. Use an absolute executable and database path in MCP configurations. Use the [editable setup](CONTRIBUTING.md#run-locally) when working on the code or adding the TypeScript compiler.
 
 **Upgrading a checkout** Existing `engine.py` and `gateway.py` launch commands still work. Other Python modules moved under `depvoyage/`. For example, run `python3 -m depvoyage.sync` instead of `python3 sync.py`. Update imports to use the package prefix. Run tests from [tests](tests) with unittest discovery and benchmarks as modules such as `python3 -m benchmarks.benchmark_team`. Optional dependency lists moved under [requirements](requirements).
 
@@ -621,7 +621,7 @@ The poller updates native sources and observations. Refresh [Graphify and Repowi
 
 Use one writer and one stable configuration per database. Omit `--once` to keep polling. The tool never fetches repositories or contacts a collector. Update local checkouts separately. Keep the database and raw telemetry outside checkouts.
 
-- Publish each completed OTLP JSON object as a separate `.json` file by atomic rename. In polling mode only explicitly matching environment tags qualify. The poller caches reduced observations for unchanged batches, merges duplicates by caller and URL, and drops observations older than `--max-age` seconds or from removed batches. Rotate exports to bound memory. This mode does not accept newline-delimited spans.
+- Publish each completed OTLP JSON object as a separate `.json` file by atomic rename. In polling mode only explicitly matching environment tags qualify. The poller caches reduced observations for unchanged batches, merges duplicates by caller, URL and HTTP method, and drops future-dated observations, observations older than `--max-age` seconds and observations from removed batches. Rotate exports to bound memory. This mode does not accept newline-delimited spans.
 - The generated manifest is indexed at `@runtime/observations.depvoyage.jsonl`. To expose runtime facts through the gateway, explicitly grant `@runtime` to intended users. That grant exposes the entire snapshot. Use separate databases for different telemetry access boundaries. A plain index run or sync without trace options clears the generated snapshot. Manually indexed manifests are independent of expiration.
 - A failed trace read or Git operation leaves the last committed snapshot in place, which can include old observations. Monitor the JSON status lines and stderr. Ordinary source parse failures are recorded in `errors` and remove the corresponding stale facts. The one-shot process exits nonzero on refresh or parse errors. Stop continuous polling with Ctrl-C.
 

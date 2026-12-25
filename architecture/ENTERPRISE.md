@@ -40,7 +40,8 @@ Service names come from Spring application names, checkout folders and Kubernete
       "gateway": [{"host": "api.shop.example", "prefix": "/orders", "strip": true}],
       "owner": "team:commerce/orders",
       "kafka_cluster": "commerce",
-      "database": "orders-primary"
+      "database": "orders-primary",
+      "environment": "prod"
     }
   ]
 }
@@ -51,15 +52,18 @@ Only `name` and `path` are required. Paths are relative to the file. A repositor
 - **Topics** join by name across all services until you set `kafka_cluster`. Set it wherever two clusters reuse a topic name.
 - **Tables** stay separate for each service until you set `database`. Services with the same value share tables.
 - **Owners** come from this file, then CODEOWNERS and Backstage `catalog-info.yaml`.
+- **Environment** is an optional service label shown by `list_services`. Use deployment records to select revisions for an environment graph.
 
 ## Publish from each repository
 
 Create one key per repository and give the public half to the hub administrator.
 
-Install the latest release with the hub extra from PyPI in a dedicated Python 3.9 or newer environment. Run these commands from a private directory outside the source checkout.
+Use Python 3.12 for the hub extra, matching the container image and CI examples. Run these commands from a private directory outside the source checkout.
 
 ```sh
-python3 -m pip install --upgrade "depvoyage[hub]"
+python3.12 -m venv .venv
+. .venv/bin/activate
+python -m pip install --upgrade "depvoyage[hub]"
 depvoyage-hub keygen orders.pem
 ```
 
@@ -73,6 +77,8 @@ The hub policy lists which repositories each key may publish. The optional webho
 ```
 
 Copy the [publishing workflow](../examples/ci/publish-facts.yml) into each repository. Check out the code into a subfolder with the repository's name, because that folder becomes the first part of every path. Use unique repository names. Send webhooks to `/v1/webhooks/github` or `/v1/webhooks/gitlab`.
+
+To publish a signed bundle outside CI, run `depvoyage-hub push orders.bundle --url https://hub.example/v1/bundles` with the file produced by `depvoyage-hub export`. Substitute your ingest endpoint and check the returned `status` before assuming the publication is current.
 
 Bundles leave out source text. Pass `--excerpts` to include the cited lines, or see [source search](#share-searchable-source). The hub compares commit timestamps. When timestamps tie, only the same revision or a direct child of the stored revision can update the graph automatically. Review other tied revisions before overriding the selection. To accept a rollback, run `depvoyage-hub ingest --replace`.
 
@@ -131,6 +137,10 @@ depvoyage-hub ingest --store store.sqlite --policy policy.json orders.bundle
 depvoyage-hub sync --store store.sqlite --db graph.sqlite
 depvoyage --db graph.sqlite impact_summary --service orders
 ```
+
+### Withdraw a repository
+
+For a lasting withdrawal, revoke the repository’s publishing authorization in the hub policy and restart ingest first. Then run `depvoyage-hub remove --store store.sqlite orders` as a hub operator, using `--store` or `DEPVOYAGE_STORE` to select the intended hub store. The next successful sync removes the repository from the default graph and its environment graphs. Review separate retention for backups and exported snapshots.
 
 ## Ask who is affected
 

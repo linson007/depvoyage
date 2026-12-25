@@ -11,7 +11,8 @@ def git(*args):
 
 def check(paths, reason=""):
     application = any(
-        path.startswith(("depvoyage/", "deploy/")) or path in {"engine.py", "gateway.py", "pyproject.toml"}
+        path.startswith(("depvoyage/", "deploy/", "requirements/"))
+        or path in {"engine.py", "gateway.py", "pyproject.toml", "MANIFEST.in"}
         for path in paths
     )
     guides = any(

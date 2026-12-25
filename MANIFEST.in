@@ -2,7 +2,6 @@ include setup.md engine.py gateway.py GATEWAY.md CONTRIBUTING.md SECURITY.md
 recursive-include tests *.py
 recursive-include benchmarks *.py *.json *.cjs
 recursive-include architecture *.md *.png
-recursive-include products *.md
 include scripts/check_dist.py
 include demo/orders/OrderController.java
 include demo/orders/application.properties

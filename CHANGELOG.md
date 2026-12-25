@@ -1,24 +1,29 @@
 # Project updates
 
-## Unreleased · Clearer incident investigations · 25 December 2026
+## v0.10.12 · Documentation and packaging corrections · 26 December 2026
+
+- Clarify [Enterprise setup](architecture/ENTERPRISE.md), [dashboard code search](README.md#find-text-in-indexed-files) and [optional outbound requests](SECURITY.md#optional-outbound-operations). The dashboard shortcut now uses the same **Code search** label as navigation. Restart the dashboard after upgrading to see the label.
+- Include source manifest and dependency changes in the [documentation review check](CONTRIBUTING.md#before-each-commit). Remove a stale source distribution entry and summarize Go receiver coverage in the [engineering appendix](architecture/REGRESSIONS.md#go-receiver-regression-cases).
+
+## v0.10.11 · Clearer incident investigations · 25 December 2026
 
 - [Investigate imported request traces](architecture/INVESTIGATION.md#investigate-a-trace-in-the-dashboard) in the private dashboard and public Commerce demo. See the likely failure, what to check next, recorded evidence and possible source callers. Restart the dashboard to use the updated view with an existing index.
 
-## Unreleased · Dashboard API and event catalog · 25 December 2026
+## v0.10.10 · Dashboard API and event catalog · 25 December 2026
 
 - [Browse exposed routes and outbound calls separately](README.md#browse-apis-and-events), expand message topics to see publishers and consumers, and inspect gRPC and schema evidence. Filter by repository or folder, search source evidence and opt in to test code.
 - Try the catalog in the read-only Commerce demo. Restart the private dashboard after upgrading. Existing indexes work without migration.
 
-## Unreleased · Find in files on the dashboard · 25 December 2026
+## v0.10.9 · Find in files on the dashboard · 25 December 2026
 
 - [Search retained source](README.md#find-text-in-indexed-files) with case, word, directory and file-mask controls, multiline queries and optional RE2 patterns. Browse grouped matching lines, follow source citations and reuse recent searches. Restart the dashboard to use the new controls with an existing source-enabled index. The public Commerce demo supports text and ranked keyword search.
 
-## Unreleased · Architecture documentation corrections · 25 December 2026
+## v0.10.8 · Architecture documentation corrections · 25 December 2026
 
 - Clarify [source and embedding retention](architecture/CONTEXT.md#locate-code-and-request-small-slices), [replica publication](architecture/OPERATIONS.md#separate-indexing-workers-and-replicas) and [release gate decisions](architecture/PRODUCTS.md#enterprise-pilot-limits).
-- Correct [compiler coverage](architecture/COMPILER.md), [evidence labels](architecture/README.md#how-to-read-an-answer) and [benchmark results](architecture/SHADOW.md). The walkthrough links all architecture guides, and documentation checks compare benchmark figures and evidence labels with their sources.
+- Correct [compiler coverage](architecture/COMPILER.md), [evidence labels](architecture/README.md#how-to-read-an-answer) and [benchmark results](architecture/SHADOW.md). The walkthrough links all architecture guides, and documentation checks verify the Spring Shadow summary and the walkthrough’s evidence labels against their sources.
 
-## Unreleased · Documentation and Commerce demo improvements · 25 December 2026
+## v0.10.7 · Documentation and Commerce demo improvements · 25 December 2026
 
 - [Start from the documentation walkthrough](architecture/README.md) and find setup, dashboard and MCP guides by task. The deployment comparison now distinguishes pilot limits from deployment options. The site exposes searchable headings, accessible comparison controls and shareable Commerce demo views.
 - Use the [release compatibility table](#release-compatibility) for shared review requirements. The portal timeline filter now names all three supported fields.

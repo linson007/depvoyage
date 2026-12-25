@@ -59,7 +59,7 @@ Preserve that trailer on squash merges. The check flags missing review evidence.
 
 ## Check a release
 
-In a clean checkout with the virtual environment active, build the wheel from the source archive and run an isolated installation check.
+In a clean checkout with the virtual environment active, build the source distribution and wheel, then check the archive contents and smoke-test the wheel in an isolated environment. CI also runs the core suite from the extracted source distribution.
 
 ```sh
 python -m pip install build
