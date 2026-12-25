@@ -69,8 +69,8 @@ export function home({ repo, esc }, count, latest, comparison) {
     </div>
     <div>
       <div class="eyebrow">DepVoyage Enterprise</div>
-      <h2>Which services are ready to release?</h2>
-      <p>Compare published commits with a release plan. Collect migration evidence in a self-hosted pilot and check readiness in protected CI.</p>
+      <h2>How much of the release plan has been reviewed?</h2>
+      <p>Compare published commits with the declared release scope. Collect migration evidence in a self-hosted pilot and check the plan in protected CI.</p>
       <a href="enterprise-dashboard.html">Try Enterprise dashboard ${arrow}</a>
       <a href="review-portal.html">Explore review portal ${arrow}</a>
       <a href="enterprise.html">Set up a shared graph ${arrow}</a>

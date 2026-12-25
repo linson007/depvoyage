@@ -10,7 +10,7 @@
 
 - **DepVoyage Enterprise**
 
-  Run a shared graph on your infrastructure. Compare commits, collect owner evidence and check release readiness in CI.
+  Check how much of the declared release scope has been reviewed. Run a shared graph on your infrastructure to compare published commits, collect owner evidence and check a release plan in CI.
 
   [Set up Enterprise](#coordinate-a-release-with-enterprise) [Try the dashboard](https://linson007.github.io/depvoyage/enterprise-dashboard.html)
 
@@ -22,7 +22,7 @@ Use the demo switcher to see how the same change looks to three people. All data
 2. **Release operator** — In the [Enterprise dashboard](https://linson007.github.io/depvoyage/enterprise-dashboard.html), check why the staging release is on hold. Open **Publication details** to see which Warehouse revision is pending. In **Enterprise review**, choose **Check coverage** and filter to repositories needing attention.
 3. **Service owner** — In the [review portal](https://linson007.github.io/depvoyage/review-portal.html), filter the registry by `blocked`. Expand **Migration history** to read the Warehouse decision. In **Incident timeline**, enter 21 September 2026 at 14:13 UTC to see the artifacts observed during the sample incident.
 
-The sample only replays recorded results. [Real portal access](ENTERPRISE.md#start-the-shared-portal) requires authentication and repository grants. Only authorized reviewers can record decisions.
+The read-only sample replays synthetic results. Recording decisions is available to authorized reviewers in a [configured Enterprise portal](ENTERPRISE.md#start-the-shared-portal). In that portal, use the timeline to display and filter operator-supplied artifact windows from the release plan. Verify them separately against live telemetry.
 
 ## One open-source project
 
@@ -60,11 +60,17 @@ Open **Team review** to inspect callers in Cart and Support. Select citations an
 
 These commands leave agent settings alone. [Connect an assistant](../README.md#connect-a-coding-agent) or [share a portable team.json](SMALL_TEAM.md#share-a-portable-workspace) so colleagues can index their own checkouts.
 
+Teams uses manual Markdown exchange for collaboration. Review drafts carry no index snapshot identifier, and ordinary drafts omit repository commits. A scoped Enterprise baseline can compare the last indexed local commits with release pins. Working tree edits can still differ. Team configuration files use exact checkout names and have no schema version or checkout aliases. Teams has no built-in pull request posting, Checks integration or shared draft hosting.
+
+### Evaluate Teams
+
+Time how long it takes reviewers to verify the first caller with their usual workflow and with Teams. Replay known changes, including one with an omitted checkout. Agree on pilot thresholds for missed callers, incorrect suggestions and review time before the trial. Check whether a teammate can repeat the review after independently confirming the checkout selection and revisions.
+
 ## Coordinate a release with Enterprise
 
 If Cart and Support deploy independently, check which commits their owners verified. A platform operator sets up the hub once. Developers can keep using Teams.
 
-1. Install the hub extra in a dedicated Python 3.13 environment. From a private directory, run `python3 -m pip install "depvoyage[hub]==0.10.4"`.
+1. [Install the hub extra](ENTERPRISE.md#publish-from-each-repository) in a dedicated Python 3.13 environment.
 2. [Configure repository signing](ENTERPRISE.md#publish-from-each-repository) and [start the shared service](ENTERPRISE.md#run-the-shared-service). Publish each repository from trusted CI and synchronize the query host.
 3. Prepare [expected.json](ENTERPRISE.md#check-expected-revisions) from independent release records. On the trusted host with the synchronized graph, run the checks below.
 
@@ -75,14 +81,23 @@ depvoyage web --graph graph.sqlite
 
 Open **Enterprise review** and check missing or stale commits. A local workspace alone shows **Team review**. Keep the operator dashboard private. Its notes stay local.
 
-For shared decisions, [register a release](ENTERPRISE.md#register-a-release) and [enable the authenticated portal](ENTERPRISE.md#start-the-shared-portal). Use one authoritative review database per active release. Repository access and review permission are separate.
+**Organization** shows the current query host's graph. Its policy panel requires both a synchronized hub graph and `--review-state reviews.sqlite` with the registered release state. Check each deployment environment on its corresponding query host.
+
+For shared decisions, [register a release](ENTERPRISE.md#register-a-release) and [enable the authenticated portal](ENTERPRISE.md#start-the-shared-portal). Repository access and review permission are separate.
+
+### Enterprise pilot limits
+
+- **Release and deployment scope.** Each portal instance serves one active release with one authoritative local SQLite state file. Concurrent releases require separate state files and gateway instances. The hub tracks one deployed revision per repository and environment. Governance works at repository level, including for monorepos. Service-level reviews or deployments, regions, clusters, canaries and append-only deployment history are outside the pilot.
+- **Administration and access.** Operators write JSON plans, copy reviewer IDs from the gateway audit and use the CLI to register plans and check status. Several reviewers can be eligible for a repository. The latest decision is the one the gate evaluates. There is no approval quorum, waiver workflow, policy-as-code engine or admin API. The portal takes a pasted bearer token for one configured issuer and audience. Writes require repository access, reviewer registration and the `depvoyage:review` scope. Browser sign-in and environment-scoped review grants are outside the pilot.
+- **Release gate.** Protected CI runs the gate on the trusted query host with direct access to graph and state files. The unsigned result is local. Registration and gate decisions have no central audit. The gate checks the repositories and changed paths declared in the plan and flags extra repositories present in the graph. It cannot find a service absent from both or verify that the paths cover the full diff.
+- **Operations.** Each query host keeps its own SQLite graph. The Helm chart deploys the hub and query hosts. It provides no portal state configuration, review-state backups or highly available review portal. Gateway audit files are local and can be exported. Immutable central audit and source retention, classification and residency policies require separate controls. See the [operator guide](ENTERPRISE.md#operate-it).
 
 ## When should we use both?
 
 Keep Teams for day-to-day work. Add Enterprise when another service owner must verify compatibility before you ship. Developers can [compare local commits with permitted release revisions](ENTERPRISE.md#compare-a-local-change-with-the-shared-graph) without giving their workspace to the operator.
 
-Both review commands can succeed while reporting gaps. To hold a release, [run the separate gate in protected CI](ENTERPRISE.md#enforce-the-release-policy). Require independent tests and owner approval. A passing check cannot detect a service omitted from both the graph and the plan.
+Both review commands can succeed while reporting gaps. To hold a release, [run the separate gate in protected CI](ENTERPRISE.md#enforce-the-release-policy). Require independent tests and owner approval.
 
 ## Upgrade an existing installation
 
-Use [DepVoyage v0.10.4 or later](../README.md#upgrade-depvoyage). Preserve installed extras, refresh the workspace and restart running processes. Existing indexes need no format migration. The portal stays disabled until configured. [Back up the review database](ENTERPRISE.md#back-up-and-upgrade) before upgrades.
+[Upgrade to the latest release](../README.md#upgrade-depvoyage). Version 0.10.4 is the minimum for Team review and shared release governance. Preserve installed extras, refresh the workspace and restart running processes. Existing indexes at the current format need no migration. The portal stays disabled until configured. [Back up the review database](ENTERPRISE.md#back-up-and-upgrade) before upgrades.

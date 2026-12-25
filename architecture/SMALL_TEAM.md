@@ -24,7 +24,7 @@ Expect ten passing tests with the identity dependencies installed. The example c
 
 ## Check one real checkout
 
-[Install DepVoyage](../README.md#quick-start) v0.10.4 or later for Team reviews. After upgrading an existing workspace, run one full refresh before selective refresh. Substitute your own directories and paths below.
+[Install the latest DepVoyage release](../README.md#quick-start). Version 0.10.4 is the minimum for Team reviews. After upgrading an existing workspace, run one full refresh before selective refresh. Substitute your own directories and paths below.
 
 ```sh
 depvoyage init ~/shop/orders --yes --client none

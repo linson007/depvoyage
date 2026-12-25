@@ -13,9 +13,9 @@ DepVoyage gives coding agents a way to trace dependencies across repositories an
 | Start with | When you need to | Setup |
 | --- | --- | --- |
 | [Teams](architecture/SMALL_TEAM.md) | Trace callers, choose tests and share a pull request draft | [Index local checkouts](#quick-start) with the core CLI |
-| [Enterprise](architecture/ENTERPRISE.md) | Verify revisions and coordinate service owners across releases | [Install the hub extra](architecture/PRODUCTS.md#coordinate-a-release-with-enterprise), configure signed publications and synchronize a query host |
+| [Enterprise](architecture/ENTERPRISE.md) | Verify revisions and collect owner evidence for a declared release plan | [Install the hub extra](architecture/PRODUCTS.md#coordinate-a-release-with-enterprise), configure signed publications and synchronize a query host |
 
-The authenticated Enterprise portal is an optional self-hosted pilot. The [release gate](architecture/ENTERPRISE.md#enforce-the-release-policy) runs separately in protected CI.
+The authenticated Enterprise portal is an optional self-hosted pilot with one active release per instance. The [release gate](architecture/ENTERPRISE.md#enforce-the-release-policy) runs separately in protected CI. See the [Enterprise pilot limits](architecture/PRODUCTS.md#enterprise-pilot-limits).
 
 ### Explore the dashboards
 

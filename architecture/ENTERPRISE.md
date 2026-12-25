@@ -56,10 +56,10 @@ Only `name` and `path` are required. Paths are relative to the file. A repositor
 
 Create one key per repository and give the public half to the hub administrator.
 
-Install the hub extra from PyPI with Python 3.13.
+Install the latest release with the hub extra from PyPI in a dedicated Python 3.13 environment. Run these commands from a private directory outside the source checkout.
 
 ```sh
-python3 -m pip install "depvoyage[hub]==0.10.4"
+python3 -m pip install --upgrade "depvoyage[hub]"
 depvoyage-hub keygen orders.pem
 ```
 
@@ -99,16 +99,18 @@ The main graph follows the latest published commit. Add an environment graph to 
 2. After each deployment, run the [deployment workflow](../examples/ci/record-deployment.yml) or `depvoyage-hub deploy`.
 3. Add the name to `query.environments` in the chart. Its graph is served at `/mcp/prod`.
 
-The hub keeps the 20 newest commits of each repository and every deployed one. A deployment of an unpublished commit stays pending until its bundle arrives. A repository with no recorded deployment is missing from that graph.
+The hub keeps the 20 newest commits of each repository and every deployed one. It stores one deployed revision per repository and environment. A deployment of an unpublished commit stays pending until its bundle arrives. A repository with no recorded deployment is missing from that graph.
 
 ## Run the shared service
 
-The [Helm chart](../deploy/helm/depvoyage) runs the ingest service and the query hosts. Build the image from the matching release checkout. The following example uses the v0.10.4 source.
+The [Helm chart](../deploy/helm/depvoyage) runs the ingest service and the query hosts. From the root of the intended release checkout, use its package version for the image tag. Push the image to a registry the cluster can pull from.
 
 ```sh
-docker build -f deploy/Dockerfile -t registry.example/depvoyage:0.10.4 .
+release_version=$(python3 -c 'from depvoyage import __version__; print(__version__)')
+docker build -f deploy/Dockerfile -t "registry.example/depvoyage:${release_version}" .
+docker push "registry.example/depvoyage:${release_version}"
 helm install depvoyage deploy/helm/depvoyage \
-  --set image.repository=registry.example/depvoyage --set image.tag=0.10.4 \
+  --set image.repository=registry.example/depvoyage --set-string image.tag="$release_version" \
   --set query.origin=https://context.example --set query.issuer=https://id.example
 ```
 
@@ -186,7 +188,7 @@ A successful command can report gaps. A matching revision does not establish ext
 
 Try the [Enterprise dashboard demo](https://linson007.github.io/depvoyage/enterprise-dashboard.html) with synthetic staging data. In a private dashboard, select the synchronized shared graph to open **Organization**. Check the environment, sequence, pending publications and service owners. The view covers the current query host’s graph. Check each deployment environment on its corresponding host.
 
-With `--review-state reviews.sqlite`, **Organization** also shows the active policy decision, evidence counts and migration stages. Recorded evidence can become outdated after a publication changes. Always check the current policy and supporting tests. Opening this view reads the release state and does not approve a release.
+With both a synchronized hub graph and `--review-state reviews.sqlite`, **Organization** also shows the active policy decision, evidence counts and migration stages. Recorded evidence can become outdated after a publication changes. Always check the current policy and supporting tests. The view is read-only.
 
 Run `depvoyage web --graph graph.sqlite` as the operator. Choose **Enterprise review**, enter indexed paths and load or paste the expected JSON. Choose **Check coverage**. Filter to repositories needing attention and expand a row to compare commits. The dashboard request limit is 64 KiB including JSON encoding. Use the CLI for larger reviews. Standalone replicas without hub sync metadata offer **Team review** only.
 
@@ -285,7 +287,7 @@ depvoyage-governance --state reviews.sqlite gate --graph graph.sqlite \
 
 Require exit zero for this check. Exit 2 holds a release. Treat every other failure as a hold too. The gate checks the declared environment, revision set, sync age, traversal and ownership gaps, parse errors, unresolved calls, publication provenance and latest verification for **every registered repository**, including the producer. An extra indexed repository also requires reconciliation. The gate reports the decision and snapshot identifiers without repository details. Keep these results within the release audience. Ordinary scoped queries stay advisory.
 
-The operator declares the paths and coverage domain. The gate cannot discover omitted repositories absent from both graph and plan, validate that the paths cover the full diff, authenticate a pasted test reference or prove compatibility. Require independent CI test results and owner approval. Run a fresh gate at release time. Its output is a local decision record, unsuitable as a transferable authorization token.
+The operator supplies the repository inventory and changed paths. The gate cannot discover omitted repositories absent from both graph and plan, validate that the paths cover the full diff, authenticate a pasted test reference or prove compatibility. Require independent CI test results and owner approval. Run a fresh gate at release time. Its unsigned output is a local decision record. The CLI does not send registration or gate results to the gateway audit.
 
 ### Investigate a release window
 
@@ -315,6 +317,8 @@ Choose **Hub & freshness** to inspect the environment, local sequence, last succ
 A sync compares the repository manifest with local state, including revisions and bundle digests. A restored store can reuse old sequence numbers. The next sync reconciles those entries and removes repositories missing from the restored store. Back up the store before a restore and check the resulting list.
 
 ## Operate it
+
+Publishers send complete fact bundles for their repositories. On sync, each query host stores the whole graph for its selected environment in SQLite. Sync compares repository manifests, applies changed bundles and refreshes links across the graph. Measure memory, storage and sync latency with representative bundles before expanding the pilot. The test matrix exercises the hub with SQLite, and the chart checks do not deploy a PostgreSQL-backed cluster.
 
 - **Freshness** `index_status` lists `stale_repositories`, where a newer commit is known or the last facts were unusable. `depvoyage-hub status` shows every stored repository.
 - **Metrics** Watch request errors, latency, graph age and `depvoyage_hub_sync_age_seconds` on the metrics port. An idle sync updates only the sync timestamp.
