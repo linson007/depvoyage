@@ -65,7 +65,7 @@ python3 -m depvoyage.http_gateway --db "$DB" --policy "$UID_POLICY" --audit "$AU
 
 The [Commerce portal demo](https://linson007.github.io/depvoyage/review-portal.html) is a static, read-only example. It accepts no access tokens.
 
-Add `--review-state reviews.sqlite` to enable the optional [shared Enterprise portal](architecture/ENTERPRISE.md#start-the-shared-portal). Register a plan first. Serve `/review` and its assets and API on the gateway origin. Only registered whole-repository grants participate. Updates require the additional `depvoyage:review` scope and the registered caller ID. Access to MCP stays read-only. The private `depvoyage web` server is separate and must never be proxied.
+Add `--review-state reviews.sqlite` to enable the optional [shared Enterprise portal](architecture/ENTERPRISE.md#start-the-shared-portal). Register a plan first. Serve `/review` and its assets and API on the gateway origin. Only registered whole-repository grants participate. Updates require the additional `depvoyage:review` scope and the registered caller ID. Access to MCP stays read-only. The private `depvoyage web` server and its Find in Files view are separate and must never be proxied.
 
 When the issuer policy alone should decide access, replace `--policy` with `--token-grants-only`. Every request still needs a valid token.
 

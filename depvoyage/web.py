@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from depvoyage import dashboard_views, engine, folders, graph, jobs, onboarding, worktrees
+from depvoyage import dashboard_search, dashboard_views, engine, folders, graph, jobs, onboarding, worktrees
 
 HERE = Path(__file__).parent
 
@@ -327,6 +327,9 @@ class Workspace:
                     raise ValueError("Open a synchronized graph to check repository revisions.")
                 report = change_report.build(db, args["paths"], manifest)
                 return {"report": report, "markdown": change_report.markdown(report)}
+            if action == "find_in_files":
+                engine.require_current_index(db)
+                return dashboard_search.find(db, **args)
             if action == "freshness":
                 return dashboard_views.freshness(db)
             if action == "inventory":

@@ -1,9 +1,12 @@
 """Build the public dashboard from a fresh, isolated Commerce workspace."""
 
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from depvoyage import dashboard_search
 from depvoyage.change_report import markdown
 from depvoyage.web import Workspace
 
@@ -70,6 +73,12 @@ def snapshot(home):
         del review["cli"]
         reviews[path] = review
 
+    with closing(sqlite3.connect((home / "demo.sqlite").as_uri() + "?mode=ro", uri=True)) as db:
+        sources = {
+            path: dashboard_search.retained_source(db, path)
+            for path, _ in dashboard_search.retained_paths(db)
+        }
+
     links = read("links")
     nodes = {row[field] for row in links for field in ("source", "target")}
     symbols = read("list_symbols", limit=25)["items"]
@@ -82,6 +91,7 @@ def snapshot(home):
         "api": read("api"),
         "files": files,
         "reviews": reviews,
+        "sources": sources,
         "symbols": symbols,
         "nodes": {node: read("expand_node", node=node) for node in sorted(nodes)},
         "services": services,

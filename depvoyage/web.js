@@ -1051,6 +1051,139 @@ function freshnessPage(data) {
 
 const backToList = title => `<button class="link" data-list>← ${title}</button>`;
 let currentFilter = "", currentDetail = false, currentOffset = 0, listPosition;
+const searchHistory = new Map();
+let searchRun;
+
+function searchForm() {
+  return `<form id="search" class="code-search">
+    <div class="search-fields">
+      <label>Search for<textarea name="query" rows="2" maxlength="2000" required autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label>
+      <label>Mode<select name="mode">
+        <option value="text">Text</option>
+        ${preview ? "" : '<option value="regex">Regular expression</option>'}
+        <option value="keywords">Ranked keywords</option>
+      </select></label>
+    </div>
+    <fieldset class="search-filters">
+      <legend>Filters</legend>
+      <div class="row search-switches">
+        <label><input type="checkbox" name="match_case"> Match case</label>
+        <label><input type="checkbox" name="whole_words"> Whole words</label>
+      </div>
+      <div class="search-fields search-scope">
+        <label>Directory<input name="folder" maxlength="1000" placeholder="Entire indexed workspace" spellcheck="false"></label>
+        <label>File masks<input name="masks" maxlength="1000" placeholder="*.py,!test_*.py" spellcheck="false"></label>
+      </div>
+    </fieldset>
+    <div class="row search-actions">
+      <button class="primary" type="submit">Find</button>
+      <span id="searchHint">Shift+Enter adds a line.</span>
+      <label class="search-recent" hidden>Recent searches<select name="recent"></select></label>
+    </div>
+  </form>`;
+}
+
+function searchMode(f) {
+  const mode = f.elements.mode.value;
+  f.querySelector("fieldset").hidden = mode === "keywords";
+  f.elements.whole_words.disabled = mode === "regex";
+  $("#searchHint").textContent = {
+    text: "Shift+Enter adds a line.",
+    regex: "RE2 syntax · Shift+Enter adds a line.",
+    keywords: "Ranks source, declarations and paths by keyword.",
+  }[mode];
+}
+
+function updateSearchHistory(f) {
+  const recent = f.elements.recent, history = searchHistory.get(key) || [];
+  recent.replaceChildren(new Option("Choose a previous search", ""), ...history.map((entry, index) => {
+    const query = entry.query.replace(/\s+/g, " ").trim().slice(0, 80) || "(Whitespace)";
+    const settings = entry.mode === "keywords" ? ["Keywords"] : [
+      entry.mode === "regex" && "Regex", entry.folder, entry.masks,
+      entry.match_case && "Match case", entry.mode === "text" && entry.whole_words && "Whole words",
+    ];
+    return new Option([query, ...settings.filter(Boolean)].join(" · "), index);
+  }));
+  recent.parentElement.hidden = !history.length;
+}
+
+function setupSearch(f) {
+  if (!f) return;
+  updateSearchHistory(f);
+  f.elements.recent.onchange = () => {
+    const entry = (searchHistory.get(key) || [])[f.elements.recent.value];
+    if (!entry) return;
+    for (const [name, value] of Object.entries(entry)) {
+      const field = f.elements[name];
+      if (field.type === "checkbox") field.checked = value;
+      else field.value = value;
+    }
+    searchMode(f);
+    f.requestSubmit();
+  };
+  f.elements.mode.onchange = () => searchMode(f);
+  f.elements.query.focus();
+}
+
+function matchSnippet(hit) {
+  const lines = hit.lines.map(row => {
+    const chars = Array.from(row.text);
+    let pos = 0, html = row.left ? "…" : "";
+    for (const [start, end] of row.spans) {
+      html += esc(chars.slice(pos, start).join("")) +
+        `<mark>${start === end ? "▏" : esc(chars.slice(start, end).join(""))}</mark>`;
+      pos = end;
+    }
+    return `<span class="search-line"><span class="search-line-number">${row.line}</span><span>${html + esc(chars.slice(pos).join(""))}${row.clipped ? "…" : ""}</span></span>`;
+  });
+  return '<pre>' + lines.join("") + "</pre>";
+}
+
+async function showSearch(args, cursors = [null], moveFocus = false, request = ++requestId) {
+  const token = serial;
+  const {query, mode, folder, masks, match_case, whole_words} = args;
+  const ranked = mode === "keywords";
+  let r;
+  try {
+    r = ranked
+      ? await api("search_code", {query, strategy: "bm25", limit: 25})
+      : await api("find_in_files", {query, folder, masks, match_case,
+        whole_words: mode === "text" && whole_words, regex: mode === "regex", after: cursors.at(-1)});
+  } catch (err) {
+    if (token === serial && request === requestId) throw err;
+    return;
+  }
+  if (token !== serial || request !== requestId) return;
+  searchRun = {args, cursors, next: r.after};
+  if (ranked) {
+    $("#results").innerHTML = panel("Ranked results", limited(r) +
+      (r.matches.map(m => `<div class="list">${fileButton(m, m.path + ":" + m.line, m.line)}
+        ${numberedLines(m.body.split("\n"), m.start, m.line)}</div>`).join("") || empty()));
+    return;
+  }
+  const count = r.files.reduce((total, file) => total + file.matches.length, 0);
+  const groups = r.files.map(file => `<details class="search-file" open>
+    <summary><strong>${esc(file.path)}</strong> ${badge(counted(file.matches.length, "matching line"))}</summary>
+    ${file.matches.map(hit => `<div class="search-hit">
+      <div class="row">${fileButton(file, "Line " + hit.line, hit.line)}
+        <small>${counted(hit.count, "occurrence")}${hit.clipped ? " · Preview clipped" : ""}</small>
+        <button class="link search-copy" data-copy="${esc(file.path + ":" + hit.line)}">Copy reference</button>
+      </div>${matchSnippet(hit)}
+    </div>`).join("")}</details>`).join("");
+  const navigation = (r.after || cursors.length > 1) ? `<div class="row search-pager">
+    ${cursors.length > 1 ? '<button data-search-page="previous">← Previous</button>' : ""}
+    <span>Page ${cursors.length}</span>
+    ${r.after ? '<button data-search-page="next">Next →</button>' : ""}
+    </div>` : "";
+  $("#results").innerHTML = panel("Search results",
+    (groups || '<p>No matches in retained source for this scope.</p>') + navigation,
+    `<span class="search-result-count" role="status" tabindex="-1">${counted(count, "matching line")} in ${counted(r.files.length, "file")}${navigation ? " on this page" : ""}</span>`);
+  if (moveFocus) {
+    $(".search-result-count").focus({preventScroll:true});
+    $("#results").scrollIntoView({block:"start"});
+  }
+}
+
 async function render(id = "home", filter = "", offset = 0, detail = false) {
   if (!detail) listPosition = null;
   else if ((id === "packages" || id === "services") && !currentDetail)
@@ -1096,7 +1229,7 @@ async function render(id = "home", filter = "", offset = 0, detail = false) {
     links:
       "Drag to pan, zoom with + and −, or select a node to inspect its connections.",
     api: "Inspect HTTP calls, endpoints, schemas, RPCs and message topics.",
-    search: "Search the indexed source using ranked keywords or exact text.",
+    search: "Find text across the retained source in this workspace.",
     impact:
       "Describe a change to find affected teams, files and external systems.",
     traces: "Select an indexed trace to inspect the failure and its callers.",
@@ -1183,15 +1316,7 @@ async function render(id = "home", filter = "", offset = 0, detail = false) {
     body = !info.status.native.source_search
       ? panel("Source search unavailable", "<p>This index has no searchable source. Browse indexed paths or declarations instead.</p>" +
         jump("files","Find files") + jump("symbols","Find symbols"))
-      : panel(
-      "Search code",
-      form(
-        "search",
-        prompt("query", "Search code, symbols or file paths") +
-          '<select aria-label="Search strategy" name="strategy"><option value="bm25">Keywords</option><option value="literal">Exact text</option></select>',
-        "Search",
-      ),
-    );
+      : panel("Find in files", searchForm());
   if (id === "impact")
     body = panel(
       "Proposed change",
@@ -1293,7 +1418,7 @@ async function render(id = "home", filter = "", offset = 0, detail = false) {
   if (preview) preview.prepare(id);
   else followJobs();
   wireGraph();
-  if (id === "search") $("#search input")?.focus();
+  if (id === "search") setupSearch($("#search"));
   if (!preview) window.scrollTo(0, 0);
 }
 function fail(err) {
@@ -1307,9 +1432,18 @@ async function select(k) {
 }
 project.onchange = () => select(project.value).catch(fail);
 document.onkeydown = (e) => {
-  if ((e.metaKey || e.ctrlKey) && e.key === "k") {
+  if (e.isComposing) return;
+  const shortcut = (e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === "k" || e.shiftKey && e.key.toLowerCase() === "f");
+  if (shortcut && !dialog.open) {
     e.preventDefault();
-    render("search").catch(fail);
+    const query = $("#search textarea");
+    if (query) query.focus();
+    else render("search").catch(fail);
+  }
+  if (e.key === "Enter" && !e.shiftKey && e.target.matches("#search textarea")) {
+    e.preventDefault();
+    const form = e.target.form;
+    if (!form.querySelector("button").disabled) form.requestSubmit();
   }
   if (["Enter"," "].includes(e.key) && e.target.matches("svg [data-node]")) {
     e.preventDefault();
@@ -1386,6 +1520,16 @@ document.onclick = async (e) => {
       input.dispatchEvent(new Event("input", {bubbles:true}));
       dialog.close();
       input.focus();
+    }
+    if (d.searchPage && searchRun) {
+      const {args, cursors, next} = searchRun;
+      b.disabled = true;
+      $("#error").textContent = "";
+      try {
+        await showSearch(args, d.searchPage === "next" ? [...cursors, next] : cursors.slice(0, -1), true);
+      } finally {
+        b.disabled = false;
+      }
     }
     if (d.symbols) await render("symbols", "", 0, d.symbols);
     if (d.section) await render(page,"",0,d.section);
@@ -1576,23 +1720,15 @@ document.onsubmit = async (e) => {
       );
     }
     if (id === "search") {
-      const r = await api("search_code", { ...a, limit: 25 });
-      if (token !== serial || request !== requestId) return;
-      $("#results").innerHTML = panel(
-        "Search results",
-        limited(r) +
-          (r.matches
-            .map(
-              (m) =>
-                '<div class="list"><b>' +
-                esc(m.path) +
-                ":" +
-                m.line +
-                "</b> " + fileButton(m, "Open file", m.line) +
-                numberedLines(m.body.split("\n"), m.start, m.line) + "</div>",
-            )
-            .join("") || empty()),
-      );
+      const args = {
+        query: a.query, mode: a.mode, folder: a.folder, masks: a.masks,
+        match_case: a.match_case === "on", whole_words: f.elements.whole_words.checked,
+      };
+      const recent = searchHistory.get(key) || [];
+      const signature = JSON.stringify(args);
+      searchHistory.set(key, [args, ...recent.filter(entry => JSON.stringify(entry) !== signature)].slice(0, 10));
+      updateSearchHistory(f);
+      await showSearch(args, [null], false, request);
     }
     if (id === "impact") {
       const r = await api("plan_business_change", {

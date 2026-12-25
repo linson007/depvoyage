@@ -276,7 +276,7 @@ To inspect a [synchronized graph or published replica](architecture/ENTERPRISE.m
 
 ## Open the local dashboard
 
-[Try the interactive dashboard](https://linson007.github.io/depvoyage/dashboard.html) without installing anything. The site builds a read-only Commerce sample from this checkout. Select a node to inspect its source, compare order conditions in **Impact analysis** or follow the staging timeout in **Incidents**. The public demo searches sample text and paths and offers preset changes. Run locally to index your own code, compare branches or analyze a custom change.
+[Try the interactive dashboard](https://linson007.github.io/depvoyage/dashboard.html) without installing anything. The site builds a read-only Commerce sample from this checkout. Select a node to inspect its source, compare order conditions in **Impact analysis** or follow the staging timeout in **Incidents**. The public demo lets you try text search with file filters, ranked keywords and preset changes. Run locally to index your own code, compare branches or analyze a custom change.
 
 After [installing DepVoyage](#install-it-yourself), run this command from your project folder. You can explore the built-in Commerce demo without indexing a repository.
 
@@ -295,9 +295,26 @@ The browser opens a private loopback link. Keep the terminal running. If the bro
 
 [![Local DepVoyage dashboard showing the Commerce order cancellation route, message topic, two consumers and their external calls](architecture/dashboard.png)](architecture/dashboard.png)
 
-Select the screenshot to view it at full size. The **Overview** shows a sample of connections. Use **Dependency graph** to filter by node, file path or relationship. **API & events** lists routes, schemas, RPCs and topics. Press **Ctrl+K** or **⌘K** to search indexed code.
+Select the screenshot to view it at full size. The **Overview** shows a sample of connections. Use **Dependency graph** to filter by node, file path or relationship. **API & events** lists routes, schemas, RPCs and topics. Open **Code search** with **Ctrl+K** or **⌘K**. The dashboard also handles **Ctrl+Shift+F** or **⌘⇧F** when the browser passes the shortcut through.
 
 **Privacy** The dashboard runs locally for one trusted user. Anyone with the private link can index and search files readable by your account. Never forward the port or share the link. The dashboard enables source retention for code search. It stores its private SQLite indexes and folder list in `~/.depvoyage/dashboard` unless you set `--home`. Removing a folder from the list keeps both the original files and the saved index. The MCP configuration grants access to the whole selected index. Use the [gateway](GATEWAY.md) for shared access.
+
+### Find text in indexed files
+
+In **Code search**, choose **Text** to find a phrase as written, ignoring case by default. Use **Match case** or **Whole words** to narrow results. Press Enter to search and Shift+Enter to add a line. Use **Directory** for a workspace-relative folder such as `orders`, including its subfolders. **File masks** accepts comma-separated patterns, for example `*.py,*.java,!test_*.py`. Use `*` for any number of characters and `?` for one. A mask without a slash checks the basename. A mask with a slash checks the workspace-relative path. Masks are case-sensitive.
+
+Try `cancel_order` with **Directory** set to `orders` and **File masks** set to `*.py,!test_*.py` in the [Commerce dashboard](https://linson007.github.io/depvoyage/dashboard.html?view=search). Results group by file and list up to 25 matching lines per page. Open a line to inspect its indexed source or copy its `path:line` reference. **Recent searches** keeps up to ten entries for each workspace while the dashboard tab stays open. Choose **Ranked keywords** to search source, declaration headers and paths by relevance.
+
+For **Regular expression** mode in the private dashboard, install the optional extra into the environment that runs DepVoyage, then restart the dashboard.
+
+```sh
+python -m pip install 'depvoyage[regex]'
+depvoyage web
+```
+
+Try `^async def cancel_.*` in the Commerce workspace. Patterns use RE2, with line anchors and support for matching across lines, for example `cancel_order.*:\n    await`. RE2 omits Java-style lookaround and backreferences. Use literal mode for **Whole words**. The browser demo provides Text and Ranked keywords.
+
+Find in files searches the retained snapshot. Refresh the workspace after editing files. Existing source-enabled indexes work after restarting the dashboard. For an external index without retained source, [enable source retention](architecture/CONTEXT.md#locate-code-and-request-small-slices) where authorized. Search covers retained comments and strings as text and cannot filter by syntax context. IDE state such as open editors, structural search and replace-in-files are outside the dashboard workflow.
 
 **Already using [Graphify](https://github.com/Graphify-Labs/graphify) or [Repowise](https://github.com/repowise-dev/repowise)?**
 
