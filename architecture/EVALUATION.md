@@ -2,6 +2,8 @@
 
 **Question.** Given a TypeScript service method, which Java controller handles the HTTP operation? The evaluation uses two independently versioned public projects, [Spring PetClinic Angular](https://github.com/spring-petclinic/spring-petclinic-angular/tree/eefa436ea781674773cbf3496fe345dd075f382d) and [Spring PetClinic REST](https://github.com/spring-petclinic/spring-petclinic-rest/tree/476026ae8bc519b197bc70d55f936b3c6449972d).
 
+The [recorded evaluation snapshot](https://github.com/linson007/depvoyage/blob/6a77229/architecture/EVALUATION.md) was checked in on 24 December 2026 and pins the two source revisions above.
+
 ## Which benchmark answers your question?
 
 | Question | Fixture and measure |

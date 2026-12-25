@@ -31,8 +31,8 @@ In another terminal, start the relay or configure your MCP client with absolute 
 {
   "mcpServers": {
     "depvoyage": {
-      "command": "python3",
-      "args": ["/path/to/gateway.py", "relay", "--socket", "/path/to/.depvoyage/mcp.sock"]
+      "command": "/path/to/.venv/bin/python",
+      "args": ["-m", "depvoyage.gateway", "relay", "--socket", "/path/to/.depvoyage/mcp.sock"]
     }
   }
 }

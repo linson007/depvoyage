@@ -16,7 +16,7 @@ The SQLite tools implement these workflows in the existing engine. Local queries
 
 ## Review changed files with an agent
 
-For the [source checkout](../README.md#install-from-this-checkout), run `depvoyage workspaces list` and verify the root. Start a local MCP client with `depvoyage serve --workspace shop --compact` as its server command, replacing `shop` with your workspace. Use **Integrations → Copy compact configuration** for a ready-made entry. Omit `--compact` for specialist tools such as `python_impact` and `find_path`. The compact option changes which tools the client can call. It leaves folder access unchanged.
+After [installing DepVoyage](../README.md#install-it-yourself), run `depvoyage workspaces list` and verify the root. Start a local MCP client with `depvoyage serve --workspace shop --compact` as its server command, replacing `shop` with your workspace. Use **Integrations → Copy compact configuration** for a ready-made entry. Omit `--compact` for specialist tools such as `python_impact` and `find_path`. The compact option changes which tools the client can call. It leaves folder access unchanged.
 
 | Step | MCP tool and example arguments | What to verify |
 | --- | --- | --- |

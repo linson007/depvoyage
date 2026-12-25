@@ -41,6 +41,11 @@ After refreshing the index, a repeated local write such as `price = price + tax`
 
 A guard ends in `:true` or `:false` after the test line. Input edges cite the test and `controls` edges cite the guarded statement. An `elif` nests under the preceding false guard. After a branch the slice keeps both possible writes, including the incoming value if an arm skips the write.
 
+Loops combine the writes that can reach each read, including values that survive a zero-iteration path. Unpacking preserves positions when the analyzer can verify the source shape. Unsupported constructs use conservative scope-wide dependencies. Use the [extraction reference](#python-extraction-reference) to check a specific pattern.
+
+<details>
+<summary>Engineering appendix · Python control flow and regression cases</summary>
+
 A simple `while` test sees both the input before the loop and the writes that can reach the next iteration. The analysis groups straight-line statements into blocks and records only the last write per name within each block. For a read before a local write, it searches predecessor blocks back to the nearest write on each path or the function entry. Reads of that name reuse the result within the block until the next write. Graph and write storage scale linearly with statements and loop target names. Many distinct reads can still require repeated graph traversals, and the returned definitions can be large when many writes reach many reads. Each write has one identity across all iterations. For example, a call above `price = next_price` in the loop can read the initial price or a previous iteration’s write. The true guard controls the body.
 
 For `for item in items` and standalone `async for item in items` in async functions, the iterable reads the definitions reaching the header once per loop entry. Reassigning `items` in the body cannot change that read. A successful next-item check defines `item` from the iterable under the true guard, replacing even a parameter or a previous body write. A direct imported call supplying the iterable links its result to the target. This represents a dependency without tracking individual elements. Exhaustion enters the false branch without writing the target. With zero iterations the incoming target survives, otherwise the last iteration’s writes reach exhaustion.
@@ -125,6 +130,8 @@ Nested `if` arms contribute only when they fall through. A `return` or `raise` e
 For direct calls to same-file top-level functions, a guard on `send()` reaches the effects of `send` even with no arguments. A backward slice from those effects includes the caller’s guard and argument inputs. A value used only in a return can reach a later call through `send(prepare())` without reaching effects inside `prepare`. The index distinguishes these roles internally and reports the usual `controls`, `flows_to` and `returns_to` evidence. Refresh older indexes to pick up the distinction.
 
 Same-file arguments attach to the whole callee. Even an unused argument can therefore appear in a slice for any of its effects. This analysis covers simple name assignments (including annotated writes), expressions, assertions, pass, returns, raises, nested if statements and `while`, `for` and `async for` loops with break, continue and else. The whole function falls back to scope-wide merging without exit pruning for unsupported constructs such as attribute or subscript targets anywhere in a loop pattern, starred targets other than names, try blocks, attribute writes, ordinary unpacking assignments, augmented assignments, nested function definitions, assignment expressions, generator expressions and comprehensions inside lambdas. Tests are not evaluated or correlated. Implicit exceptions, unbound locals and iteration counts are not modeled. Shared callees and endpoints can still combine multiple call sites.
+
+</details>
 
 ## Python extraction reference
 

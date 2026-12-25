@@ -1,5 +1,7 @@
 # Public project benchmark
 
+Start with the [six-project call benchmark](#reproduce-the-latest-call-results) for a reproducible compiler check. The service, deployment and incident experiments isolate different behaviors and report their limitations alongside the results.
+
 ## Service resolution
 
 The [latest results](../benchmarks/priority_results.json) cover the same 18 call sites and pinned revisions as the [baseline](../benchmarks/public_results.json). The [first service rerun](../benchmarks/service_results.json) found seven remote handlers. The second recovered the two remaining Sock Shop links and all nine local calls.
@@ -103,6 +105,9 @@ See the [pinned inputs and labels](../benchmarks/benchmark_public.py) and [recor
 
 ## Standard indexing
 
+<details>
+<summary>Engineering appendix · Per-project indexing and error counts</summary>
+
 One local run on macOS with Python 3.13.15 and optional language grammars. File counts include files with errors. Unsupported extensions and skipped directories are outside these counts. Timings exclude downloads and vary with machine load.
 
 | Project | File records | File errors | Cold index | Unchanged refresh |
@@ -117,6 +122,8 @@ One local run on macOS with Python 3.13.15 and optional language grammars. File 
 | **Total** | **20,893** | **9** | | |
 
 Every unchanged refresh reindexed and removed zero files. The parser reported syntax errors in three Astronomy Shop styled TypeScript files, three Medusa TypeScript files and three Kafka Java archetype templates. The standard index recovered one of the 18 selected calls, Saleor's order cancellation event.
+
+</details>
 
 ## Call recovery with optional analysis
 
@@ -145,12 +152,11 @@ The [offline trace tests](../tests/test_public_benchmark.py) simulate checkout c
 
 ## Reproduce
 
-Use the [expanded contributor setup](../CONTRIBUTING.md#run-locally) with Git, Go, a JDK and Node. Allow several GB of temporary disk space. Start with a single project or run the suite. Each output line is a JSON report.
+Use the [latest call results commands](#reproduce-the-latest-call-results) for the six-project compiler run and Kafka module run. The component commands below exercise one compiled project, standard indexing across the suite, the Kafka client module and the offline replay tests. Each benchmark output line is a JSON report.
 
 ```sh
 python -m benchmarks.benchmark_public --fetch --project socks --compiled
 python -m benchmarks.benchmark_public --fetch
-python -m benchmarks.benchmark_public --fetch --compiled --project boutique --project otel --project spring --project socks --project medusa
 python -m benchmarks.benchmark_public --fetch --kafka-clients
 python -m unittest tests.test_public_benchmark -v
 ```

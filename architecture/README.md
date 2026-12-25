@@ -1,5 +1,7 @@
 # How DepVoyage works
 
+To run commands locally, [install DepVoyage](../README.md#install-it-yourself) and [choose what to index](../README.md#choose-what-to-index). You can also explore the [Commerce demos](https://linson007.github.io/depvoyage/dashboard.html) in your browser.
+
 Already using Graphify or Repowise and still piecing together changes or failures across services? [Reuse either export or both](PROVIDERS.md) to follow a planned change from an API to a partner rule. For a production issue, [work backward from a failed request](PROVIDERS.md#trace-a-failure-back-to-the-order-api) to find upstream callers worth checking.
 
 | If you want to… | Start here |
@@ -21,7 +23,9 @@ Already using Graphify or Repowise and still piecing together changes or failure
 | Connect an identity provider | [Federated access](IDENTITY.md) |
 | Reproduce a public cross-repository result | [PetClinic benchmark](EVALUATION.md) |
 | See progress and remaining work | [Engineering roadmap](ROADMAP.md) |
-| Run the examples and connect an agent | [Setup guide](../README.md) |
+| Install or upgrade | [Install DepVoyage](../README.md#install-it-yourself) · [Upgrade instructions](../README.md#upgrade-depvoyage) |
+| Use the local dashboard | [Dashboard guide](../README.md#open-the-local-dashboard) |
+| Connect an agent | [MCP setup](../README.md#connect-a-coding-agent) |
 | Share an index across accounts | [Gateway guide](../GATEWAY.md) |
 
 ## Which example should I run?

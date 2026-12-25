@@ -20,7 +20,7 @@ export function compare({ repo }, { exports, modes }, plans) {
       return `<li class="${found ? "found" : "missing"}"><span>${from} → ${to}</span>
         <small>${found ? citations : "No match"}</small></li>`;
     }
-    return `<section data-result="${mode}" ${mode === "combined" ? "" : "hidden"}>
+    return `<section data-result="${mode}" data-summary="${name}, ${row.hits.length} of 6 links, ${row.endpoints} endpoints" ${mode === "combined" ? "" : "hidden"}>
       <div class="lab-title"><h3>${name}</h3><strong>${row.hits.length}/6 links · ${row.endpoints} endpoints</strong></div>
       ${exports[mode] ? `<p><b>Direct export check · ${score(exports[mode])}</b> ${mode === "graphify" ? "selected function calls in graph.json" : "selected contracts in contracts.json"}. The map below checks all six links after import.</p>` : ""}
       <div class="probe-map">
@@ -43,18 +43,21 @@ export function compare({ repo }, { exports, modes }, plans) {
     <h1>DepVoyage <em>vs</em> Graphify <em>vs</em> Repowise</h1>
     <p class="intro">Which tool can help you review a change? Start with the question you need to answer.</p>
     <div class="choices">
-      <div><a href="https://github.com/Graphify-Labs/graphify">Graphify ↗</a><p>Explore connections between symbols, documents and subsystems in a knowledge graph.</p></div>
-      <div><a href="https://github.com/repowise-dev/repowise">Repowise ↗</a><p>Check service contracts and find consumers affected by an API change.</p></div>
+      <div><a href="https://github.com/Graphify-Labs/graphify">Graphify on GitHub ↗</a><p>Explore connections between symbols, documents and subsystems in a knowledge graph.</p></div>
+      <div><a href="https://github.com/repowise-dev/repowise">Repowise on GitHub ↗</a><p>Check service contracts and find consumers affected by an API change.</p></div>
       <div><a href="docs.html#quick-start">DepVoyage →</a><p>Trace callers locally or coordinate a release across service owners. <a href="products.html">Compare Teams vs Enterprise →</a></p></div>
     </div>
     <section id="demo">
       <div class="eyebrow">Interactive demo · Recorded results</div>
       <h2>Can a customer cancel one item after payment?</h2>
-      <p>Assume the order hasn’t shipped. Switch inputs to see which links DepVoyage finds. Export-only views use only imported relationships. <a href="#standalone">See direct tool checks ↓</a></p>
+      <p>Assume the order hasn’t shipped. Switch inputs to see which links DepVoyage finds. Export-only views use only imported relationships. <a href="#benchmarks">Fixture and versions</a> · <a href="#standalone">Direct tool checks ↓</a></p>
       <div class="lab">
-        <div class="lab-controls" role="group" aria-label="Evidence sources">${entries.map(([key, name]) =>
-          `<button data-input="${key}" aria-pressed="${key === "combined"}">${name}</button>`).join("")}</div>
-        <div aria-live="polite" aria-atomic="true">${entries.map(report).join("")}</div>
+        <fieldset class="source-group"><legend class="visually-hidden">Evidence sources</legend>
+          <div class="lab-controls">${entries.map(([key, name]) =>
+            `<button data-input="${key}" aria-pressed="${key === "combined"}">${name}</button>`).join("")}</div>
+        </fieldset>
+        <p id="comparison-status" class="visually-hidden" role="status"></p>
+        <div>${entries.map(report).join("")}</div>
       </div>
       <p class="note">The diagram shows six selected links. Source names show which inputs found each link independently. Endpoint counts use the full graph from the order route.</p>
     </section>

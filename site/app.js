@@ -59,7 +59,10 @@ function filter() {
     if (name === query) results.prepend(link);
     else results.append(link);
   }
-  if (!results.children.length) results.textContent = "No matching sections. Try “gateway” or “impact”.";
+  const count = results.children.length;
+  one(".search-status").textContent = count
+    ? `${count} ${count === 1 ? "result" : "results"}`
+    : "No matches. Try “gateway” or “impact”.";
   results.scrollTop = 0;
 }
 one(".search").onclick = () => {
@@ -83,11 +86,15 @@ input.onkeydown = (event) => {
   }
 };
 results.onkeydown = (event) => {
-  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-    event.preventDefault();
-    if (event.key === "ArrowDown") event.target.nextElementSibling?.focus();
-    else (event.target.previousElementSibling ?? input).focus();
-  }
+  const targets = {
+    ArrowDown: event.target.nextElementSibling,
+    ArrowUp: event.target.previousElementSibling ?? input,
+    Home: results.firstElementChild,
+    End: results.lastElementChild,
+  };
+  if (!Object.hasOwn(targets, event.key)) return;
+  event.preventDefault();
+  targets[event.key]?.focus();
 };
 dialog.onclick = (event) => {
   if (event.target === dialog) dialog.close();
@@ -101,6 +108,25 @@ function reveal() {
 }
 window.addEventListener("hashchange", reveal);
 reveal();
+const toc = [...all('.toc a[href^="#"]')].map(link => ({
+  link, heading: document.getElementById(decodeURIComponent(link.hash.slice(1))),
+}));
+if (toc.length) {
+  const markCurrent = () => {
+    let active;
+    for (const entry of toc) {
+      const heading = entry.heading;
+      if (heading?.getClientRects().length && heading.getBoundingClientRect().top <= 140) active = entry;
+    }
+    for (const entry of toc) {
+      if (entry === active) entry.link.setAttribute("aria-current", "location");
+      else entry.link.removeAttribute("aria-current");
+    }
+  };
+  window.addEventListener("scroll", markCurrent, { passive: true });
+  window.addEventListener("resize", markCurrent);
+  markCurrent();
+}
 if (window.mermaid) {
   mermaid.initialize({
     startOnLoad: false,
@@ -130,6 +156,12 @@ if (window.mermaid) {
       };
       diagram.before(zoom);
     }
+  }).catch(() => {
+    for (const diagram of all(".diagram:not(:has(svg g))")) {
+      const fallback = document.createElement("p");
+      fallback.textContent = "This diagram could not be rendered.";
+      diagram.replaceChildren(fallback);
+    }
   });
 }
 
@@ -152,5 +184,7 @@ for (const button of all(".lab-controls button")) {
       item.setAttribute("aria-pressed", String(item === button));
     for (const result of all("[data-result]"))
       result.hidden = result.dataset.result !== button.dataset.input;
+    const result = one("[data-result]:not([hidden])");
+    one("#comparison-status").textContent = result?.dataset.summary ?? "";
   };
 }

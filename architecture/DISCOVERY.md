@@ -1,11 +1,12 @@
 # Find a capability before you know its name
 
-If an agent knows a topic or function, start with `query`. If it only has a customer request, try `discover`. The second tool compares the meaning of short labels using a local model. It returns candidate entry points for the existing graph.
+If you know a topic or function, start with the MCP tool `analyze_impact` or the CLI alias `depvoyage query`. If it only has a customer request, try `discover`. The second tool compares the meaning of short labels using a local model. It returns candidate entry points for the existing graph.
 
 ## Choose a search method
 
 | Starting point | Use | What to check |
 | --- | --- | --- |
+| A known topic or function | `analyze_impact` (MCP) or `query` (CLI) | Check the matching entry point and cited callers |
 | A customer phrase with little overlap with the code | `discover` | Verify the candidate label with `get_evidence` before using it |
 | A symbol or topic from a provider report | `explore_dependencies` | Inspect source, revision and confidence with `provider_evidence` |
 | A declared capability or ticket alias | `plan_business_change` | Confirm the selected capability and supply the applicable condition labels |

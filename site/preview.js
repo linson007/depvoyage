@@ -11,7 +11,7 @@ window.commercePreview = (() => {
   const initial = pages.includes(requested) ? requested : "home";
   const includes = (text, query = "") => text.toLowerCase().includes(query.trim().toLowerCase());
 
-  function run(action, args, value) {
+  function run(action, args = {}, value) {
     const matches = (text) => includes(text, args.query);
     switch (action) {
       case "summary": return {...data.summary, enterprise, governance: enterprise};
@@ -32,8 +32,10 @@ window.commercePreview = (() => {
       }
       case "file_review": {
         const review = data.reviews[args.path];
+        if (!review) throw Error("Choose an indexed Commerce file.");
         const source = review.source;
-        return {...review, source: source && {...source, untrusted_lines: source.untrusted_lines.slice(args.line - 1)}};
+        const start = Number.isInteger(args.line) && args.line > 0 ? args.line - 1 : 0;
+        return {...review, source: source && {...source, untrusted_lines: source.untrusted_lines.slice(start)}};
       }
       case "list_services": {
         const services = data.services.filter(s => matches(s.service + " " + s.root));
@@ -49,12 +51,19 @@ window.commercePreview = (() => {
       case "diagnose_incident":
         return data.incidents[data.summary.traces.findIndex(t =>
           t.trace === args.trace && t.environment === args.environment)];
-      case "plan_business_change":
-        return data.plans.find(plan => plan.conditions.join() === args.conditions.join());
+      case "plan_business_change": {
+        const conditions = Array.isArray(args.conditions) ? args.conditions : [];
+        const plan = data.plans.find(plan => plan.conditions.join() === conditions.join());
+        if (!plan) throw Error("Choose a sample order condition.");
+        return plan;
+      }
       case "change_review":
-        return data.changes.find(change => change.paths.join("\n") === args.paths.join("\n"))[enterprise ? "enterprise" : "draft"];
-      case "impact_summary":
-        return data.changes.find(change => change.paths.join("\n") === args.paths.join("\n")).result;
+      case "impact_summary": {
+        const paths = Array.isArray(args.paths) ? args.paths : [];
+        const change = data.changes.find(change => change.paths.join("\n") === paths.join("\n"));
+        if (!change) throw Error("Choose a sample Commerce change.");
+        return change[action === "impact_summary" ? "result" : enterprise ? "enterprise" : "draft"];
+      }
       case "search_code": {
         const results = [];
         for (const {file, source} of Object.values(data.reviews)) {
@@ -88,12 +97,12 @@ window.commercePreview = (() => {
       document.querySelector("aside").prepend(menu);
     }
     menu.value = id;
-    if (window !== host) {
-      const url = new URL(host.location.href);
-      if (id === "home") url.searchParams.delete("view");
-      else url.searchParams.set("view", id);
-      host.history.replaceState(null, "", url);
-    }
+    const url = new URL(host.location.href);
+    if (id === "home") url.searchParams.delete("view");
+    else url.searchParams.set("view", id);
+    host.history.replaceState(host.history.state, "", url);
+    const title = `${menu.selectedOptions[0].textContent} · ${enterprise ? "Enterprise" : "Teams"} Commerce demo`;
+    document.title = host.document.title = title;
     narrow.onchange = id === "home" ? () => document.querySelector("nav [data-page=home]").click() : null;
     window.scrollTo(0, 0);
     if (id === "home" && !enterprise) {
@@ -144,7 +153,7 @@ window.commercePreview = (() => {
 
   document.querySelector("header").hidden = true;
   document.querySelector("aside .brand").remove();
-  document.querySelector("aside .bottom").textContent = enterprise ? "Enterprise · Read-only" : "Teams · Read-only";
+  document.querySelector("aside .bottom").textContent = "Synthetic Commerce data · Read-only";
   document.querySelector("aside label").remove();
   document.querySelector("#project").hidden = true;
   return {pages, run, prepare, initial, narrow};

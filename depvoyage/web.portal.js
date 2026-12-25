@@ -217,9 +217,12 @@ async function show(tab) {
   $("#workspace").hidden = false;
   $("#search").hidden = !registry.search;
   $("#scope").textContent = "Policy "+registry.version+" · "+(registry.environment || "Default environment")+
-    " · "+registry.sync_status+(sample ? " · Read-only Commerce sample. Filter by blocked to find the Warehouse decision." :
+    " · "+registry.sync_status+(sample ? " · Synthetic Commerce data. Filter the registry by blocked to find the Warehouse decision." :
       " · Advisory view limited to your repository grants. No release approval.");
-  for (const btn of document.querySelectorAll(".tabs button")) btn.setAttribute("aria-pressed",String(tab===btn.id));
+  for (const btn of document.querySelectorAll(".tabs button")) {
+    btn.setAttribute("aria-pressed",String(tab===btn.id));
+    if (sample && tab === btn.id) sample.setView(tab, btn.textContent);
+  }
   if (tab==="registry") {
     list(registry.repositories,eventView,"Filter by repository, owner, domain or status");
     if (!sample) $("#screen").prepend(button("Download scoped baseline",async () => {
@@ -242,7 +245,7 @@ async function show(tab) {
       card.append(node("h2",r.name+" · "+r.artifact),node("p",r.start+" — "+r.end),
         node("p","Evidence · "+r.reference),node("p","Release pin · "+r.revision));
       return card;
-    },"Filter observations by artifact or repository",true);
+    },"Filter by artifact, repository or reference",true);
   } else query(tab==="search");
 }
 if (!sample) $("#login").onsubmit = async e => {
@@ -252,4 +255,7 @@ if (!sample) $("#login").onsubmit = async e => {
   await show("registry");
 };
 for (const btn of document.querySelectorAll(".tabs button")) btn.onclick = () => show(btn.id);
-if (sample) show("registry");
+if (sample) {
+  const tabs = [...document.querySelectorAll(".tabs button")].map(btn => btn.id);
+  show(tabs.includes(sample.initialView) ? sample.initialView : "registry");
+}

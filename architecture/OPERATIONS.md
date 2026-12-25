@@ -65,11 +65,11 @@ To publish from many builds without collecting databases, use the [shared servic
 
 ## Remote MCP access
 
-Run [the gateway](../GATEWAY.md) against a local replica on each machine. Keep access policies, issuer verification and snapshot versions aligned. Provision a restricted SSH command named `depvoyage-relay` that runs the normal relay on each server under the intended OS identity. For example, an administrator can install this wrapper with appropriate ownership and restrict the SSH account to it.
+Run [the gateway](../GATEWAY.md) against a local replica on each machine. Keep access policies, issuer verification and snapshot versions aligned. Provision a restricted SSH command named `depvoyage-relay` that runs the normal relay on each server under the intended OS identity. Install DepVoyage in the virtual environment on each relay host. An administrator can install this wrapper with appropriate ownership and restrict the SSH account to it.
 
 ```sh
 #!/bin/sh
-exec /opt/depvoyage/.venv/bin/python /opt/depvoyage/gateway.py relay --socket /run/depvoyage/mcp.sock
+exec /opt/depvoyage/.venv/bin/python -m depvoyage.gateway relay --socket /run/depvoyage/mcp.sock
 ```
 
 With federation, configure the relay's private token path and service UID separately on each host. Use preverified SSH host keys. In the MCP client use the absolute path to a Python interpreter with DepVoyage installed with arguments `["-m","depvoyage.remote","primary-alias","secondary-alias"]`. Only use trusted SSH config aliases. The launcher probes gateways in order and starts one stdio session. A denial or malformed response stops selection. A connection failure can advance to the next alias. If the active session drops, reconnect to select again. No submitted tool call is replayed. A ping confirms transport and access, not snapshot freshness. Check `index_status` before acting. Rehearse failover, identity revocation and clock skew on staging hosts before production.
