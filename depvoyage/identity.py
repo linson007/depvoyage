@@ -56,7 +56,7 @@ def subject_grant(policy, claims):
     return {"folders": sorted(folders), "tools": sorted(tools)} if tools is not None else sorted(folders)
 
 
-def folders_for_token(policy, token, principal=None):
+def folders_for_token(policy, token, principal=None, *, scopes_out=None):
     """All trust material is operator-supplied. JWT headers never select a network location."""
     required = {"issuer", "audience", "jwks"}
     if (
@@ -133,16 +133,19 @@ def folders_for_token(policy, token, principal=None):
         raise PermissionError("Revoked token or invalid policy")
     if principal is not None:
         principal["caller_id"] = hashlib.sha256(json.dumps([issuer, claims["sub"]]).encode()).hexdigest()
-    return subject_grant(policy, claims)
+    grant = subject_grant(policy, claims)
+    if scopes_out is not None:
+        scopes_out.update(scopes.split() if isinstance(scopes, str) else scopes)
+    return grant
 
 
-def verify(path, token, check_file, unique, *, resource=None, issuer=None, principal=None):
+def verify(path, token, check_file, unique, *, resource=None, issuer=None, principal=None, scopes_out=None):
     try:
         with path.open() as handle:
             check_file(os.fstat(handle.fileno()))
             policy = json.load(handle, object_pairs_hook=unique)
         if resource is not None and (policy["audience"] != resource or policy["issuer"] != issuer):
             raise PermissionError("Unexpected resource policy")
-        return folders_for_token(policy, token, principal)
+        return folders_for_token(policy, token, principal, scopes_out=scopes_out)
     except (jwt.PyJWTError, ValueError, TypeError, AttributeError, KeyError, OverflowError) as exc:
         raise PermissionError("Invalid access grant") from exc

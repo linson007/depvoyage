@@ -89,6 +89,10 @@ def link_clients(db, groups):
 
     catalog = services.Catalog(db)
     claims = catalog.claims()
+    team = db.execute("SELECT value FROM metadata WHERE key='team_hosts'").fetchone()
+    if team:
+        for host, folder in json.loads(team[0]).items():
+            claims[host][services.DECLARED].add(folder + "/")
     aliases = {group["active"]: name for name, group in load(db).items() if name != group["active"]}
     handlers = defaultdict(list)
     modules = defaultdict(set)

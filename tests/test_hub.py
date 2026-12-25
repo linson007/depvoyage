@@ -103,6 +103,108 @@ class Hub(Workspace):
         found = self.query("impact_summary", node="python:orders/api.py.read")
         return [group["service"] for group in found["groups"]]
 
+    def test_governed_publication(self):
+        from depvoyage import governance
+        from tests.test_governance import caller
+
+        payload = self.bundle("orders", {"api.py": ORDERS})
+        self.publish(payload)
+        self.hub.sync(self.store, self.graph)
+        head = self.hub.load(payload)[0]["revision"]
+        entry = dict(revision=head, domain="shop", owner="orders", reviewers=[caller("orders")])
+        plan = dict(
+            version=1,
+            change="orders",
+            base="a" * 40,
+            head=head,
+            environment="",
+            max_sync_age_seconds=60,
+            paths=["orders/api.py"],
+            repositories={"orders": entry},
+        )
+        state = self.home / "reviews.sqlite"
+        governance.register(state, plan)
+        with governance.store(state, write=True) as records, closing(sqlite3.connect(self.graph)) as db:
+            governance.review(
+                records,
+                db,
+                ["orders"],
+                {"impact_summary"},
+                caller("orders"),
+                True,
+                "record",
+                dict(
+                    repo="orders",
+                    version=1,
+                    serial=0,
+                    stage="verified",
+                    evidence="run 7",
+                    bundle=self.store.manifest()["orders"][2],
+                ),
+            )
+        self.assertEqual(governance.evaluate(state, self.graph, 1, "a" * 40, head)["decision"], "pass")
+        self.store.pending("orders", "b" * 40)
+        self.hub.sync(self.store, self.graph)
+        self.assertEqual(governance.evaluate(state, self.graph, 1, "a" * 40, head)["decision"], "hold")
+
+    def test_enterprise_review(self):
+        revisions = {}
+        for name, files in [("orders", {"api.py": ORDERS}), ("cart", {"run.py": CART})]:
+            payload = self.bundle(name, files)
+            revisions[name] = self.hub.load(payload)[0]["revision"]
+            self.publish(payload)
+        self.hub.sync(self.store, self.graph)
+        manifest = self.home / "expected.json"
+        config = dict(environment="", repositories=revisions, max_sync_age_seconds=3600)
+        args = [sys.executable, "-m", "depvoyage", "--db", self.graph]
+        review = ["enterprise-review", "--expect", manifest, "orders/api.py"]
+
+        def run():
+            manifest.write_text(json.dumps(config))
+            return json.loads(subprocess.check_output([*args, *review, "--json"]))
+
+        result = run()
+        workspace = web.Workspace(self.home, demo=False, shared=self.graph)
+        self.assertTrue(workspace.run("summary", "shared")["enterprise"])
+        paths = ["orders/api.py"]
+        with self.assertRaisesRegex(ValueError, "manifest"):
+            workspace.run("change_review", "shared", args={"paths": paths})
+        draft = workspace.run(
+            "change_review", "shared", args={"paths": paths, "manifest": manifest.read_text()}
+        )
+        self.assertEqual(draft["report"], result)
+        self.assertEqual(draft["markdown"], subprocess.check_output(args + review, text=True).rstrip())
+        self.assertTrue(result["advisory"])
+        self.assertEqual([r["status"] for r in result["publication"]["repositories"]], ["matched"] * 2)
+        self.assertIn("cart/run.py:", subprocess.check_output(args + review, text=True))
+        revisions["orders"] = "b" * 40
+        revisions["support"] = "c" * 40
+        del revisions["cart"]
+        result = run()
+        self.assertIn("check_publications", result["gaps"])
+        self.assertEqual(
+            [r["status"] for r in result["publication"]["repositories"]],
+            ["unlisted", "revision_mismatch", "missing"],
+        )
+        self.store.pending("orders", "b" * 40)
+        self.hub.sync(self.store, self.graph)
+        with closing(sqlite3.connect(self.graph)) as db, db:
+            db.execute("UPDATE metadata SET value='2000-01-01T00:00:00+00:00' WHERE key='hub_synced_at'")
+        result = run()
+        self.assertEqual(result["publication"]["repositories"][1]["status"], "pending")
+        self.assertIn("check_sync_time", result["gaps"])
+        for flags, body in [
+            (["--allow", "orders"], json.dumps(config)),
+            ([], json.dumps(dict(config, environment="prod"))),
+            ([], '{"repositories":{}, "repositories":{}}'),
+            ([], json.dumps(dict(config, repositories={"orders": "short"}))),
+        ]:
+            manifest.write_text(body)
+            error = subprocess.run(args + flags + review, capture_output=True, text=True)
+            self.assertEqual(error.returncode, 2, error.stderr)
+            self.assertFalse(error.stdout)
+            self.assertNotIn("cart", error.stderr)
+
     def test_incremental_graph(self):
         self.assertEqual(
             self.publish(self.bundle("orders", {"api.py": ORDERS, "CODEOWNERS": "* @shop/orders\n"})),

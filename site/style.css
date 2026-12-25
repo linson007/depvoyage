@@ -399,6 +399,15 @@ em {
   align-items: center;
   padding-block: 85px;
 }
+#teams {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  align-items: start;
+  gap: 36px 6%;
+}
+#teams .compare-products {
+  grid-column: 1 / -1;
+  justify-self: center;
+}
 .quick .eyebrow {
   margin-bottom: 15px;
 }

@@ -10,11 +10,11 @@ From this source checkout, run the [workflow tests](../tests/test_team_workflow.
 uv run --no-project --python 3.13 --with-requirements requirements/identity.txt python -m unittest -v tests.test_team_workflow
 ```
 
-Expect seven passing tests with the identity dependencies installed. The example creates temporary Git repositories, builds private indexes, launches MCP over stdio and uses a temporary Unix socket. Ten synthetic identities use one OS account. Five see both callers and five can see only Cart. Each request must have a distinct audit identity. Without the optional identity dependencies the ten-reader test skips.
+Expect ten passing tests with the identity dependencies installed. The example creates temporary Git repositories, builds private indexes, launches MCP over stdio and uses a temporary Unix socket. Ten synthetic identities use one OS account. Five see both callers and five can see only Cart. Each request must have a distinct audit identity. Without the optional identity dependencies the ten-reader test skips.
 
 ## Check one real checkout
 
-Install [from this checkout](../README.md#install-from-this-checkout) for unreleased changes. After upgrading an existing workspace, run one full refresh before selective refresh. Substitute your own directories and paths below.
+[Install DepVoyage](../README.md#quick-start) v0.10.4 or later for Team reviews. After upgrading an existing workspace, run one full refresh before selective refresh. Substitute your own directories and paths below.
 
 ```sh
 depvoyage init ~/shop/orders --yes --client none
@@ -39,6 +39,41 @@ depvoyage web --workspace shop
 ```
 
 The parent workspace has its own index. It does not inherit refreshes from the standalone Orders index. Check both caller names, CODEOWNERS and cited lines. Edit a route in Cart and refresh just Cart. Verify Support is unchanged. Use a full workspace refresh for checkout layout changes. Under **Services**, inspect the Orders map and impact coverage.
+
+## Share a portable workspace
+
+Save the following as `team.json` in a trusted location. Share only the checkout names and HTTP aliases. Each teammate chooses their own parent directory. No credentials, local paths or client settings belong in this file.
+
+```json
+{
+  "repositories": ["orders", "cart", "support"],
+  "hosts": {"orders.internal": "orders"}
+}
+```
+
+```sh
+depvoyage init ~/shop --team-config team.json --client none --yes
+depvoyage doctor ~/shop
+```
+
+Every entry must be a distinct immediate Git checkout. The root's loose files stay outside the selection. The host map links calls such as `http://orders.internal/orders` to handlers in Orders. Use an empty object for no aliases. A conflicting declared host can leave the call unresolved. Refreshes reuse the saved settings and reject missing checkouts. Rerun the init command to apply changes to the JSON. A new explicit folder selection replaces the team settings.
+
+When setup finds a linked producer and a caller in a different file, it prints a review command and caller line. Open the citation to check the dependency before relying on it.
+
+## Draft a Team review
+
+When `init` finds a suitable handler or publisher, it prints a first review command. For the three-repository example, refresh the workspace after editing files and run either format.
+
+```sh
+depvoyage team-review --workspace shop orders/src/pricing.py
+depvoyage team-review --workspace shop --json orders/src/pricing.py orders/api.py
+```
+
+In `depvoyage web --workspace shop`, open **Team review** and enter the same paths, one per line. Choose **Build review**, open the caller citations and check suggested tests. Edit the Markdown draft to remove private details and choose **Download Markdown** before leaving the page or changing inputs. The dashboard keeps no saved copy. **Files → Review this change** starts a new draft from one file.
+
+Look for the handler in Orders and caller citations in Cart and Support. Verify field use in source before requesting a migration. Suggested tests are candidates. Run them separately. Inspect unknown paths, missing owners and unresolved calls even if traversal finished. The review only covers the selected index. A checkout omitted at setup can be invisible. Keep drafts private until you have checked the audience.
+
+Expand **Choose citations and tests**, deselect irrelevant entries and choose **Regenerate from selection**. Coverage warnings stay in the draft. Inspect the result before sharing. If your organization operates a shared portal, [compare the release baseline locally](ENTERPRISE.md#compare-a-local-change-with-the-shared-graph).
 
 ## Choose how teammates read the graph
 

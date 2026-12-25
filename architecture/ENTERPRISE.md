@@ -152,6 +152,152 @@ The report covers what static analysis can see. An empty report does not mean a 
 
 With `--gate`, the command exits 2 for an unknown starting point, incomplete traversal, stale repositories in the impact set, changed files with parse errors, parse errors in reached services or missing owners. Unresolved calls across the whole graph are advisory. Without the flag, the same gaps appear in the report.
 
+## Check expected revisions
+
+On a trusted query host, an operator with full graph access can compare the synchronized snapshot with an independent list of expected commits. Obtain the list from the release plan or CI records. Copying revisions from the graph under review would hide missing updates.
+
+Save the following as `expected.json` outside indexed sources. Replace the illustrative hashes with full lowercase Git commit IDs. Use an empty environment for the default graph or the exact deployment environment for a deployed graph. Choose a positive maximum sync age in seconds.
+
+```json
+{
+  "environment": "",
+  "max_sync_age_seconds": 3600,
+  "repositories": {
+    "orders": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "cart": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  }
+}
+```
+
+```sh
+depvoyage --db graph.sqlite enterprise-review --expect expected.json orders/api.py
+depvoyage --db graph.sqlite enterprise-review --expect expected.json --json orders/api.py
+```
+
+The report includes the local sequence, sync timestamp, file and parse error counts, and expected and indexed revisions. Investigate missing, empty, pending, stale, rejected or mismatched publications. Reconcile unlisted repositories with the release plan. For an expired sync, refresh the query host. A future timestamp warrants a clock check. A recent sync can still contain an old publication.
+
+The manifest checks expectations only. It never filters access. The draft can name every repository in the graph. Keep both inputs and output private. The command rejects `--allow`, an unsynchronized database or an environment mismatch. It provides no gateway endpoint. Use [scoped MCP queries](../GATEWAY.md) for delegated access.
+
+A successful command can report gaps. A matching revision does not establish extraction coverage, field compatibility or consumer readiness. Keep approval with service owners.
+
+## Track consumer migrations
+
+Run `depvoyage web --graph graph.sqlite` as the operator. Choose **Enterprise review**, enter indexed paths and load or paste the expected JSON. Choose **Check coverage**. Filter to repositories needing attention and expand a row to compare commits. The dashboard request limit is 64 KiB including JSON encoding. Use the CLI for larger reviews. Standalone replicas without hub sync metadata offer **Team review** only.
+
+For each displayed consumer, select a status and record the owner decision or test reference. The progress count requires both **Verified** and nonempty evidence. These entries are operator notes. They do not run tests or grant approval.
+
+Choose **Save notes** before changing inputs, rerunning or leaving. **Restore notes** checks the path set, environment, sequence, age policy, repository rows and listed consumers. A changed snapshot may require a new review. The downloaded JSON is editable and unauthenticated. Verify its contents independently. Keep it and the separately downloaded Markdown private. Neither download changes the graph or shares data with other operators.
+
+## Administer a shared review
+
+Use this workflow for a controlled pilot on one query host. The private dashboard and its **Enterprise review** notes remain local. The optional portal at `/review` uses the HTTP gateway and stores shared decisions separately. The gateway reads one synchronized graph and one local governance database. Multiple independent replicas do not share review history.
+
+### Register a release
+
+Use the trusted operator account on the query host. Keep the release plan, state, graph, issuer policy and audit outside checkouts in a service-owned directory with mode 0700. Run `umask 077`. Obtain the complete repository inventory, change paths, full base and head commits and expected consumer revisions from the release owner. The proposed head must be published on the graph being checked. Use an isolated candidate graph for pre-merge pilots. A normal default branch graph can still be at the base.
+
+The example covers two repositories. Replace every synthetic ID and revision before use. Reviewer IDs are the pseudonymous `caller_id` values in the [gateway audit](../GATEWAY.md#deploy-for-separate-accounts). Verify the identity with the owner before registering it. Each repository has a business domain, an owner label, and one or more explicitly authorized reviewers. Listing a reviewer cannot grant repository access.
+
+```json
+{
+  "version": 1,
+  "change": "orders",
+  "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "environment": "",
+  "max_sync_age_seconds": 3600,
+  "paths": ["orders/api.py"],
+  "repositories": {
+    "orders": {
+      "domain": "Commerce",
+      "owner": "team:shop/orders",
+      "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "reviewers": ["1111111111111111111111111111111111111111111111111111111111111111"]
+    },
+    "cart": {
+      "domain": "Checkout",
+      "owner": "team:shop/cart",
+      "revision": "cccccccccccccccccccccccccccccccccccccccc",
+      "reviewers": ["2222222222222222222222222222222222222222222222222222222222222222"]
+    }
+  }
+}
+```
+
+Save as `release.json`. Install the checkout with the HTTP extra on the gateway host. Run these commands in the private state directory.
+
+```sh
+umask 077
+depvoyage-governance --state reviews.sqlite register release.json
+depvoyage-governance --state reviews.sqlite show
+depvoyage-governance --state reviews.sqlite status --graph graph.sqlite
+depvoyage-governance --state reviews.sqlite history cart --version 1
+```
+
+To inspect the active policy on the operator machine, run `depvoyage web --graph graph.sqlite --review-state reviews.sqlite` and open **Enterprise review**. Filter to repositories awaiting verification. **Reload policy** recomputes the check. The view is read-only and shows the complete registered domain. Never share the private dashboard link.
+
+The newest registered version is active. Increase the version for every change to the plan, including reviewer changes. This starts a new set of decisions. Previous decisions remain accessible to the operator. Use separate state files and gateway instances for simultaneous release plans. The status command returns the private impact report and pending repositories. Expect exit 2 while reviews are outstanding.
+
+### Start the shared portal
+
+Configure [federated identity](IDENTITY.md) and the [service account ceiling](../GATEWAY.md#streamable-http) first. Set the audience to `https://context.example/mcp` for this example. Terminate TLS at the same origin, preserve Host and Origin, disable caching and redact Authorization in the proxy. Keep the local bind address private. Use the graph for the plan's exact environment as the primary database.
+
+```sh
+python3 -m depvoyage.http_gateway --db graph.sqlite --policy uid-policy.json \
+  --audit requests.audit.jsonl --federation issuer.json \
+  --origin https://context.example --issuer https://id.example \
+  --review-state reviews.sqlite
+```
+
+Open `https://context.example/review` and enter a short-lived access token. The browser holds the token in memory. Sign out before leaving a shared device. The portal accepts whole registered repository grants with `impact_summary` and the `depvoyage:read` scope. Narrower folder grants remain available through MCP. Search and source citations require `search_code` and `file_at` respectively, plus retained source. Every query, draft export and baseline download rechecks access.
+
+The registry lists only visible repositories. Filter by name, domain, status or owner. Compare expected and indexed commits and expand **Migration history** for up to 50 recent entries. To record a decision, the token also needs **depvoyage:review** and the caller must be a registered reviewer for that repository. Enter a test or compatibility evidence reference before selecting **verified**. All authorized readers of that repository can read the reference. Do not paste credentials or information about inaccessible repositories.
+
+Concurrent edits are checked against the last event number, policy version and publication digest. Reload the registry after a conflict. A newer publication at the same Git revision invalidates prior verification when its bundle changes. A failed audit write rolls back the update. Revocation applies to subsequent requests. Removing an old decision from a release requires a superseding update or a new policy version.
+
+### Compare a local change with the shared graph
+
+Select **Download scoped baseline** in the registry. Keep the JSON private. Move it to the local development machine through an approved channel and run the following command after refreshing the workspace.
+
+```sh
+depvoyage team-review --workspace shop --baseline baseline.json orders/api.py
+```
+
+The local report pairs the visible release pins with the last indexed checkout commits by repository name. A missing, different or unlisted checkout is flagged. Working tree changes can differ even when commits match. No local files or prompts are uploaded. Use the portal's **Change review** for visible callers on the published graph.
+
+### Enforce the release policy
+
+Run the gate directly on the trusted query host in a protected CI step. Supply the expected version, base and head from trusted release inputs. Keep this command and its state outside pull request control. Never give untrusted jobs direct graph or state access.
+
+```sh
+depvoyage-governance --state reviews.sqlite gate --graph graph.sqlite \
+  --version 1 --base aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
+  --head bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+```
+
+Require exit zero for this check. Exit 2 holds a release. Treat every other failure as a hold too. The gate checks the declared environment, revision set, sync age, traversal and ownership gaps, parse errors, unresolved calls, publication provenance and latest verification for **every registered repository**, including the producer. An extra indexed repository also requires reconciliation. The gate reports the decision and snapshot identifiers without repository details. Keep these results within the release audience. Ordinary scoped queries stay advisory.
+
+The operator declares the paths and coverage domain. The gate cannot discover omitted repositories absent from both graph and plan, validate that the paths cover the full diff, authenticate a pasted test reference or prove compatibility. Require independent CI test results and owner approval. Run a fresh gate at release time. Its output is a local decision record, unsuitable as a transferable authorization token.
+
+### Investigate a release window
+
+For a deployed graph, set the exact environment, for example `prod`. Optionally include an `observations` list inside a registered repository. The following entry uses a synthetic artifact and a timezone-aware interval.
+
+```json
+{
+  "artifact": "orders-2.7.1",
+  "start": "2026-12-25T10:00:00Z",
+  "end": "2026-12-25T10:15:00Z",
+  "reference": "trace-batch-42"
+}
+```
+
+Use **Incident timeline** to review observations in descending start order and filter by artifact, repository or reference. Enter the incident time in UTC to select intervals containing it. The start is inclusive and the end exclusive. These are operator-supplied records. Confirm deployment versions, traffic and time bounds against [runtime evidence](OPERATIONS.md). The portal cannot infer live exposure or incident cause from the default branch.
+
+### Back up and upgrade
+
+The portal is disabled until `--review-state` is configured. Existing MCP clients and indexes require no migration. Stop writes or use SQLite's backup API for consistent backups of the state database. Retain the corresponding graph, release plan, issuer policy and audit under the same access controls. Recheck grants, bundle identities and version before resuming after a restore. Do not point multiple Helm replicas at independent copies of the same review state. Use a single authoritative portal instance. Disable the portal by removing the flag and restarting the gateway.
+
 ## Inspect a query host
 
 After synchronization, run `depvoyage web --graph /state/private/graph.sqlite` on a trusted machine. This is a private operator view of the complete local file. It does not apply gateway folder grants. Keep the URL private. The dashboard never needs store credentials.

@@ -18,6 +18,8 @@ When asked to review files, call `index_status`, then `list_files` if available.
 
 For one checkout, use the client command below. For a requested multi-repository workspace, run from the parent directory. Check `depvoyage init --help` for the folder options before using them. Without a saved selection or filter, `--yes` includes all supported files, including loose documents.
 
+- If the user supplies a trusted team configuration, inspect the repository names and HTTP aliases first. For a requested multi-repository setup, run `depvoyage init --team-config team.json --yes --client codex` from the parent directory with the selected client. Reuse the saved settings on refresh.
+
 - To include only immediate Git checkouts, use `depvoyage init --yes --repos-only --client codex`, substituting the current client. New immediate checkouts join on the next full refresh.
 - For named folders, append `--only api --only billing` to the client command, using the requested top-level names. Include `--only .` only if root files belong in the index.
 - To skip directory names at every depth, use `--exclude docs --exclude archives` instead. This also skips matching folders inside repositories.

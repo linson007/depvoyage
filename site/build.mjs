@@ -23,7 +23,8 @@ const groups = {
   "Get started": {
     "README.md": "Overview & setup",
     "architecture/README.md": "Product walkthrough",
-    SMALL_TEAM: "Small-team setup",
+    PRODUCTS: "Team or Enterprise?",
+    SMALL_TEAM: "DepVoyage Team",
     CONTEXT: "Agent context",
     tools: "MCP reference",
     "CHANGELOG.md": "Project updates",
@@ -38,7 +39,7 @@ const groups = {
   },
   "Deploy & operate": {
     "GATEWAY.md": "Shared gateway",
-    ENTERPRISE: "Shared service graph",
+    ENTERPRISE: "DepVoyage Enterprise",
     IDENTITY: "Identity & access",
     OPERATIONS: "Operations",
     READINESS: "Production readiness",

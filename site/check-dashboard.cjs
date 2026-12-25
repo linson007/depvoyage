@@ -9,9 +9,16 @@ const { once } = require("node:events");
 const root = path.dirname(__dirname);
 async function check() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "depvoyage-web-"));
+  const graph = path.join(home, "graph.sqlite");
+  execFileSync(process.env.PYTHON || "python3", ["-c", `
+import sys
+from pathlib import Path
+from tests.test_governance import fixture
+graph, state, plan = fixture(Path(sys.argv[1]).parent)
+`, graph], {cwd:root});
   const proc = spawn(
     process.env.PYTHON || "python3",
-    ["-m", "depvoyage", "web", "--home", home, "--port", "0", "--no-browser"],
+    ["-m", "depvoyage", "web", "--home", home, "--graph", graph, "--review-state", path.join(home,"governance.sqlite"), "--port", "0", "--no-browser"],
     { cwd: root, stdio: ["ignore", "pipe", "inherit"] },
   );
   const exit = once(proc, "exit");
@@ -44,6 +51,7 @@ async function check() {
     await page.goto(url);
     await page.waitForSelector(".canvas");
     assert.equal(new URL(page.url()).hash, "");
+    await page.selectOption("#project", "demo");
     await click("#guide");
     await page.getByText("Suggested questions").waitFor();
     if (process.env.PREVIEW)
@@ -119,6 +127,58 @@ async function check() {
     await page.waitForSelector('.service-map [data-service="orders/"]');
     await click("#view [data-folder]");
     await page.waitForSelector('.file-row[data-file="shipping/listener.py"]');
+    await route("review");
+    await click("#draft button");
+    await page.waitForSelector("#markdown");
+    assert.match(await page.inputValue("#markdown"), /warehouse\/release.py/);
+    await click(".draft-choices summary");
+    await page.locator(".draft-choices label").filter({hasText:"warehouse/release.py"}).first().click();
+    await click("#applyDraft");
+    assert.doesNotMatch(await page.inputValue("#markdown"), /warehouse\/release.py/);
+    assert.match(await page.inputValue("#markdown"), /test_cancel/);
+    await page.fill("#markdown", "A reviewed draft");
+    const download = async (button) => {
+      const [file] = await Promise.all([page.waitForEvent("download"), click(button)]);
+      return fs.readFileSync(await file.path());
+    };
+    assert.equal((await download("#saveReview")).toString(), "A reviewed draft");
+    await page.fill("#draft textarea", "missing.py");
+    assert.equal(await page.locator("#markdown").count(), 0);
+    await page.selectOption("#project", "shared");
+    await page.getByRole("button", {name: "Enterprise review", exact: true}).first().click();
+    await page.fill("#draft [name=paths]", "orders/api.py");
+    await page.getByText("Active release · Policy 1").waitFor();
+    await page.getByText("HOLD",{exact:true}).waitFor();
+    await click("#onlyPending");
+    assert.equal(await page.locator("[data-pending]:visible").count(),4);
+    const policy = {environment:"prod", max_sync_age_seconds:3600, repositories:{orders:"1".repeat(40)}};
+    await page.setInputFiles("#planFile", {name:"plan.json", mimeType:"application/json",
+      buffer:Buffer.from(JSON.stringify(policy))});
+    await click("#draft button");
+    await page.waitForSelector(".migration");
+    assert.equal(await page.locator(".migration").count(), 2);
+    await click("#issuesOnly");
+    assert.equal(await page.locator("[data-issue]:visible").count(), 3);
+    await click("[data-issue]:visible summary");
+    const first = page.locator(".migration").first();
+    await first.locator("select").selectOption("Verified");
+    await first.locator("input").fill("CI run 15");
+    assert.match(await page.innerText("#progress"), /1 of 2/);
+    const notes = await download("#saveNotes");
+    await click("#draft button");
+    await page.waitForSelector("#loadNotes");
+    const restore = buffer => page.setInputFiles("#loadNotes", {name:"notes.json", mimeType:"application/json", buffer});
+    await restore(notes);
+    await page.getByText(/Notes restored/).waitFor();
+    assert.equal(await first.locator("input").inputValue(), "CI run 15");
+    await restore(Buffer.from(JSON.stringify({...JSON.parse(notes), snapshot:"other"})));
+    await page.getByText(/Cannot restore/).waitFor();
+    await page.setViewportSize({width:390,height:840});
+    assert(await page.evaluate(() => document.body.scrollWidth <= document.body.clientWidth + 1));
+    if (process.env.REVIEW_SHOTS) await page.screenshot({path:"/tmp/depvoyage-enterprise.png",fullPage:true});
+    await page.setViewportSize({width:1350,height:890});
+    await page.selectOption("#project", "demo");
+    await page.waitForSelector("#guide");
     await route("impact");
     await click("form button");
     await page.waitForSelector("#results .bad");

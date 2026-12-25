@@ -34,6 +34,7 @@ const pages = {
     "Dependency graph",
     "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4H6v4m6-4h6v4",
   ],
+  review: ["Team review", "M5 3h14v18H5zM8 8h8M8 12h8M8 16h4"],
   compare: ["Compare branches", "M6 3v18m12-18v9q0 5-12 5M2 7l4-4 4 4m4 0 4-4 4 4"],
   impact: ["Impact analysis", "M13 2 4 14h7l-1 8 10-13h-8z"],
   api: ["API & events", "m8 6-6 6 6 6m8-12 6 6-6 6M14 3l-4 18"],
@@ -53,7 +54,7 @@ $("nav").innerHTML = Object.entries(pages)
     ([id, [title]]) =>
       (id === "home"
         ? "<small>EXPLORE</small>"
-        : id === (preview ? "impact" : "compare") ? "<small>REVIEW</small>" : id === "repos"
+        : id === "review" ? "<small>REVIEW</small>" : id === "repos"
           ? "<small>MANAGE</small>"
           : "") +
       '<button data-page="' +
@@ -243,7 +244,7 @@ function wireGraph() {
   );
 }
 function setupGuide() {
-  if (key === "shared") return panel("Shared graph", jump("freshness", "Check synchronization") + jump("services", "Explore services"));
+  if (key === "shared") return panel("Shared graph", jump("review", pages.review[0]) + jump("freshness", "Check synchronization") + jump("services", "Explore services"));
   const hidden = localStorage["guide:" + key] === "done";
   const steps = hidden
     ? ""
@@ -745,7 +746,7 @@ function reviewPage(data, offset, line) {
     <p>${esc(f.service)} · ${esc(f.owners.join(", ") || "No owner recorded")}</p>
     ${f.error ? note(f.error, "bad") : ""}
     ${testDetails(f)}
-    <h3>Change impact</h3>
+    <div class="row"><h3>Change impact</h3><button data-draft-path="${esc(f.path)}">Review this change →</button></div>
     ${impactBody(r, f.path)}
     <div class="row">${offset ? step(offset - 10, "← Previous") : ""}${r.next_offset != null ? step(r.next_offset, "Next →") : ""}</div>
     <h3>Indexed source preview</h3>
@@ -826,6 +827,166 @@ function packagesPage(data, query, offset) {
     pager(offset, data.next_offset, 50), query ? jump("packages","Clear filter") : "");
 }
 
+function operatorReview(data) {
+  const pending = new Set(data.pending);
+  const pub = data.report.publication;
+  const publications = new Map(pub.repositories.map(r => [r.repository,r]));
+  const rows = data.registry.map(r => {
+    const state = publications.get(r.name).status;
+    return `<div class="list" data-pending="${pending.has(r.name)}">
+      <div class="row"><b>${esc(r.name)}</b>${badge(state.replaceAll("_"," "),state==="matched"?"good":"warn")}</div>
+      <small>${esc(r.domain)} · ${esc(r.owner)} · ${esc(r.stage)}${r.at ? " · "+esc(r.at) : ""}</small>
+      ${pending.has(r.name) ? badge("Verification required","warn") : badge("Evidence recorded","good")}</div>`;
+  }).join("");
+  return panel("Active release · Policy " + data.version,
+    `<p>${esc(pub.environment || "Default environment")} · ${esc(data.base.slice(0,12))} → ${esc(data.head.slice(0,12))} · Sequence ${esc(pub.sequence)}</p>
+    <p>${esc(data.report.paths.join(", "))}</p>
+    ${data.gaps.length ? note(data.gaps.map(g=>g.replaceAll("_"," ")).join(" · "),"warn") : note("Policy checks passed. Confirm independent test results and release approval.")}
+    <div class="row"><label><input id="onlyPending" type="checkbox"> Awaiting verification (${pending.size})</label>
+    <button data-page="review">Reload policy</button></div>
+    <div class="publication-list">${rows}</div>` +
+    more(data),badge(data.decision.toUpperCase(),data.decision==="pass"?"good":"bad"));
+}
+
+function draftForm() {
+  const shared = info.enterprise;
+  const fields = `<label>${preview ? "Commerce sample" : "Indexed paths · one per line"}
+    <textarea name="paths" rows="2" required placeholder="orders/api.py">${key === "demo" ? "orders/api.py" : ""}</textarea></label>` +
+    (shared ? `<label>Expected revisions · JSON
+      <textarea name="manifest" required rows="5" spellcheck="false"
+        placeholder='{"environment":"","max_sync_age_seconds":3600,"repositories":{"orders":"…"}}'></textarea></label>
+      <label>Load a release plan <input type="file" id="planFile" accept=".json"></label>
+      <p>Paste or load an independent release plan. The report includes every repository on this host.</p>` : "");
+  return panel(shared ? "Check a release plan" : "Review a change",
+    form("draft", fields, shared ? "Check coverage" : "Build review"),
+    shared ? jump("freshness", "Inspect publications") : jump("files", "Find paths"));
+}
+
+function publicationPanel(p) {
+  const issues = p.repositories.filter(r => r.status !== "matched" || r.parse_errors);
+  const rows = p.repositories.map(r =>
+    `<details class="list" data-issue="${r.status !== "matched" || !!r.parse_errors}">
+      <summary>${badge(r.status.replaceAll("_", " "), r.status === "matched" && !r.parse_errors ? "good" : "warn")} ${esc(r.repository)}
+        · ${counted(r.files, "file")} · ${counted(r.parse_errors, "parse error")}</summary>
+      <p>Publication · ${esc(r.publication_status)}</p>
+      <p>Expected · <code>${esc(r.expected || "Unlisted")}</code></p>
+      <p>Indexed · <code>${esc(r.actual || "Missing")}</code></p></details>`).join("");
+  return panel("Repository coverage",
+    `<p>${esc(p.environment || "Default environment")} · Sequence ${esc(p.sequence)} · Sync ${esc(p.sync_status)} · ${esc(p.synced)} · Limit ${p.max_sync_age_seconds}s</p>
+    <label><input id="issuesOnly" type="checkbox"> Show only repositories needing attention</label>
+    <div class="publication-list">${rows}</div>`,
+    badge(issues.length + " of " + p.repositories.length + " need attention", issues.length ? "warn" : "good"));
+}
+
+const stages = ["To review", "In progress", "Blocked", "Verified"];
+function tracker(groups) {
+  return panel("Consumer migrations",
+    "<p>Record the owner's decision and test evidence. Save notes before leaving or rerunning this review. Status is self-reported.</p>" +
+    groups.map(g => `<div class="migration list">
+      <div><b>${esc(g.service)}</b><small>${esc(g.owners.join(", ") || "No owner recorded")}</small></div>
+      <select aria-label="Status for ${esc(g.service)}">${stages.map(s => "<option>" + s + "</option>").join("")}</select>
+      <input maxlength="1000" aria-label="Evidence for ${esc(g.service)}" placeholder="Owner decision or test reference">
+      </div>`).join("") +
+    `<div class="row"><button id="saveNotes">Save notes</button>
+    <label>Restore notes <input type="file" accept=".json" id="loadNotes"></label></div>
+    <p id="notesStatus" role="status"></p>`, '<span id="progress" class="badge"></span>');
+}
+
+function download(filename, content) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([content], {type:"application/octet-stream"}));
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+function wireTracker(report) {
+  const rows = [...document.querySelectorAll(".migration")].map(row =>
+    [row.querySelector("select"), row.querySelector("input")]);
+  const snapshot = JSON.stringify([report.paths, report.publication.environment, report.publication.sequence,
+    report.publication.max_sync_age_seconds, report.publication.repositories, report.impact.groups.map(g => [g.root, g.service, g.owners])]);
+  const status = $("#notesStatus");
+  const update = () => {
+    const verified = rows.filter(([s, input]) => s.value === "Verified" && input.value.trim()).length;
+    $("#progress").textContent = verified + " of " + rows.length + " verified with evidence";
+  };
+  update();
+  for (const pair of rows) for (const field of pair) field.oninput = () => {
+    status.textContent = "Unsaved notes";
+    update();
+  };
+  $("#saveNotes").onclick = () => {
+    const notes = rows.map(([s, input]) => [s.value, input.value]);
+    download("migration-notes.json", JSON.stringify({snapshot, notes}));
+    status.textContent = "Download requested. Keep this file private.";
+  };
+  $("#loadNotes").onchange = async e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    e.target.value = "";
+    try {
+      if (file.size > 8000000) throw Error();
+      const saved = JSON.parse(await file.text());
+      if (!status.isConnected) return;
+      if (saved.snapshot !== snapshot || !Array.isArray(saved.notes) || saved.notes.length !== rows.length ||
+          !saved.notes.every(pair => Array.isArray(pair) && stages.includes(pair[0]) &&
+            typeof pair[1] === "string" && pair[1].length <= 1000)) throw Error();
+      if (rows.some(([s, input]) => s.selectedIndex || input.value) && !confirm("Replace the current notes?")) return;
+      rows.forEach(([s, input], i) => [s.value, input.value] = saved.notes[i]);
+      update();
+      status.textContent = "Notes restored. Verify each reference before relying on it.";
+    } catch {
+      status.textContent = "Cannot restore notes. Choose a valid file for this change and snapshot.";
+    }
+  };
+}
+
+function showDraft({report, markdown}) {
+  const r = report.impact, p = report.publication;
+  const metrics = [[report.paths.length,"Paths"], [r.totals.services,"Other services"],
+    [r.totals.teams,"Teams"], [r.tests?.candidates.length || 0,"Suggested tests"]];
+  const track = p && r.groups.length;
+  $("#results").innerHTML =
+    '<div class="review-counts">' + metrics.map(([n,label]) => `<div><strong>${n}</strong>${label}</div>`).join("") + "</div>" +
+    (report.gaps.length ? note("Check before proceeding · " + report.gaps.map(g => g.replaceAll("_"," ")).join(" · "), "warn") : "") +
+    (r.unknown_paths.length ? note("Unknown paths · " + r.unknown_paths.join(", "), "warn") : "") +
+    (p ? publicationPanel(p) : "") +
+    panel("Review evidence", `<p>Changed services · ${esc(r.changed_services.join(", ") || "Unknown")}</p>
+      <p>Owners · ${esc(r.changed_owners.join(", ") || "None recorded")}</p>${impactBody(r)}` +
+      (r.next_offset != null ? note("Showing the first 200 services. Continue in Impact analysis for additional consumers.", "warn") : ""),
+      badge("Advisory")) +
+    (track ? tracker(r.groups) : "") +
+    panel("Markdown draft", (preview ? "<pre>" + esc(markdown) + "</pre>" :
+      '<p>Check the audience before sharing. Edits stay here until you download the draft.</p><textarea id="markdown" aria-label="Markdown draft" rows="12"></textarea>'),
+      preview ? "" : '<button id="saveReview">Download Markdown</button>');
+  if (!preview) {
+    const lines = markdown.split("\n");
+    const choices = lines.flatMap((text, index) => /^- (?:\[ \] )?`/.test(text)
+      ? [`<label><input type="checkbox" data-cite="${index}" checked> ${esc(text.slice(2))}</label>`] : []);
+    const editor = $("#markdown");
+    if (choices.length) {
+      editor.insertAdjacentHTML("beforebegin", `<details class="draft-choices">
+        <summary>Choose citations and tests</summary>${choices.join("")}
+        <button id="applyDraft">Regenerate from selection</button></details>`);
+      let previous = markdown;
+      $("#applyDraft").onclick = () => {
+        if (editor.value !== previous && !confirm("Replace manual edits with the selected evidence?")) return;
+        const omitted = new Set([...document.querySelectorAll("[data-cite]:not(:checked)")].map(el => Number(el.dataset.cite)));
+        previous = lines.filter((line,i) => !omitted.has(i)).join("\n") +
+          (omitted.size ? "\n\nSome citations or test suggestions were omitted by the reviewer." : "");
+        editor.value = previous;
+      };
+    }
+    editor.value = markdown;
+    $("#saveReview").onclick = () => download("change-review.md", $("#markdown").value);
+  }
+  if (p) $("#issuesOnly").onchange = e => {
+    for (const row of document.querySelectorAll('[data-issue="false"]')) row.hidden = e.target.checked;
+  };
+  if (track) wireTracker(report);
+  $(".review-counts").scrollIntoView({block:"nearest"});
+}
+
 function freshnessPage(data) {
   const time = (stamp) => stamp ? esc(new Date(stamp).toLocaleString()) : "Unavailable";
   const hub = data.mode === "hub";
@@ -866,6 +1027,8 @@ async function render(id = "home", filter = "", offset = 0, detail = false) {
   const data = await api("summary", { overview: id === "home", workspaces: id === "repos", compare: id === "compare" });
   if (serial !== token) return;
   info = data;
+  pages.review[0] = info.enterprise ? "Enterprise review" : "Team review";
+  $('nav [data-page="review"]').lastChild.textContent = pages.review[0];
   project.innerHTML = Object.keys({ demo: "", ...(info.shared ? { shared: "" } : {}), ...info.repos })
     .map((k) => `<option value="${esc(k)}">${esc(label(k))}</option>`)
     .join("");
@@ -876,6 +1039,8 @@ async function render(id = "home", filter = "", offset = 0, detail = false) {
   $("#crumb").textContent = label(key) + "  /  " + pages[id][0];
   const demo = key === "demo";
   const descriptions = {
+    review: info.enterprise ? "Compare expected revisions, investigate gaps and track consumer migrations." :
+      "Follow callers, verify ownership and prepare a test checklist from the indexed snapshot.",
     health: "Choose a file to inspect its source, owners, impact and suggested tests.",
     symbols: "Find declarations by name and inspect indexed callers and callees.",
     architecture: "Follow direct links between services or folders. Select a neighbor to change focus.",
@@ -962,6 +1127,10 @@ async function render(id = "home", filter = "", offset = 0, detail = false) {
       ? await api("package_usage", { package: filter, offset })
       : await api("inventory", { query: filter, offset });
     body = packagesPage(data, filter, offset);
+  }
+  if (id === "review") {
+    body = draftForm();
+    if (info.governance) body = operatorReview(await api("governance_status")) + body;
   }
   if (id === "freshness") body = freshnessPage(await api("freshness"));
   if (serial !== token) return;
@@ -1053,6 +1222,31 @@ async function render(id = "home", filter = "", offset = 0, detail = false) {
     };
     loadBranches();
   }
+  if ($("#onlyPending")) $("#onlyPending").onchange = e => {
+    for (const row of document.querySelectorAll('[data-pending="false"]')) row.hidden = e.target.checked;
+  };
+  if ($("#planFile")) $("#planFile").onchange = async e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    e.target.value = "";
+    const field = $("#draft [name=manifest]");
+    field.value = "";
+    e.target.disabled = true;
+    field.disabled = true;
+    $("#draft button").disabled = true;
+    try {
+      if (file.size > 65536) throw Error("Use enterprise-review in the CLI for large manifests.");
+      field.value = await file.text();
+    } catch (err) {
+      if (token === serial) fail(err);
+    } finally {
+      if (token === serial) {
+        e.target.disabled = false;
+        field.disabled = false;
+        $("#draft button").disabled = false;
+      }
+    }
+  };
   if (preview) preview.prepare(id);
   else followJobs();
   wireGraph();
@@ -1082,7 +1276,7 @@ document.onkeydown = (e) => {
 let lastPaths, requestId = 0;
 document.addEventListener("input", (e) => {
   const form = e.target.form;
-  if (!form || !["search","impact","changed","path"].includes(form.id)) return;
+  if (!form || !["search","impact","changed","draft","path"].includes(form.id)) return;
   requestId++;
   $(form.id === "path" ? "#pathResult" : "#results").replaceChildren();
   $("#error").textContent = "";
@@ -1130,6 +1324,15 @@ document.onclick = async (e) => {
       $("#detail").innerHTML = html;
       if (!previousDetails.length) $("#detail [data-back]")?.remove();
       dialog.scrollTop = top;
+      return;
+    }
+    if (d.draftPath) {
+      await render("review");
+      if (page !== "review") return;
+      const field = $("#draft [name=paths]");
+      field.value = d.draftPath;
+      if (info.enterprise) $("#draft [name=manifest]").focus();
+      else $("#draft").requestSubmit();
       return;
     }
     if (d.page) await render(d.page);
@@ -1303,10 +1506,13 @@ document.onsubmit = async (e) => {
       );
       $("#results").scrollIntoView();
     }
-    if (id === "changed") {
+    if (id === "changed" || id === "draft") {
       const paths = [...new Set(a.paths.split(/\r?\n/).filter((p) => p.trim()))];
       if (!paths.length || paths.length > 100) throw Error("Enter 1 to 100 file paths.");
-      await checkFiles(paths);
+      if (id === "draft") {
+        const result = await api("change_review", {paths, manifest:a.manifest});
+        if (token === serial && request === requestId) showDraft(result);
+      } else await checkFiles(paths);
     }
     if (id === "files") await render("files", Object.fromEntries(Object.entries(a).filter(([,v]) => v.trim())));
     if (id === "filter") await render(page, a.query, 0, currentDetail);

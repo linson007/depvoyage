@@ -47,11 +47,14 @@ async def request_body(receive):
 class Application:
     """The service UID grant is a ceiling. Each token narrows it per request."""
 
-    def __init__(self, db, policy, audit, federation, origin, issuer, environments=None):
+    def __init__(
+        self, db, policy, audit, federation, origin, issuer, environments=None, *, review_state=None
+    ):
         if not re.fullmatch(r"https://[a-zA-Z0-9.-]+(?::[0-9]+)?", origin):
             raise ValueError("Use an HTTPS origin with no trailing slash")
         if urlsplit(issuer).scheme != "https" or not urlsplit(issuer).hostname:
             raise ValueError("Expected HTTPS issuer")
+        self.review_state = review_state
         self.host = urlsplit(origin).netloc.lower()
         self.origin = origin
         self.resource = origin + "/mcp"
@@ -125,6 +128,26 @@ class Application:
                     "bearer_methods_supported": ["header"],
                 },
             )
+        if self.review_state and path.startswith("/review"):
+            from depvoyage import portal
+
+            if method == "GET" and path in portal.ASSETS:
+                return await portal.asset(send, path)
+            if path != "/review/api" or method != "POST":
+                return await reject(404)
+            if headers.get("origin") != self.origin:
+                return await reject(403)
+            if headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+                return await reject(415)
+            try:
+                call = await asyncio.wait_for(request_body(receive), timeout=5)
+            except (ValueError, RecursionError, asyncio.TimeoutError, OverflowError):
+                return await reject(400)
+            scheme, _, token = headers.get("authorization", "").partition(" ")
+            status, result = await asyncio.to_thread(
+                portal.handle, self, token if scheme.lower() == "bearer" else None, call
+            )
+            return await respond(send, status, result)
         health = path == "/health" and method == "GET"
         if health:
             request = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "index_status"}}
@@ -200,6 +223,11 @@ def main():
     parser.add_argument("--port", default=8177, type=int)
     parser.add_argument("--host", default="127.0.0.1", help="Bind address. Keep TLS and rate limits in front")
     parser.add_argument("--concurrency", default=32, type=int, choices=range(1, 257), metavar="1-256")
+    parser.add_argument(
+        "--review-state",
+        type=Path,
+        help="Enable the shared review portal with a registered governance database",
+    )
     parser.add_argument("--metrics-port", type=int, help="Expose Prometheus metrics on a separate port")
     parser.add_argument("--metrics-host", default="127.0.0.1")
     args = parser.parse_args()
@@ -216,7 +244,14 @@ def main():
             parser.error("Expected --environment NAME=DB with unique lowercase names")
         environments[name] = Path(location)
     app = Application(
-        args.db, args.policy, args.audit, args.federation, args.origin, args.issuer, environments
+        args.db,
+        args.policy,
+        args.audit,
+        args.federation,
+        args.origin,
+        args.issuer,
+        environments,
+        review_state=args.review_state,
     )
     if args.metrics_port:
         metrics.serve(args.db.resolve(), args.metrics_port, args.metrics_host)

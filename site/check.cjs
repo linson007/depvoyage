@@ -113,6 +113,13 @@ const { chromium } = require("playwright-core"),
     await page.waitForURL("**/tools.html#impact_summary");
     assert.match(await page.locator("#impact_summary + p + ul").innerText(), /paths · array of strings · 1–100 items/);
     await page.goto(base);
+    for (const target of ["products.html", "small-team.html#draft-a-team-review", "enterprise.html#administer-a-shared-review", "dashboard.html?view=review"]) {
+      await page.click(`#teams a[href="${target}"]`);
+      await page.waitForURL(`**/${target}`);
+      if (target.includes("#")) await page.locator("#" + target.split("#")[1]).waitFor();
+      if (target.includes("?")) assert.equal(await page.frameLocator(".demo-page iframe").locator("h1").innerText(), "Team review");
+      await page.goto(base);
+    }
     await page.click('#teams a[href="enterprise.html"]');
     await page.waitForURL("**/enterprise.html");
     assert.equal(await page.locator("h1").textContent(), "One service graph for many teams");
@@ -192,6 +199,8 @@ async function checkDemo(page) {
     assert.ok(await demo.locator("body").evaluate(b => b.scrollWidth <= b.clientWidth + 1), id);
   };
   // Every local view must be covered by the demo or have an explicit reason for exclusion.
+  // The shared /review portal is a separate authenticated gateway application.
+  // Release plans and migration writes stay out of Commerce. Exercise it in check-portal.cjs.
   const localOnly = {
     repos: "Private workspace management",
     tools: "Local MCP configuration and provider imports",
@@ -264,6 +273,20 @@ async function checkDemo(page) {
     await click("details[open] [data-file]");
     await demo.locator(".file-review mark").first().waitFor();
     await click("#close");
+    await route("review");
+    await click("#draft button");
+    await demo.locator("#results pre").getByText(/Team change review/).first().waitFor();
+    assert.equal(await demo.locator("#saveReview, #loadNotes, #draft [name=manifest]").count(), 0);
+    assert.ok(await demo.locator("body").evaluate(b => b.scrollWidth <= b.clientWidth + 1));
+    if (process.env.DEMO_SHOTS) await page.screenshot({path: `/tmp/depvoyage-review-${width}.png`});
+    await click('#results [data-file="warehouse/release.py"]');
+    await demo.locator(".file-review mark").first().waitFor();
+    await click("dialog [data-draft-path]");
+    await demo.locator("#results pre").first().waitFor();
+    assert.equal(await demo.locator("#draft select").inputValue(), "warehouse/release.py");
+    await demo.locator("#draft select").selectOption({label:"orders/api.py + shipping/listener.py"});
+    await click("#draft button");
+    assert.match(await demo.locator("#results").innerText(), /Changed services .*orders, shipping/);
     await route("impact");
     await click("#impact button");
     await demo.locator("#results .bad").first().waitFor();

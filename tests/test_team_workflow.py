@@ -50,8 +50,9 @@ class TeamWorkflow(unittest.TestCase):
         return result.stdout
 
     def init(self, path, *args):
-        self.cli("init", path, "--yes", "--client", "none", *args)
+        output = self.cli("init", path, "--yes", "--client", "none", *args)
         self.assertIn("Parse errors 0", self.cli("doctor", path))
+        return output
 
     def config(self, name):
         return json.loads(self.cli("connect", "--workspace", name, "--print"))["mcpServers"]["depvoyage"]
@@ -63,7 +64,81 @@ class TeamWorkflow(unittest.TestCase):
             (folder / "run.py").write_text(CLIENT)
             (folder / "CODEOWNERS").write_text(f"* @shop/{name}\n")
         (self.shop / "private.py").write_text("def unrelated(): pass\n")
-        self.init(self.shop, "--repos-only")
+        return self.init(self.shop, "--repos-only")
+
+    def test_portable_team_config(self):
+        self.team()
+        client = self.shop / "cart/run.py"
+        client.write_text(CLIENT.replace("http://orders/", "http://orders.internal/"))
+        config = self.root / "team.json"
+
+        def setup(hosts):
+            config.write_text(json.dumps(dict(repositories=["orders", "cart"], hosts=hosts)))
+            return self.init(self.shop, "--team-config", config)
+
+        self.assertIn("Check the caller", setup({"orders.internal": "orders"}))
+        self.cli("refresh", "--workspace", "shop")
+        args = ("team-review", "--workspace", "shop", "orders/api.py")
+        draft = self.cli(*args)
+        self.assertIn("cart/run.py", draft)
+        self.assertNotIn("support/run.py", draft)
+        self.assertNotIn("Check the caller", setup({}))
+        self.assertNotIn("cart/run.py", self.cli(*args))
+        for bad in (["../orders"], ["."], [], ["missing"], ["orders", "orders"]):
+            config.write_text(json.dumps(dict(repositories=bad, hosts={})))
+            self.cli("init", self.shop, "--team-config", config, "--yes", ok=False)
+
+    def test_scoped_baseline(self):
+        from tests.test_hub import commit
+
+        head = commit(self.orders, 1700000000)
+        self.team()
+        baseline = self.root / "baseline.json"
+        baseline.write_text(
+            json.dumps(dict(version=5, environment="prod", repositories={"orders": head, "cart": "b" * 40}))
+        )
+        args = ("team-review", "--baseline", baseline, "--workspace", "shop", "orders/api.py")
+        data = json.loads(self.cli(*args, "--json"))
+        self.assertIn("baseline_differences", data["gaps"])
+        self.assertEqual(
+            [r["status"] for r in data["baseline"]["repositories"]], ["unavailable", "matched", "unlisted"]
+        )
+        self.assertIn("Shared baseline", self.cli(*args))
+        self.cli("--allow", "orders", *args, ok=False)
+
+    def test_team_review(self):
+        output = self.team()
+        self.assertIn("depvoyage team-review --workspace", output)
+        self.assertIn(" -- orders/api.py", output)
+        tests = self.orders / "tests"
+        tests.mkdir()
+        (tests / "test_pricing.py").write_text("def test_total(): pass\n")
+        self.cli("refresh", "--workspace", "shop")
+        args = ("team-review", "--workspace", "shop", "orders/src/pricing.py")
+        draft = self.cli(*args)
+        for text in (
+            "team:shop/cart",
+            "support/run.py:",
+            "orders/api.py:",
+            "test_pricing.py",
+            "No tests were run",
+        ):
+            self.assertIn(text, draft)
+        dashboard = web.Workspace(self.home, demo=False)
+        (key,) = dashboard.repos
+        query = {"paths": ["orders/src/pricing.py"]}
+        self.assertEqual(dashboard.run("change_review", key, args=query)["markdown"], draft.rstrip())
+        with self.assertRaisesRegex(ValueError, "synchronized graph"):
+            dashboard.run("change_review", key, args=dict(query, manifest="{}"))
+        report = json.loads(self.cli(*args, "missing.py", "--json"))
+        self.assertTrue(report["advisory"])
+        self.assertIn("unknown_start", report["gaps"])
+        self.assertEqual(report["impact"]["unknown_paths"], ["missing.py"])
+        scoped = self.cli("--allow", "orders", *args, "--json")
+        self.assertNotIn("cart", scoped)
+        self.assertNotIn("support/run.py", scoped)
+        self.assertIn("No candidates", self.cli("team-review", "--workspace", "shop", "absent.py"))
+        self.cli("enterprise-review", "--workspace", "shop", "orders/api.py", "--expect", "absent", ok=False)
 
     def test_compact_stdio(self):
         self.team()

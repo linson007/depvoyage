@@ -303,6 +303,28 @@ def check_clients(root, config):
     return healthy
 
 
+def review_example(db):
+    """Only propose a producer when another indexed file uses its endpoint or topic."""
+    return db.execute(
+        """SELECT producer.path, caller.path, caller.line
+           FROM edges producer JOIN files f ON f.path=producer.path
+           JOIN edges caller ON caller.dst=producer.src
+           JOIN files c ON c.path=caller.path
+           WHERE producer.rel IN ('http_handler','spring_handler','go_http_handler')
+             AND caller.rel IN ('http_client','feign_calls','webclient_calls','go_http_client')
+             AND producer.path!=caller.path AND f.error IS NULL AND c.error IS NULL
+             AND length(producer.path)<=512 AND producer.path NOT GLOB '@*'
+           UNION ALL
+           SELECT producer.path, caller.path, caller.line
+           FROM edges producer JOIN files f ON f.path=producer.path
+           JOIN edges caller ON caller.dst=producer.dst
+           JOIN files c ON c.path=caller.path
+           WHERE producer.rel='publishes' AND caller.rel='consumes' AND producer.path!=caller.path
+             AND f.error IS NULL AND c.error IS NULL AND length(producer.path)<=512
+             AND producer.path NOT GLOB '@*' LIMIT 1"""
+    ).fetchone()
+
+
 def suggestions(db):
     questions = []
     for prefix, question in (
@@ -439,6 +461,9 @@ def register(actions):
                 help="Reset folder choices to the full project with default skips",
             )
             scope.add_argument(
+                "--team-config", type=Path, help="Load a portable checkout and HTTP alias list"
+            )
+            scope.add_argument(
                 "--only",
                 action="append",
                 metavar="FOLDER",
@@ -474,6 +499,7 @@ def register(actions):
             )
             cmd.add_argument("--watch", action="store_true", help="Refresh every 60 seconds until Ctrl+C")
         if name == "web":
+            cmd.add_argument("--review-state", type=Path, help="Inspect a registered release with --graph")
             cmd.add_argument("--graph", type=Path, help="Open a local hub graph or replica read-only")
             cmd.add_argument("--port", type=int, default=8765)
             cmd.add_argument("--no-browser", action="store_true")
@@ -626,6 +652,8 @@ def run(args):
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
         for question, _ in suggestions(db):
             print("Try", repr(question))
+        if args.action == "init":
+            example = review_example(db)
     if args.action == "doctor" and not check_clients(root, config):
         raise SystemExit(1)
     if not status["files"] or status["parse_errors"]:
@@ -638,6 +666,9 @@ def run(args):
         target = f"--workspace {shlex.quote(str(root))}"
         if workspace.home != Path.home() / ".depvoyage/dashboard":
             target += f" --home {shlex.quote(str(workspace.home))}"
+        if example and example[0].isprintable():
+            print(f"  Check the caller at {example[1]!r}:{example[2]}")
+            print(f"  depvoyage team-review {target} -- {shlex.quote(example[0])}")
         print(f"  depvoyage web {target}")
         print(f"  depvoyage refresh {target}")
         print(f"  depvoyage refresh --watch {target}")

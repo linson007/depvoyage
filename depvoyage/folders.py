@@ -4,7 +4,7 @@ import json
 import os
 import sys
 
-from depvoyage import engine
+from depvoyage import engine, json_util, services
 
 
 def children(root):
@@ -16,6 +16,10 @@ def children(root):
 
 
 def selected(root, scope):
+    if "team_hosts" in scope:
+        available = children(root)
+        if any(not available.get(n) for n in scope["only"]):
+            raise ValueError("A team checkout is missing. Restore it or reinitialize with --team-config.")
     if scope.get("repos_only"):
         if (root / ".git").exists():
             return None
@@ -31,7 +35,30 @@ def saved(db):
     return json.loads(row[0]) if row else None
 
 
+def team(root, path):
+    """A portable checkout list. Never accept local paths or executable settings."""
+    data = json.loads(json_util.read_artifact(path), object_pairs_hook=json_util.unique)
+    if not isinstance(data, dict) or set(data) != {"repositories", "hosts"}:
+        raise ValueError("Expected repositories and hosts in the team configuration")
+    names, hosts = data["repositories"], data["hosts"]
+    available = children(root)
+    if (
+        not isinstance(names, list)
+        or not names
+        or any(not isinstance(n, str) or not available.get(n) for n in names)
+        or len(set(names)) != len(names)
+    ):
+        raise ValueError("Select distinct immediate Git checkouts available below the workspace")
+    if not isinstance(hosts, dict) or any(
+        not services.HOST.fullmatch(h) or target not in names for h, target in hosts.items()
+    ):
+        raise ValueError("Map lowercase HTTP hosts to selected checkout names")
+    return {"only": sorted(names), "team_hosts": hosts}
+
+
 def choose(root, args, previous):
+    if getattr(args, "team_config", None):
+        return team(root, args.team_config)
     if args.all_folders:
         return {}
     if args.only or args.exclude:

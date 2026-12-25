@@ -20,6 +20,10 @@ The project is in developer preview. Security fixes target the main branch. Ther
 - Isolate indexing from serving. Run optional tools with limited privileges and only use trusted helper binaries, models and configurations.
 - Treat indexed documents and code as untrusted input to agents. Review citations before acting on recommendations. Keep write credentials away from read-only query processes.
 
+### Shared release reviews
+
+Use the [HTTP portal](architecture/ENTERPRISE.md#start-the-shared-portal) only behind a trusted same-origin TLS proxy. Keep the graph read-only and grant the service account write access to a separate private review database and audit file. Protect the service account as a policy administrator. Do not accept registration files from untrusted jobs. A reviewer can enter text visible to all authorized readers of the repository. Treat notes and artifact references as untrusted and keep exports within their audience. Previously delivered data cannot be revoked. Keep direct gate results in trusted CI and use separate compatibility and test checks.
+
 ### Optional outbound operations
 
 Indexing and query tools never need model or registry credentials. Keep operator jobs and their environment separate from [MCP serving](GATEWAY.md#streamable-http). Only use operator-controlled configurations and approved endpoints. Live registry checks transmit schema bytes. Shadow grading transmits paths, symbols, digests, intent and related facts. Setting `include_neighbors` true can transmit identifiers and paths from related repositories. Setting `include_source` true adds up to seven source lines per side when retained. The shadow benchmark can send search results and source excerpts from the allowed scope. Keep reports private and treat every response as untrusted. The HTTP clients accept HTTPS or loopback HTTP and do not follow redirects.

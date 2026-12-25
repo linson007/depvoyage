@@ -93,8 +93,9 @@ def summary(db, path, *, overview=True):
 
 
 class Workspace:
-    def __init__(self, home, demo=True, *, progress=None, shared=None):
+    def __init__(self, home, demo=True, *, progress=None, shared=None, review_state=None):
         self.shared = shared
+        self.review_state = review_state
         self.progress = progress
         self.home = home.resolve()
         self.home.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -262,6 +263,12 @@ class Workspace:
         if key not in ("demo", "shared") and key not in self.repos:
             raise ValueError("Workspace unavailable. Switch workspaces.")
         path = self.shared if key == "shared" else self.home / (key + ".sqlite")
+        if action == "governance_status":
+            if key != "shared" or not self.review_state:
+                raise ValueError("Open a private graph with --review-state.")
+            from depvoyage import governance
+
+            return governance.status(self.review_state, path)
         if action in ("compare", "branches"):
             fields = ("repository",) if action == "branches" else ("repository", "base", "head")
             if not all(isinstance(args.get(k), str) and args[k] for k in fields):
@@ -305,6 +312,21 @@ class Workspace:
                 return ingest(db, args["provider"], artifact, attest=args.get("attest") is True)
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
             db.execute("BEGIN")
+            if action == "change_review":
+                from depvoyage import change_report
+
+                engine.require_current_index(db)
+                manifest = args.get("manifest")
+                if (
+                    key == "shared"
+                    and db.execute("SELECT 1 FROM metadata WHERE key='hub_synced_at'").fetchone()
+                ):
+                    if not isinstance(manifest, str) or not manifest.strip():
+                        raise ValueError("Paste the expected repository manifest for Enterprise review.")
+                elif manifest is not None:
+                    raise ValueError("Open a synchronized graph to check repository revisions.")
+                report = change_report.build(db, args["paths"], manifest)
+                return {"report": report, "markdown": change_report.markdown(report)}
             if action == "freshness":
                 return dashboard_views.freshness(db)
             if action == "inventory":
@@ -332,6 +354,9 @@ class Workspace:
                     summary(db, path, overview=args.get("overview", True)),
                     repos=self.repos,
                     shared=bool(self.shared),
+                    governance=key == "shared" and bool(self.review_state),
+                    enterprise=key == "shared"
+                    and bool(db.execute("SELECT 1 FROM metadata WHERE key='hub_synced_at'").fetchone()),
                 )
                 if args.get("compare") and key in self.repos:
                     result["checkouts"] = worktrees.load(db)
@@ -444,6 +469,7 @@ def main():
     parser.add_argument("--port", type=int, default=8765)
     onboarding.workspace_options(parser)
     parser.add_argument("--graph", type=Path, help="Open a local hub graph or replica read-only")
+    parser.add_argument("--review-state", type=Path, help="Inspect a registered release with --graph")
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args()
     key = None
@@ -457,6 +483,9 @@ def main():
 
 def start(args, key=None):
     shared = getattr(args, "graph", None)
+    review_state = getattr(args, "review_state", None)
+    if review_state and not shared:
+        raise SystemExit("Use --review-state with --graph.")
     if shared:
         if args.workspace is not None or getattr(args, "root", None):
             raise SystemExit("Choose either --graph or a workspace.")
@@ -472,7 +501,7 @@ def start(args, key=None):
     except OSError as exc:
         raise SystemExit(f"{exc}. Try --port 0 for a free port.")
     with server:
-        server.workspace = Workspace(args.home, shared=shared)
+        server.workspace = Workspace(args.home, shared=shared, review_state=review_state)
         server.token = secrets.token_urlsafe(32)
         url = f"http://127.0.0.1:{server.server_port}/#{server.token}"
         if key:

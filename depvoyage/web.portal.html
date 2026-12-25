@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DepVoyage Enterprise · Release review</title>
+<link rel="stylesheet" href="/review/style.css">
+<script defer src="/review/app.js"></script>
+</head><body class="portal">
+<header><strong>DepVoyage Enterprise</strong><button id="logout" hidden>Sign out</button></header>
+<div id="content">
+<h1>Release review</h1>
+<p id="message" role="alert"></p>
+<form id="login" class="panel">
+<h2>Open your repository registry</h2>
+<p>Use a short-lived access token for this gateway. Sign out to clear this tab.</p>
+<label for="token">Access token</label>
+<div class="row"><input id="token" required type="password" autocomplete="off" maxlength="16384"><button class="primary">Sign in</button></div>
+</form>
+<div id="workspace" hidden>
+<p id="scope"></p>
+<div class="tabs row">
+<button id="registry">Repository registry</button>
+<button id="impact">Change review</button>
+<button id="timeline">Incident timeline</button>
+<button id="search">Source search</button>
+</div>
+<div id="screen"></div>
+</div>
+<dialog><button id="close">Close</button><pre></pre></dialog>
+</div>
+</body></html>

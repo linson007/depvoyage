@@ -42,3 +42,4 @@ nav small { margin-top: 12px; }
   .canvas:not(.large) .controls { position: static; text-align: center; padding-bottom: 8px; }
   .canvas:not(.large) { margin-top: 8px; }
 }
+#draft select { display: block; width: 100%; margin-top: 6px; }

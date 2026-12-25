@@ -59,18 +59,20 @@ export function home({ repo, esc }, count, latest, comparison) {
   </section>
   <section class="wrap quick" id="teams" aria-labelledby="teams-title">
     <div>
-      <div class="eyebrow">For many teams</div>
-      <h2 id="teams-title">See which services a pull request affects.</h2>
-      <p>Each repository publishes its own dependency facts. DepVoyage combines them into one graph, so a pull request can list the services to check, who owns them and the line that shows each link.</p>
-      <p>Run it on your own infrastructure. Readers see only the folders they have access to.</p>
-      <a href="enterprise.html">Set up a shared graph ${arrow}</a><a href="enterprise.html#report-on-pull-requests">Report on pull requests ${arrow}</a>
+      <div class="eyebrow">DepVoyage Team</div>
+      <h2 id="teams-title">Who calls the code you changed?</h2>
+      <p>Review a change across local checkouts. Follow callers to source lines, choose tests and share an edited Markdown draft with your team.</p>
+      <a href="dashboard.html?view=review">Try Team review ${arrow}</a>
+      <a href="small-team.html#draft-a-team-review">Review your own code ${arrow}</a>
     </div>
-    <div class="terminal"><div class="terminalbar">Example report</div><pre><code>2 other services may depend on this change.
-
-removed route  GET /orders/{id}
-
-cart    shop/cart       cart/run.py:2
-search  No owner found  search/run.py:2</code></pre></div>
+    <div>
+      <div class="eyebrow">DepVoyage Enterprise</div>
+      <h2>Which services are ready to release?</h2>
+      <p>Compare published commits with a release plan. Collect migration evidence in a self-hosted pilot and check readiness in protected CI.</p>
+      <a href="enterprise.html">Set up a shared graph ${arrow}</a>
+      <a href="enterprise.html#administer-a-shared-review">Run a release review ${arrow}</a>
+    </div>
+    <a class="compare-products" href="products.html">Compare Team and Enterprise ${arrow}</a>
   </section>
   <section class="wrap integrations" id="integrations" aria-labelledby="compare-title">
     <div class="eyebrow">Already using Graphify or Repowise?</div>
@@ -109,7 +111,7 @@ search  No owner found  search/run.py:2</code></pre></div>
   </section>
   <section class="wrap paths"><h2>Explore DepVoyage</h2>
   <div class="cards">${[
-    [cube, "Small-team setup", "Start with one checkout, then add callers across repositories.", "small-team.html"],
+    [cube, "DepVoyage Team", "Start with one checkout, then add callers across repositories.", "small-team.html"],
     [branch, "Workspace selection", "Choose a saved index and refresh individual repositories.", "docs.html#select-a-workspace"],
     [lens, "Compact MCP", "Connect an agent with ten tools for everyday reviews.", "tools.html#compact-mode"],
     [

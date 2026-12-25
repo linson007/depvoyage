@@ -2,7 +2,7 @@
 window.commercePreview = (() => {
   const data = window.commerceData;
   const pages = ["home", "health", "symbols", "architecture", "files", "services",
-    "links", "impact", "api", "traces", "search"];
+    "links", "review", "impact", "api", "traces", "search"];
   const narrow = matchMedia("(max-width: 600px)");
   const host = location.protocol === "file:" ? window : window.parent;
   const requested = new URLSearchParams(host.location.search).get("view");
@@ -47,6 +47,8 @@ window.commercePreview = (() => {
           t.trace === args.trace && t.environment === args.environment)];
       case "plan_business_change":
         return data.plans.find(plan => plan.conditions.join() === args.conditions.join());
+      case "change_review":
+        return data.changes.find(change => change.paths.join("\n") === args.paths.join("\n")).draft;
       case "impact_summary":
         return data.changes.find(change => change.paths.join("\n") === args.paths.join("\n")).result;
       case "search_code": {
@@ -101,6 +103,11 @@ window.commercePreview = (() => {
       review.dataset.file = "orders/api.py";
       review.textContent = "Review orders/api.py";
       title.querySelector("h1").after(review);
+    }
+    if (id === "review") {
+      const select = choices("paths", "Sample change", data.changes.map(c => [c.paths.join("\n"), c.paths.join(" + ")]));
+      select.value = "orders/api.py";
+      document.querySelector("#draft textarea").replaceWith(select);
     }
     if (id === "impact") {
       const form = document.querySelector("#impact");

@@ -90,6 +90,8 @@ Open [the local preview](http://127.0.0.1:8000/). With Chrome installed and the 
 
 Run `npm ci --prefix site --ignore-scripts` and `node site/check-dashboard.cjs` with Chrome installed. Set `PYTHON` to an absolute interpreter path to test a specific environment. The check creates and removes its own temporary workspace.
 
+With the identity extra installed, run `node site/check-portal.cjs` to exercise the authenticated shared review UI against disposable identities and an in-memory ASGI fixture. The portal never runs in the public sample.
+
 To refresh the public screenshots, use the built-in Commerce demo. Inspect the images before committing them, then rebuild the site.
 
 ```sh

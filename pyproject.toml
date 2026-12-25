@@ -27,6 +27,7 @@ depvoyage-gateway = "depvoyage.gateway:main"
 depvoyage-sync = "depvoyage.sync:main"
 depvoyage-web = "depvoyage.web:main"
 depvoyage-hub = "depvoyage.hub:main"
+depvoyage-governance = "depvoyage.governance:main"
 depvoyage-pr = "depvoyage.pr_report:main"
 
 [tool.setuptools]
@@ -47,7 +48,7 @@ regex = {file = ["requirements/regex.txt"]}
 semantic = {file = ["requirements/semantic.txt"]}
 
 [tool.setuptools.package-data]
-depvoyage = ["dashboard.html", "web.html", "web.css", "web.js", "sample*.jsonl", "compiler/*.java", "compiler/*.go", "compiler/*.cjs", "compiler/package*.json"]
+depvoyage = ["dashboard.html", "web.html", "web.css", "web.js", "web.portal.js", "web.portal.html", "sample*.jsonl", "compiler/*.java", "compiler/*.go", "compiler/*.cjs", "compiler/package*.json"]
 
 [tool.ruff]
 line-length = 110

@@ -6,7 +6,7 @@ DepVoyage gives coding agents a way to trace dependencies across repositories an
 
 [Project site](https://linson007.github.io/depvoyage/) · [Interactive dashboard](https://linson007.github.io/depvoyage/dashboard.html) · [Documentation](https://linson007.github.io/depvoyage/docs.html#quick-start) · [Project updates](CHANGELOG.md)
 
-This guide follows the source checkout. File-set impact, repository health and compact MCP require v0.10.1 or later. If your installed version lacks these features, [install this checkout](#install-from-this-checkout). To follow the v0.10.0 instructions, see the [release README](https://github.com/linson007/depvoyage/blob/v0.10.0/README.md).
+Use [DepVoyage Team](architecture/SMALL_TEAM.md#draft-a-team-review) to trace a change and share a review draft. Use [DepVoyage Enterprise](architecture/ENTERPRISE.md#administer-a-shared-review) to coordinate service owners and check a release in protected CI. Both workflows ship in v0.10.4. [Compare workflows and upgrade requirements](architecture/PRODUCTS.md).
 
 ## Quick start
 
@@ -191,6 +191,21 @@ For a managed workspace named `shop`, use the paths returned by `list_files`. Ru
 depvoyage list_files --workspace shop --folder orders --query pricing
 depvoyage impact_summary --workspace shop --paths orders/api.py --paths orders/src/pricing.py
 ```
+
+### Team and Enterprise change reviews
+
+Use [this checkout](#install-from-this-checkout) if your CLI lacks these commands. No index migration is required. **Team** drafts a private Markdown checklist with owners, sample caller citations, suggested tests and coverage gaps. **Enterprise** adds a [repository revision and sync check](architecture/ENTERPRISE.md#check-expected-revisions) for authorized query host operators.
+
+```sh
+depvoyage team-review --workspace shop orders/api.py orders/src/pricing.py
+depvoyage --db graph.sqlite enterprise-review --expect expected.json orders/api.py
+```
+
+In the [Commerce sample](https://linson007.github.io/depvoyage/dashboard.html?view=review), select **Team review → Build review**. Follow a caller citation and choose **Review this change** to start from that file. In a private dashboard, edit the draft and download Markdown. Open a synchronized hub with `depvoyage web --graph graph.sqlite` for **Enterprise review** and private migration notes. Restart the dashboard after upgrading.
+
+Both commands accept 1–100 indexed paths and print to standard output. Add `--json` for structured results. They read one snapshot, execute no tests and post nothing. Exit zero means the report ran, even with gaps. Check `gaps` and the underlying evidence. The report shows up to 200 other services. For additional results, repeat the paths with `impact_summary --paths PATH` and use `--offset` with the reported next offset. For deleted files or removed contracts use [base and head comparison](architecture/ENTERPRISE.md#report-on-pull-requests).
+
+Share [portable Team checkout lists and HTTP aliases](architecture/SMALL_TEAM.md#share-a-portable-workspace) with `depvoyage init ~/shop --team-config team.json --client none`. Select citations and tests before regenerating a draft. For shared deployments, [register a release and enable the Enterprise portal](architecture/ENTERPRISE.md#administer-a-shared-review). The optional HTTP gateway portal checks access on each request. The separate administrator gate checks policy version, publication and review evidence.
 
 ## Review a repository or a small workspace
 

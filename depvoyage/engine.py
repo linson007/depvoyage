@@ -399,7 +399,13 @@ def index(
                     only=only,
                 )
 
-        if changed or removed:
+        aliases = (folder_selection or {}).get("team_hosts", {})
+        previous_aliases = json.loads(old_metadata.get("team_hosts", "{}"))
+        if previous_aliases != aliases:
+            db.execute("INSERT OR REPLACE INTO metadata VALUES('team_hosts',?)", (json.dumps(aliases),))
+            if stage is not None:
+                stage.dirty.add("http")
+        if changed or removed or previous_aliases != aliases:
             if profile:
                 spring_links.apply_profile(db)
             for family, resolve in RESOLVERS:
@@ -896,6 +902,22 @@ def main():
     from depvoyage import onboarding
 
     onboarding.register(actions)
+    for name, description in (
+        ("team-review", "Draft a private change review from indexed files"),
+        ("enterprise-review", "Compare a synchronized graph with expected repository revisions"),
+    ):
+        command = actions.add_parser(name, help=description, description=description)
+        onboarding.workspace_options(command, read=True)
+        command.add_argument("paths", nargs="+", help="One to 100 indexed paths")
+        command.add_argument("--json", action="store_true", help="Print structured data instead of Markdown")
+        if name == "team-review":
+            command.add_argument(
+                "--baseline", type=Path, help="Compare a scoped portal baseline with local commits"
+            )
+        if name == "enterprise-review":
+            command.add_argument(
+                "--expect", required=True, type=Path, help="Operator revision manifest (JSON)"
+            )
     indexing = actions.add_parser("index")
     indexing.add_argument("root", type=Path)
     indexing.add_argument("--include", action="append", default=[], help="Re-enable a skipped directory name")
@@ -1063,6 +1085,22 @@ def main():
                             parser.error("Trace version changed")
                 except ValueError as exc:
                     parser.error(str(exc))
+            if args.action in ("team-review", "enterprise-review"):
+                from depvoyage import change_report, json_util
+
+                try:
+                    if not db.in_transaction:
+                        db.execute("BEGIN")
+                    manifest = (
+                        json_util.read_artifact(args.expect) if args.action == "enterprise-review" else None
+                    )
+                    report = change_report.build(db, args.paths, manifest)
+                    if getattr(args, "baseline", None):
+                        change_report.compare_baseline(db, report, json_util.read_artifact(args.baseline))
+                    print(json.dumps(report, indent=2) if args.json else change_report.markdown(report))
+                except (ValueError, OSError, sqlite3.Error) as exc:
+                    parser.error(str(exc))
+                return
             if args.action == "serve":
                 for line in sys.stdin:
                     try:

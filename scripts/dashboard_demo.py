@@ -52,7 +52,11 @@ def snapshot(home):
             for conditions in (["paid", "before_dispatch"], ["paid"], [])
         ],
         "changes": [
-            {"paths": paths, "result": read("impact_summary", paths=paths, limit=10)}
+            {
+                "paths": paths,
+                "result": read("impact_summary", paths=paths, limit=10),
+                "draft": read("change_review", paths=paths),
+            }
             for paths in [[p] for p in reviews] + [["orders/api.py", "shipping/listener.py"]]
         ],
     }

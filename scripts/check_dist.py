@@ -74,7 +74,7 @@ from importlib.resources import files
 from importlib.metadata import version
 import depvoyage
 assert depvoyage.__version__ == version('depvoyage')
-for asset in ('web.html', 'web.css', 'web.js', 'sample.jsonl', 'sample.incident.jsonl', 'dashboard.html', 'compiler/analyze.cjs', 'compiler/AnalyzeJava.java',
+for asset in ('web.html', 'web.css', 'web.js', 'web.portal.js', 'web.portal.html', 'sample.jsonl', 'sample.incident.jsonl', 'dashboard.html', 'compiler/analyze.cjs', 'compiler/AnalyzeJava.java',
               'compiler/analyze_go.go', 'compiler/package-lock.json', 'compiler/package.json'):
     assert files('depvoyage').joinpath(asset).is_file(), asset
 """,
@@ -86,6 +86,7 @@ for asset in ('web.html', 'web.css', 'web.js', 'sample.jsonl', 'sample.incident.
             "depvoyage-gateway",
             "depvoyage-hub",
             "depvoyage-pr",
+            "depvoyage-governance",
         )
         for cmd in commands:
             run(cmd, "--help")

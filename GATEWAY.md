@@ -63,6 +63,8 @@ python3 -m depvoyage.http_gateway --db "$DB" --policy "$UID_POLICY" --audit "$AU
   --federation "$ISSUER_POLICY" --origin https://context.example --issuer https://id.example --port 8177
 ```
 
+Add `--review-state reviews.sqlite` to enable the optional [shared Enterprise portal](architecture/ENTERPRISE.md#start-the-shared-portal). Register a plan first. Serve `/review` and its assets and API on the gateway origin. Only registered whole-repository grants participate. Updates require the additional `depvoyage:review` scope and the registered caller ID. Access to MCP stays read-only. The private `depvoyage web` server is separate and must never be proxied.
+
 When the issuer policy alone should decide access, replace `--policy` with `--token-grants-only`. Every request still needs a valid token.
 
 The service binds to 127.0.0.1 unless you pass `--host`. It accepts 32 concurrent connections. Change that with `--concurrency`. Terminate TLS at a trusted reverse proxy, preserve the public Host, enforce body, rate and timeout limits, and disable logging of authorization headers and request bodies. Expose POST `/mcp` and GET `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-protected-resource`. Any Origin header must exactly match the configured origin. The external authorization server handles client registration, interactive sign-in and token issuance. Use a short-lived access token in the Authorization bearer header. Never place credentials in URLs.

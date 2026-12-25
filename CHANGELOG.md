@@ -1,5 +1,12 @@
 # Project updates
 
+## v0.10.4 · Team and Enterprise reviews · 25 December 2026
+
+- Draft a [Team review](architecture/SMALL_TEAM.md#draft-a-team-review) with citations, owners and suggested tests. Setup suggests a starting path when it finds a handler or publisher linked to a caller.
+- Compare [Enterprise repository revisions](architecture/ENTERPRISE.md#check-expected-revisions) and sync age against an operator manifest. In the [private dashboard](architecture/ENTERPRISE.md#track-consumer-migrations), inspect revision gaps and save consumer migration notes. Team and Enterprise users can open citations and download edited Markdown drafts. Restart the dashboard after upgrading. Both reports are private and advisory. No index migration or new dependency is required.
+- Reuse [Team configurations](architecture/SMALL_TEAM.md#share-a-portable-workspace), follow a verified caller suggestion, select citations and tests, and compare local checkout commits with scoped release pins.
+- Register a versioned release with `depvoyage-governance`. Enable the optional [shared portal](architecture/ENTERPRISE.md#administer-a-shared-review) on the HTTP gateway for scoped repository history, migration updates and artifact windows. A separate operator gate can hold a release when policy checks fail. Upgrade the package and restart the gateway. The portal defaults to disabled and uses its own state file.
+
 ## v0.10.3 · Dashboard navigation and package versions · 25 December 2026
 
 - See declared dependency versions in [Packages](README.md#open-the-local-dashboard), open the manifest and return to the filtered inventory. Restart the dashboard to use these changes with an existing index.

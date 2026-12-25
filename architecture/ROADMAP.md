@@ -6,6 +6,7 @@ The goal is a defensible change plan before implementation. A working example de
 
 | Milestone | Current implementation | Next acceptance test |
 | --- | --- | --- |
+| Shared release review | [Scoped portal, review history and operator gate](ENTERPRISE.md#administer-a-shared-review) | Qualify real issuer grants, CI inputs, operator attestations, restore procedures and deployment observations in a bounded pilot |
 | Local repository review | [File impact, suggested tests, Git activity and branch comparison](../README.md#review-a-repository-or-a-small-workspace) in the source checkout | [Observe reviewers](USER_WORKFLOWS.md#before-observing-users) finding callers, checking incomplete results and verifying citations |
 | Shared service graph | [Signed publication, query replicas and PR reports](ENTERPRISE.md) | Validate freshness, missed dependencies and access boundaries in a [bounded enterprise pilot](ENTERPRISE_REVIEW.md) |
 | Revision-aware agent context | [Pinned views, source retrieval and review](CONTEXT.md) with optional SCIP, Springdoc and compatibility checks | Replay independently labeled PR pairs and validate registry policy in staging |
