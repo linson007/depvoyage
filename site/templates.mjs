@@ -32,7 +32,7 @@ export function home({ repo, esc }, count, latest, comparison) {
       <div class="eyebrow"><span class="dot"></span> Your AI agent understands your code.</div>
       <h1>Does it know what your change <em>could break?</em></h1>
       <p>Before your agent writes code, give it a way to trace dependencies across repositories, check partner rules and find the teams that need to know.</p>
-      <div class="actions"><a class="cta" href="docs.html#quick-start">Get started ${arrow}</a><a class="secondary" href="dashboard.html">Open dashboard ${arrow}</a></div>
+      <div class="actions"><a class="cta" href="docs.html#quick-start">Get started ${arrow}</a><a class="secondary" href="dashboard.html">Explore demos ${arrow}</a></div>
     </div>
     ${network}
   </div>
@@ -47,8 +47,10 @@ export function home({ repo, esc }, count, latest, comparison) {
     <div>
       <div class="eyebrow">Interactive dashboard</div>
       <h2 id="dashboard-title">Follow an order cancellation.</h2>
-      <p>Explore the sample code, check a warehouse rule or investigate a staging timeout. No installation required.</p>
-      <a href="dashboard.html">Open the Commerce demo ${arrow}</a>
+      <p>Follow a change from code review to release. Switch between three read-only demos without signing in or installing DepVoyage.</p>
+      <a href="dashboard.html">Open Teams dashboard ${arrow}</a>
+      <a href="enterprise-dashboard.html">Check release readiness ${arrow}</a>
+      <a href="review-portal.html">Inspect migration history ${arrow}</a>
       <a href="docs.html#open-the-local-dashboard">Run locally on your code ${arrow}</a>
     </div>
     <div id="review">
@@ -69,8 +71,9 @@ export function home({ repo, esc }, count, latest, comparison) {
       <div class="eyebrow">DepVoyage Enterprise</div>
       <h2>Which services are ready to release?</h2>
       <p>Compare published commits with a release plan. Collect migration evidence in a self-hosted pilot and check readiness in protected CI.</p>
+      <a href="enterprise-dashboard.html">Try Enterprise dashboard ${arrow}</a>
+      <a href="review-portal.html">Explore review portal ${arrow}</a>
       <a href="enterprise.html">Set up a shared graph ${arrow}</a>
-      <a href="enterprise.html#administer-a-shared-review">Run a release review ${arrow}</a>
     </div>
     <div class="compare-products">
       <strong>Both deployments are free and open source under the MIT license.</strong>
@@ -189,7 +192,7 @@ export function layout({ catalog, repo, rev, esc, groups }, page, landing) {
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header><div class="wrap top">${brand}<nav id="primary" aria-label="Main">
-${link("docs.html", "Docs")}${link("products.html", "Deployments")}${link("dashboard.html", "Dashboard")}${link("compare.html", "Compare")}${link("providers.html", "Integrations")}${link("system.html", "Architecture")}${link("public-benchmark.html", "Benchmarks")}${link("changelog.html", "Updates")}
+${link("docs.html", "Docs")}${link("products.html", "Deployments")}${link("dashboard.html", "Demos")}${link("compare.html", "Compare")}${link("providers.html", "Integrations")}${link("system.html", "Architecture")}${link("public-benchmark.html", "Benchmarks")}${link("changelog.html", "Updates")}
 </nav><button class="search" aria-label="Search documentation">${lens}<span>Search</span><kbd>/</kbd></button>
 <a class="github" href="${repo}">GitHub ${outward}</a>
 <button class="toggle" aria-label="Main menu" aria-expanded="false" aria-controls="primary">${icon('<path d="M3 5h18M3 12h18M3 19h18"/>', 22)}</button></div></header>

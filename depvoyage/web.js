@@ -827,6 +827,47 @@ function packagesPage(data, query, offset) {
     pager(offset, data.next_offset, 50), query ? jump("packages","Clear filter") : "");
 }
 
+async function organization(items) {
+  const hub = await api("freshness");
+  const attention = hub.repositories.filter(r => r.status !== "indexed");
+  const metrics = [
+    ["freshness", "Repositories", hub.repositories.length],
+    ["freshness", "Sync issues", attention.length],
+  ];
+  let release = "";
+  if (info.governance) {
+    try {
+      const policy = await api("governance_status");
+      const remaining = policy.pending.length;
+      const total = policy.registry.length;
+      metrics.push(["review", "Evidence recorded", total - remaining], ["review", "Awaiting review", remaining]);
+      const stages = policy.registry.map(r => `<div class="list row">
+        <b>${esc(r.name)}</b><small>${esc(r.domain)} · ${esc(r.owner)}</small>
+        ${badge(r.stage,policy.pending.includes(r.name) ? "warn" : "good")}</div>`).join("");
+      release = panel("Release readiness · Policy " + policy.version,
+        `<p>${total - remaining} of ${total} repositories verified · ${esc(policy.report.paths.join(", "))}</p>
+         <progress aria-label="Verified repositories" max="${total || 1}" value="${total - remaining}"></progress>` +
+        (policy.gaps.length ? note(policy.gaps.map(g => g.replaceAll("_"," ")).join(" · "), "warn") : "") +
+        stages + jump("review","Inspect release evidence"),
+        badge(policy.decision.toUpperCase(),policy.decision === "pass" ? "good" : "bad"));
+    } catch {
+      release = note("Release policy unavailable. Check the registered plan and graph before proceeding.", "warn");
+    }
+  } else {
+    release = panel("Release readiness", "<p>Compare the synchronized graph with the revisions expected by service owners.</p>" +
+      jump("review", "Check expected revisions"));
+  }
+  const cards = metrics.map(([id,title,n]) =>
+    `<button class="tile" data-page="${id}">${title}<strong>${n}</strong><span>${icon(id)}</span></button>`).join("");
+  return `<div class="metrics">${cards}</div>` +
+    panel("Deployment · " + (hub.environment || "Latest publications"),
+      `<p>Sequence ${esc(hub.sequence)} · Last sync ${esc(hub.synced)}</p>` +
+      attention.map(r => `<div class="list row"><b>${esc(r.name)}</b>${badge(r.status,"warn")}</div>`).join("") +
+      jump("services","Service owners") + jump("architecture","Cross-service dependencies"),
+      jump("freshness","Publication details")) + release +
+    panel("Dependency map", graph(items), jump("links","Explore graph"));
+}
+
 function operatorReview(data) {
   const pending = new Set(data.pending);
   const pub = data.report.publication;
@@ -852,7 +893,7 @@ function draftForm() {
   const shared = info.enterprise;
   const fields = `<label>${preview ? "Commerce sample" : "Indexed paths · one per line"}
     <textarea name="paths" rows="2" required placeholder="orders/api.py">${key === "demo" ? "orders/api.py" : ""}</textarea></label>` +
-    (shared ? `<label>Expected revisions · JSON
+    (shared && preview ? "<p>Using the sample staging release and its expected revisions.</p>" : shared ? `<label>Expected revisions · JSON
       <textarea name="manifest" required rows="5" spellcheck="false"
         placeholder='{"environment":"","max_sync_age_seconds":3600,"repositories":{"orders":"…"}}'></textarea></label>
       <label>Load a release plan <input type="file" id="planFile" accept=".json"></label>
@@ -945,7 +986,7 @@ function showDraft({report, markdown}) {
   const r = report.impact, p = report.publication;
   const metrics = [[report.paths.length,"Paths"], [r.totals.services,"Other services"],
     [r.totals.teams,"Teams"], [r.tests?.candidates.length || 0,"Suggested tests"]];
-  const track = p && r.groups.length;
+  const track = !preview && p && r.groups.length;
   $("#results").innerHTML =
     '<div class="review-counts">' + metrics.map(([n,label]) => `<div><strong>${n}</strong>${label}</div>`).join("") + "</div>" +
     (report.gaps.length ? note("Check before proceeding · " + report.gaps.map(g => g.replaceAll("_"," ")).join(" · "), "warn") : "") +
@@ -1000,11 +1041,11 @@ function freshnessPage(data) {
     (hub ? `<p>Environment · ${esc(data.environment || "Latest publications")} · Sequence ${esc(data.sequence)}</p>
       <p>Last successful sync · ${time(data.synced)}</p>` : "") +
     `<p>Last graph update · ${time(data.refreshed)}</p>` +
-    (key === "shared" ? "<p>Read-only snapshot. Reload to see the latest local sync.</p>" :
+    (preview ? "<p>Read-only sample from the staging release.</p>" : key === "shared" ? "<p>Read-only snapshot. Reload to see the latest local sync.</p>" :
       "<p>To inspect a synchronized graph, start the dashboard with <code>depvoyage web --graph /path/to/graph.sqlite</code>.</p>"),
     '<button data-page="freshness">Reload status</button>') +
     panel("Repository freshness", (rows || "<p>No Git repository records in this index. See Overview for indexed folders.</p>") +
-      (key === "shared" ? jump("services","Inspect services") : jump("repos","Manage and reindex workspaces")),
+      (info.enterprise || key === "shared" ? jump("services","Inspect services") : jump("repos","Manage and reindex workspaces")),
       badge(data.repositories.length + " repositories") + badge(gaps + " need attention", gaps ? "bad" : "good"));
 }
 
@@ -1027,6 +1068,8 @@ async function render(id = "home", filter = "", offset = 0, detail = false) {
   const data = await api("summary", { overview: id === "home", workspaces: id === "repos", compare: id === "compare" });
   if (serial !== token) return;
   info = data;
+  pages.home[0] = info.enterprise ? "Organization" : "Overview";
+  $('nav [data-page="home"]').lastChild.textContent = pages.home[0];
   pages.review[0] = info.enterprise ? "Enterprise review" : "Team review";
   $('nav [data-page="review"]').lastChild.textContent = pages.review[0];
   project.innerHTML = Object.keys({ demo: "", ...(info.shared ? { shared: "" } : {}), ...info.repos })
@@ -1049,7 +1092,7 @@ async function render(id = "home", filter = "", offset = 0, detail = false) {
     services: "Explore service ownership, direct links and downstream impact.",
     packages: "Compare declared dependency versions across services.",
     freshness: "Check publication times, pending revisions and stale repositories.",
-    home: "Explore your services, dependencies and index health.",
+    home: info.enterprise ? "Check repository publications and owner verification before release." : "Explore your services, dependencies and index health.",
     links:
       "Drag to pan, zoom with + and −, or select a node to inspect its connections.",
     api: "Inspect HTTP calls, endpoints, schemas, RPCs and message topics.",
@@ -1066,7 +1109,7 @@ async function render(id = "home", filter = "", offset = 0, detail = false) {
     if (serial !== token) return;
     body =
       id === "home"
-        ? overview(items)
+        ? (info.enterprise ? await organization(items) : overview(items))
         : panel(
             id === "api" ? "API catalog" : "Find connections",
             form(
@@ -1331,7 +1374,7 @@ document.onclick = async (e) => {
       if (page !== "review") return;
       const field = $("#draft [name=paths]");
       field.value = d.draftPath;
-      if (info.enterprise) $("#draft [name=manifest]").focus();
+      if (info.enterprise && !preview) $("#draft [name=manifest]").focus();
       else $("#draft").requestSubmit();
       return;
     }

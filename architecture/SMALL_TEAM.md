@@ -72,6 +72,8 @@ When setup finds a linked producer and a caller in a different file, it prints a
 
 ## Draft a Team review
 
+[Open Team review](https://linson007.github.io/depvoyage/dashboard.html?view=review) to inspect the Commerce example. The demo switcher lets you [follow the release](PRODUCTS.md#follow-one-commerce-release) into the Enterprise dashboard and portal. Draft editing and downloads are available locally.
+
 When `init` finds a suitable handler or publisher, it prints a first review command. For the three-repository example, refresh the workspace after editing files and run either format.
 
 ```sh

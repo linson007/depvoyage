@@ -4,7 +4,51 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from depvoyage.change_report import markdown
 from depvoyage.web import Workspace
+
+
+def release_sample(data):
+    """Fictional publication and owner decisions around the Commerce staging trace."""
+    snapshot = dict(environment="staging", sequence=42, synced="2026-09-21T14:15:00Z")
+    registry, publications, repositories = [], [], []
+    scenarios = [
+        ("orders", "Checkout", "verified", "Contract tests passed in build 118"),
+        ("shipping", "Fulfillment", "in progress", "Checking split shipments in build 119"),
+        ("warehouse", "Fulfillment", "blocked", "Partial reservations need a new handler"),
+        ("partners", "Integrations", "verified", "Carrier policy reviewed in ticket 52"),
+    ]
+    for i, (name, domain, stage, evidence) in enumerate(scenarios, 1):
+        expected = str(i) * 40
+        waiting = name == "warehouse"
+        actual = "a" * 40 if waiting else expected
+        state = "pending" if waiting else "indexed"
+        history = [
+            dict(stage=stage, evidence=evidence, at="2026-09-21T14:12:00Z", actor=name, current=True),
+            dict(stage="pending", evidence="Review requested", at="2026-09-21T13:30:00Z", actor=name, current=True),
+        ]
+        observations = [dict(artifact=f"{name}-v{i}", reference=f"Staging rollout {40+i}",
+                             start="2026-09-21T14:00:00Z", end="2026-09-21T15:00:00Z")]
+        registry.append(dict(name=name, domain=domain, owner="team:shop/" + name, stage=stage,
+                             at=history[0]["at"], status=state, actual=actual, revision=expected,
+                             history=history, observations=observations))
+        publications.append(dict(repository=name, status=state if waiting else "matched",
+                                 publication_status=state, expected=expected, actual=actual, parse_errors=0,
+                                 files=sum(f["path"].startswith(name + "/") for f in data["files"])))
+        repositories.append(dict(name=name, status=state, revision=actual, target=expected if waiting else None,
+                                 published="2026-09-21T13:20:00Z"))
+    publication = dict(**snapshot, sync_status="current", max_sync_age_seconds=3600, repositories=publications)
+    for change in data["changes"]:
+        report = change["draft"]["report"]
+        shared = dict(report, product="Enterprise", publication=publication, gaps=report["gaps"] + ["check_publications"])
+        change["enterprise"] = dict(report=shared, markdown=markdown(shared))
+    active = next(c["enterprise"]["report"] for c in data["changes"] if c["paths"] == ["orders/api.py"])
+    return dict(
+        freshness=dict(**snapshot, mode="hub", refreshed=snapshot["synced"], repositories=repositories),
+        policy=dict(version=3, base="b"*40, head="1"*40, report=active, registry=registry, decision="hold",
+                    pending=[r["name"] for r in registry if r["stage"] != "verified"],
+                    gaps=active["gaps"] + ["consumer_review"]),
+    )
 
 
 def snapshot(home):
@@ -32,7 +76,7 @@ def snapshot(home):
     nodes.update(node for item in symbols for node in item["candidates"])
     services = read("list_services")["services"]
     sections = ("health", "debt", "changes", "architecture", "folders", "guide")
-    return {
+    data = {
         "summary": summary,
         "links": links,
         "api": read("api"),
@@ -60,6 +104,8 @@ def snapshot(home):
             for paths in [[p] for p in reviews] + [["orders/api.py", "shipping/listener.py"]]
         ],
     }
+    data["release"] = release_sample(data)
+    return data
 
 
 if __name__ == "__main__":

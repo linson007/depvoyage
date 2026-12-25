@@ -12,7 +12,17 @@
 
   Run a shared graph on your infrastructure. Compare commits, collect owner evidence and check release readiness in CI.
 
-  [Set up Enterprise](#coordinate-a-release-with-enterprise) [Explore the portal guide](ENTERPRISE.md#start-the-shared-portal)
+  [Set up Enterprise](#coordinate-a-release-with-enterprise) [Try the dashboard](https://linson007.github.io/depvoyage/enterprise-dashboard.html)
+
+## Follow one Commerce release
+
+Use the demo switcher to see how the same change looks to three people. All data is synthetic. No login, uploads or live services are required.
+
+1. **Developer** — In the [Teams dashboard](https://linson007.github.io/depvoyage/dashboard.html?view=review), build a review for `orders/api.py`. Follow the cancellation event to Shipping and Warehouse.
+2. **Release operator** — In the [Enterprise dashboard](https://linson007.github.io/depvoyage/enterprise-dashboard.html), check why the staging release is on hold. Open **Publication details** to see which Warehouse revision is pending. In **Enterprise review**, choose **Check coverage** and filter to repositories needing attention.
+3. **Service owner** — In the [review portal](https://linson007.github.io/depvoyage/review-portal.html), filter the registry by `blocked`. Expand **Migration history** to read the Warehouse decision. In **Incident timeline**, enter 21 September 2026 at 14:13 UTC to see the artifacts observed during the sample incident.
+
+The sample only replays recorded results. [Real portal access](ENTERPRISE.md#start-the-shared-portal) requires authentication and repository grants. Only authorized reviewers can record decisions.
 
 ## One open-source project
 

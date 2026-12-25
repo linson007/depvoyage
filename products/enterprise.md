@@ -8,6 +8,8 @@ Enterprise is the shared review workflow for organizations where several teams o
 
 [Compare deployments and setup](../architecture/PRODUCTS.md).
 
+[Try the operator dashboard](https://linson007.github.io/depvoyage/enterprise-dashboard.html) and [service owner portal](https://linson007.github.io/depvoyage/review-portal.html) with the same read-only Commerce release.
+
 ## A change across teams
 
 Orders plans to remove a price field. A developer uses [DepVoyage Teams](teams.md) to inspect the local diff. Cart appears in the shared graph, Support has an outdated publication, and another business unit has separate access rules.

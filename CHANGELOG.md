@@ -2,7 +2,8 @@
 
 ## Unreleased · Teams vs Enterprise · 25 December 2026
 
-- [Compare Teams and Enterprise](architecture/PRODUCTS.md) and follow separate setup paths for local reviews and self-hosted release coordination. Both are free under the MIT license. The Enterprise install and image examples now use v0.10.4. This documentation update requires no migration.
+- [Explore three Commerce demos](architecture/PRODUCTS.md#follow-one-commerce-release) with a shared staging release, repository health, migration history and incident timeline. Synchronized private dashboards now open an organization overview. Restart the dashboard to load the new view. No index migration or new dependency is required.
+- [Compare Teams and Enterprise](architecture/PRODUCTS.md) and follow separate setup paths for local reviews and self-hosted release coordination. Both are free under the MIT license. The Enterprise install and image examples now use v0.10.4.
 
 ## v0.10.4 · Team and Enterprise reviews · 25 December 2026
 

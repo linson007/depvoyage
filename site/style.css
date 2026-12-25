@@ -1395,17 +1395,16 @@ body:has(.demo-page) {
   border-bottom: 1px solid var(--rule);
 }
 .demo-bar h1 { font-size: 30px; }
-.demo-bar span, .demo-bar a {
+.demo-bar a {
   font: 700 14px Manrope, sans-serif;
   color: var(--brand);
-  letter-spacing: normal;
 }
-.demo-bar span {
-  margin-left: 10px;
-  vertical-align: middle;
-  background: #f0edff;
-  border-radius: 6px;
-  padding: 5px 10px;
+.demo-context {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 .demo-bar p { font-size: 13px; color: var(--muted); }
 .demo-bar a { margin-left: auto; white-space: nowrap; }
@@ -1414,8 +1413,7 @@ body:has(.demo-page) {
   .demo-bar p { display: none; }
   .demo-bar { gap: 6px; }
   .demo-bar h1 { font-size: 22px; white-space: nowrap; }
-  .demo-bar span, .demo-bar a { font-size: 12px; }
-  .demo-bar span { padding: 4px; margin-left: 2px; }
+  .demo-bar a { font-size: 12px; }
 }
 
 /* The first list in PRODUCTS.md pairs the two setup paths. */
@@ -1499,4 +1497,30 @@ body:has(.demo-page) {
   .deployments th + th {
     width: 35.5%;
   }
+}
+.demo-bar nav {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 10px;
+  background: #f3f2f8;
+}
+.demo-bar nav a {
+  color: var(--muted);
+  padding: 7px 14px;
+  border-radius: 7px;
+  margin: 0;
+}
+.demo-bar nav a[aria-current] {
+  background: var(--brand);
+  color: white;
+}
+.demo-bar nav a:hover { text-decoration: underline; }
+@media (max-width: 950px) {
+  .demo-bar p { display: none; }
+}
+@media (max-width: 740px) {
+  .demo-bar { flex-wrap: wrap; }
+  .demo-bar nav { order: 3; width: 100%; }
+  .demo-bar nav a { flex: 1; text-align: center; padding: 6px 3px; }
 }

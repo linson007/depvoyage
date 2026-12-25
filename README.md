@@ -4,7 +4,7 @@
 
 DepVoyage gives coding agents a way to trace dependencies across repositories and partner APIs through MCP. Before writing code, your agent can flag business rules that block a change, identify affected teams and show the evidence behind each finding.
 
-[Project site](https://linson007.github.io/depvoyage/) · [Interactive dashboard](https://linson007.github.io/depvoyage/dashboard.html) · [Documentation](https://linson007.github.io/depvoyage/docs.html#quick-start) · [Project updates](CHANGELOG.md)
+[Project site](https://linson007.github.io/depvoyage/) · [Interactive demos](https://linson007.github.io/depvoyage/dashboard.html) · [Documentation](https://linson007.github.io/depvoyage/docs.html#quick-start) · [Project updates](CHANGELOG.md)
 
 ## Choose a deployment
 
@@ -16,6 +16,10 @@ DepVoyage gives coding agents a way to trace dependencies across repositories an
 | [Enterprise](architecture/ENTERPRISE.md) | Verify revisions and coordinate service owners across releases | [Install the hub extra](architecture/PRODUCTS.md#coordinate-a-release-with-enterprise), configure signed publications and synchronize a query host |
 
 The authenticated Enterprise portal is an optional self-hosted pilot. The [release gate](architecture/ENTERPRISE.md#enforce-the-release-policy) runs separately in protected CI.
+
+### Explore the dashboards
+
+Follow a cancellation from a [developer’s change review](https://linson007.github.io/depvoyage/dashboard.html?view=review) to the [Enterprise release overview](https://linson007.github.io/depvoyage/enterprise-dashboard.html) and the [service owner’s review portal](https://linson007.github.io/depvoyage/review-portal.html). The three read-only demos use the same fictional Commerce workspace. [Walk through the example](architecture/PRODUCTS.md#follow-one-commerce-release).
 
 ## Quick start
 

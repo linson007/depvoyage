@@ -9,7 +9,7 @@ const { chromium } = require("playwright-core"),
     const problems = [];
     page.on("pageerror", (e) => problems.push([page.url(), e.message.slice(0, 160)]));
     page.on("request", r => {
-      if (new URL(r.url()).pathname.endsWith("/api")) problems.push(["unexpected API call", r.url()]);
+      if (new URL(r.url()).pathname.endsWith("/api") || r.method() !== "GET") problems.push(["unexpected API call", r.url()]);
     });
     page.on("response", (r) => {
       if (r.status() >= 400) problems.push([r.status(), r.url()]);
@@ -81,6 +81,7 @@ const { chromium } = require("playwright-core"),
     await page.click('#primary a[href="dashboard.html"]');
     await page.waitForURL("**/dashboard.html");
     await checkDemo(page);
+    await checkEnterprise(page, base);
     await page.goto(base);
     assert.equal(await page.locator(".hero .secondary").getAttribute("href"), "dashboard.html");
     for (const [view, title] of [["files", "Files"], ["impact", "Impact analysis"], ["traces", "Incidents"]]) {
@@ -131,7 +132,7 @@ const { chromium } = require("playwright-core"),
     await page.waitForURL("**/tools.html#impact_summary");
     assert.match(await page.locator("#impact_summary + p + ul").innerText(), /paths · array of strings · 1–100 items/);
     await page.goto(base);
-    for (const target of ["products.html", "small-team.html#draft-a-team-review", "enterprise.html#administer-a-shared-review", "dashboard.html?view=review"]) {
+    for (const target of ["products.html", "small-team.html#draft-a-team-review", "review-portal.html", "dashboard.html?view=review"]) {
       await page.click(`#teams a[href="${target}"]`);
       await page.waitForURL(`**/${target}`);
       if (target.includes("#")) await page.locator("#" + target.split("#")[1]).waitFor();
@@ -217,20 +218,18 @@ async function checkDemo(page) {
     assert.ok(await demo.locator("body").evaluate(b => b.scrollWidth <= b.clientWidth + 1), id);
   };
   // Every local view must be covered by the demo or have an explicit reason for exclusion.
-  // The shared /review portal is a separate authenticated gateway application.
-  // Release plans and migration writes stay out of Commerce. Exercise it in check-portal.cjs.
+  // The Enterprise demo adds hub freshness. Authentication and writes stay in check-portal.cjs.
   const localOnly = {
     repos: "Private workspace management",
     tools: "Local MCP configuration and provider imports",
     compare: "Requires local Git branches",
-    freshness: "Requires a synchronized hub",
     packages: "The Commerce sample has no package manifests",
   };
   const {local, visible} = await demo.locator("nav").evaluate(nav => ({
     local: Object.keys(pages),
     visible: [...nav.querySelectorAll("button")].map(button => button.dataset.page),
   }));
-  assert.deepEqual([...visible, ...Object.keys(localOnly)].sort(), local.sort(),
+  assert.deepEqual([...visible, "freshness", ...Object.keys(localOnly)].sort(), local.sort(),
     "Add new dashboard views to the sample or explain why they are local-only");
   for (const width of [1280, 1024, 820, 390, 320]) {
     await page.setViewportSize({ width, height: 720 });
@@ -329,5 +328,68 @@ async function checkDemo(page) {
     await click("#close");
   }
   assert.deepEqual([...visited].sort(), visible.sort(), "Exercise every public dashboard view");
+  page.setDefaultTimeout(30000);
+}
+
+async function checkEnterprise(page, base) {
+  page.setDefaultTimeout(6000);
+  const frame = page.frameLocator(".demo-page iframe");
+  const click = selector => frame.locator(selector).first().click();
+  const fits = async () => assert.ok(await frame.locator("body").evaluate(b => b.scrollWidth <= b.clientWidth + 1));
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({width, height:850});
+    await page.goto(base);
+    await page.click('#teams a[href="enterprise-dashboard.html"]');
+    await frame.getByRole("heading", {name:"Organization", exact:true}).waitFor();
+    assert.equal(await frame.locator("progress").getAttribute("value"), "2");
+    assert.match(await frame.locator("#view").innerText(), /Deployment · staging/);
+    await fits();
+    await click('.metrics [data-page="freshness"]');
+    await frame.getByText("Hub synchronization").waitFor();
+    assert.match(await frame.locator("#view").innerText(), /Waiting for 333/);
+    await fits();
+    await click('[data-page="services"]:visible');
+    await frame.locator('[data-service="orders/"]').waitFor();
+    await page.goto(base + "enterprise-dashboard.html?view=review");
+    await click("#onlyPending");
+    assert.equal(await frame.locator('[data-pending]:visible').count(), 2);
+    await click("#draft button");
+    await frame.getByText("Repository coverage", {exact:true}).waitFor();
+    await click("#issuesOnly");
+    assert.equal(await frame.locator('[data-issue]:visible').count(), 1);
+    await click('[data-issue="true"] summary');
+    assert.match(await frame.locator("[data-issue=true]").innerText(), /Indexed · aaa/);
+    assert.equal(await frame.locator('input[type=file], #saveNotes, #saveReview, .migration').count(), 0);
+    await fits();
+    await page.click('.demo-bar a[href="review-portal.html"]');
+    await frame.locator("#screen > input").fill("blocked");
+    assert.equal(await frame.locator("#screen section").count(), 1);
+    await click("#screen details summary");
+    assert.match(await frame.locator("#screen").innerText(), /Partial reservations/);
+    assert.equal(await frame.locator('#login, #logout, input[type=password], #screen form').count(), 0);
+    await fits();
+    await click("#timeline");
+    const time = frame.locator("input[type=datetime-local]");
+    await time.fill("2026-09-21T16:00");
+    await frame.getByText("No visible matches.").waitFor();
+    await time.fill("2026-09-21T14:13");
+    assert.equal(await frame.locator("#screen .panel").count(), 4);
+    await fits();
+    await click("#impact");
+    await click("#screen form button");
+    await click('#screen button:has-text("warehouse/release.py")');
+    await frame.locator("dialog[open]").waitFor();
+    await click("#close");
+    await click("#search");
+    await frame.locator("#screen input").fill("cancel_order");
+    await click("#screen form button");
+    await click('#screen button:has-text("orders/api.py")');
+    assert.match(await frame.locator("dialog pre").innerText(), /cancel_order/);
+    await click("#close");
+    await click("#registry");
+    await frame.locator("#screen details").first().waitFor();
+    await page.click('.demo-bar a[href="dashboard.html"]');
+    await frame.locator("#review-order").waitFor({state:"attached"});
+  }
   page.setDefaultTimeout(30000);
 }

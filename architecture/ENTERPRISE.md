@@ -184,6 +184,10 @@ A successful command can report gaps. A matching revision does not establish ext
 
 ## Track consumer migrations
 
+Try the [Enterprise dashboard demo](https://linson007.github.io/depvoyage/enterprise-dashboard.html) with synthetic staging data. In a private dashboard, select the synchronized shared graph to open **Organization**. Check the environment, sequence, pending publications and service owners. The view covers the current query host’s graph. Check each deployment environment on its corresponding host.
+
+With `--review-state reviews.sqlite`, **Organization** also shows the active policy decision, evidence counts and migration stages. Recorded evidence can become outdated after a publication changes. Always check the current policy and supporting tests. Opening this view reads the release state and does not approve a release.
+
 Run `depvoyage web --graph graph.sqlite` as the operator. Choose **Enterprise review**, enter indexed paths and load or paste the expected JSON. Choose **Check coverage**. Filter to repositories needing attention and expand a row to compare commits. The dashboard request limit is 64 KiB including JSON encoding. Use the CLI for larger reviews. Standalone replicas without hub sync metadata offer **Team review** only.
 
 For each displayed consumer, select a status and record the owner decision or test reference. The progress count requires both **Verified** and nonempty evidence. These entries are operator notes. They do not run tests or grant approval.
@@ -241,6 +245,8 @@ To inspect the active policy on the operator machine, run `depvoyage web --graph
 The newest registered version is active. Increase the version for every change to the plan, including reviewer changes. This starts a new set of decisions. Previous decisions remain accessible to the operator. Use separate state files and gateway instances for simultaneous release plans. The status command returns the private impact report and pending repositories. Expect exit 2 while reviews are outstanding.
 
 ### Start the shared portal
+
+[Preview the review portal](https://linson007.github.io/depvoyage/review-portal.html) with a fictional registry, migration history, source citations and incident windows. This public sample accepts no credentials or updates. The following steps are for your own authenticated deployment.
 
 Configure [federated identity](IDENTITY.md) and the [service account ceiling](../GATEWAY.md#streamable-http) first. Set the audience to `https://context.example/mcp` for this example. Terminate TLS at the same origin, preserve Host and Origin, disable caching and redact Authorization in the proxy. Keep the local bind address private. Use the graph for the plan's exact environment as the primary database.
 
