@@ -5,7 +5,7 @@ import re
 from collections import defaultdict
 
 from depvoyage.services import Catalog
-from depvoyage.test_selection import recommendations
+from depvoyage.test_selection import is_support, is_test, java_tests, recommendations, test_info
 
 # For each relation, record which side depends on the other.
 SOURCE_DEPENDS = {
@@ -477,6 +477,7 @@ def file_info(db, catalog, path, digest, error):
         "owner_source": source,
         "error": error,
         "digest": digest,
+        **test_info(db, path),
         "source_available": bool(db.execute("SELECT 1 FROM chunks WHERE path=? LIMIT 1", (path,)).fetchone()),
         "unresolved": db.execute(
             "SELECT count(*) FROM edges WHERE path=? AND dst GLOB 'unresolved:*'", (path,)
@@ -502,11 +503,21 @@ def list_files(db, query=None, folder=None, status="all", offset=0, limit=50):
     elif status == "unresolved":
         filters.append("path IN (SELECT path FROM edges WHERE dst GLOB 'unresolved:*')")
     where = " AND ".join(filters)
-    total = db.execute("SELECT count(*) FROM files WHERE " + where, values).fetchone()[0]
-    rows = db.execute(
-        "SELECT path,digest,error FROM files WHERE " + where + " ORDER BY path LIMIT ? OFFSET ?",
-        (*values, limit, offset),
-    )
+    sql = "SELECT path,digest,error FROM files WHERE " + where + " ORDER BY path"
+    if status in ("tests", "test_support"):
+        annotated = java_tests(db)
+        total = 0
+        rows = []
+        for row in db.execute(sql, values):
+            test = is_test(row[0], annotated)
+            matches = test if status == "tests" else not test and is_support(row[0])
+            if matches:
+                if offset <= total < offset + limit:
+                    rows.append(row)
+                total += 1
+    else:
+        total = db.execute("SELECT count(*) FROM files WHERE " + where, values).fetchone()[0]
+        rows = db.execute(sql + " LIMIT ? OFFSET ?", (*values, limit, offset)).fetchall()
     catalog = Catalog(db)
     return {
         "files": [file_info(db, catalog, *row) for row in rows],

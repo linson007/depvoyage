@@ -6,7 +6,7 @@ from itertools import islice
 
 from depvoyage import context
 from depvoyage.services import Catalog
-from depvoyage.test_selection import CODE, cochanges, is_test
+from depvoyage.test_selection import CODE, cochanges, is_support, is_test, java_tests
 
 
 def page(items, offset, limit):
@@ -61,12 +61,12 @@ def companions(db, path, limit=5):
     return [dict(path=p, digest=d, commits=n) for p, d, n in islice(cochanges(db, [path]), limit)]
 
 
-def maintenance(db, files):
+def maintenance(db, files, annotated):
     """Use inspectable thresholds, no opaque score or claims about reachability."""
     flags = defaultdict(list)
     copies = defaultdict(list)
     for path, (digest, error) in files.items():
-        if digest and not error and path.endswith(CODE) and not is_test(path):
+        if digest and not error and path.endswith(CODE) and not is_test(path, annotated):
             copies[digest].append(path)
     spans = set()
     for path, start, end, name, branches in db.execute("""
@@ -74,7 +74,7 @@ def maintenance(db, files):
           (SELECT count(*) FROM regions b WHERE b.path=r.path AND b.start BETWEEN r.start AND r.end
            AND b.kind IN ('if','loop','try')) FROM regions r
         WHERE r.kind IN ('function','method') ORDER BY r.path,r.start"""):
-        if path not in files or is_test(path):
+        if path not in files or is_test(path, annotated):
             continue
         lines = end - start + 1
         if lines >= 5:
@@ -103,7 +103,7 @@ def maintenance(db, files):
             WHERE d.node=b.node AND d.role IN ('definition','alias_definition','package_definition')
             AND c.role IN ('py_calls','imports_symbol'))
         ORDER BY r.path,r.start"""):
-        if path in files and not is_test(path):
+        if path in files and not is_test(path, annotated):
             flags[path].append(dict(kind="unreferenced", line=line, reason=f"No indexed caller for {name}"))
     return flags
 
@@ -117,14 +117,16 @@ def health(db, section, query, offset, limit):
     unresolved = dict(
         db.execute("SELECT path,count(*) FROM edges WHERE dst GLOB 'unresolved:*' GROUP BY path")
     )
-    flags = maintenance(db, files) if section in ("health", "debt") else {}
+    annotated = java_tests(db)
+    flags = maintenance(db, files, annotated) if section in ("health", "debt") else {}
     counts = Counter(
         files=len(files), parsed=0, owned=0, tests=0, history=0, unresolved_files=0, debt_files=0
     )
     items = []
     for path, (digest, error) in files.items():
         owners, _ = catalog.owners(path)
-        test = is_test(path)
+        test = is_test(path, annotated)
+        support = not test and is_support(path)
         n, date = changes.get(path, (0, None))
         issues = flags.get(path, [])
         gaps = unresolved.get(path, 0)
@@ -132,6 +134,7 @@ def health(db, section, query, offset, limit):
             parsed=int(not error),
             owned=int(bool(owners)),
             tests=int(test),
+            test_support=int(support),
             history=int(bool(n)),
             unresolved_files=int(bool(gaps)),
             debt_files=int(bool(issues)),
@@ -148,6 +151,7 @@ def health(db, section, query, offset, limit):
                 owners=owners,
                 error=error,
                 test=test,
+                test_support=support,
                 commits=n,
                 last_change=date,
                 unresolved=gaps,
@@ -230,6 +234,7 @@ def architecture(db, section, query, offset, limit):
     paths = {
         p: d for p, d in db.execute("SELECT path,digest FROM files WHERE path NOT GLOB '@*' ORDER BY path")
     }
+    annotated = java_tests(db)
     roots = {p: catalog.root(p) for p in paths}
     folders = section == "folders" or (section == "architecture" and len(set(roots.values())) == 1)
     units = {}
@@ -257,13 +262,13 @@ def architecture(db, section, query, offset, limit):
         )
         if (
             path.endswith(CODE)
-            and not is_test(path)
-            and (not item["path"].endswith(CODE) or is_test(item["path"]))
+            and not is_test(path, annotated)
+            and (not item["path"].endswith(CODE) or is_test(item["path"], annotated))
         ):
             item.update(path=path, digest=digest)
         item["owners"].update(catalog.owners(path)[0])
         item["files"] += 1
-        item["tests"] += int(is_test(path))
+        item["tests"] += int(is_test(path, annotated))
 
     def link(a, b, contract):
         if a != b and a in units and b in units:

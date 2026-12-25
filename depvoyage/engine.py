@@ -182,6 +182,8 @@ def index(
         CREATE INDEX IF NOT EXISTS grpc_facts ON bindings(role) WHERE role GLOB 'rpc_*';
         CREATE INDEX IF NOT EXISTS svc_facts ON bindings(role) WHERE role GLOB 'svc_*';
         CREATE INDEX IF NOT EXISTS binding_file ON bindings(path);
+        CREATE INDEX IF NOT EXISTS java_test_files ON bindings(path) WHERE role='java_test';
+        CREATE INDEX IF NOT EXISTS java_test_targets ON bindings(path) WHERE role='java_test_target';
         CREATE INDEX IF NOT EXISTS binding_symbol ON bindings(symbol,role);
         CREATE INDEX IF NOT EXISTS binding_node ON bindings(node,role);
         CREATE TABLE IF NOT EXISTS concepts(path TEXT,node TEXT,label TEXT,line INTEGER,vector BLOB,
@@ -258,7 +260,7 @@ def index(
             if not profile.replace("-", "").replace("_", "").isalnum():
                 raise ValueError("Expected one Spring profile name")
             version += ":profile=" + profile
-        version += f":py{sys.version_info.major}.{sys.version_info.minor}:src-imports1"
+        version += f":py{sys.version_info.major}.{sys.version_info.minor}:src-imports1:java-tests1"
         if skip != SKIP:
             version += ":filters=" + hashlib.sha256(json.dumps(sorted(skip)).encode()).hexdigest()
         if region_chunks:
@@ -748,6 +750,8 @@ def store_parsed(db, path, digest, parsed, gaps=None):
         db.execute("INSERT INTO call_gaps VALUES(?,?,?)", (path, gaps["count"], json.dumps(gaps["samples"])))
     for symbol, role, node, line in ports:
         db.execute("INSERT INTO bindings VALUES(?,?,?,?,?)", (path, symbol, role, node, line))
+        if role in ("java_test", "java_test_target"):
+            continue
         db.execute("INSERT OR IGNORE INTO excerpts VALUES(?,?,?)", (path, line, lines[line - 1][:400]))
         if role in ("py_calls", "py_receiver", "rpc_client", "rpc_method", "kit_method", "deploy_workload"):
             db.executemany(

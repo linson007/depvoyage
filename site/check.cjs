@@ -236,6 +236,13 @@ async function checkDemo(page) {
     await click("[data-back]");
     await click("#close");
     await route("health");
+    await click('.tile[data-status="tests"]');
+    await demo.locator('.file-row[data-file="orders/tests/test_cancel.py"] .test-file').waitFor();
+    assert.equal(await demo.locator(".file-row").count(), 1);
+    await click(".file-row");
+    await demo.locator(".file-review .test-details").getByText("Test file").waitFor();
+    await click("#close");
+    await route("health");
     await click('[data-section="debt"]');
     await route("symbols");
     await click('[data-node="python:orders/api.py.cancel_order"]');

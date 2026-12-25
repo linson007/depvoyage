@@ -335,6 +335,7 @@ function overview(items) {
     panel(
       "Index health",
       health +
+        '<button class="list row" data-status="tests">Test files <span class="link">Browse tests →</span></button>' +
         "<p>Last indexed</p><b>" +
         esc(new Date(s.last_completed_refresh).toLocaleString()) +
         "</b><p>" +
@@ -543,21 +544,40 @@ function fileButton(file, title, line = 1) {
   return `<button class="link" data-file="${esc(file.path)}" data-digest="${esc(file.digest)}" data-line="${line}">${esc(title)}</button>`;
 }
 
+function testBadge(file) {
+  return file.test ? badge("Test file", "test-file") : file.test_support ? badge("Test support") : "";
+}
+
+function testDetails(file) {
+  if (!file.test_reason) return "";
+  const methods = file.test_methods || [];
+  const rows = methods.map(m =>
+    `<div class="list">${badge("@" + m.annotation)} ${file.source_available ? fileButton(file, m.name + "() · line " + m.line, m.line) : esc(m.name) + "() · line " + m.line}</div>`
+  ).join("");
+  return `<section class="test-details">${testBadge(file)} ${esc(file.test_reason)}
+    ${rows}${file.more_test_methods ? "<p>First 20 methods shown.</p>" : ""}
+    ${file.test ? "<p>Identified from the index. No tests were run.</p>" : ""}</section>`;
+}
+
 function filesPage(data, filters, offset) {
-  const options = [["all", "All files"], ["errors", "Parse errors"], ["unresolved", "Unresolved calls"]];
+  const options = [["all", "All files"], ["tests", "Test files"], ["test_support", "Java test support"], ["errors", "Parse errors"], ["unresolved", "Unresolved calls"]];
   const controls = form("files",
     prompt("query", "Filter paths", filters.query, false) +
     prompt("folder", "Folder · use . for root", filters.folder, false) +
-    '<select name="status" aria-label="Coverage">' +
+    '<select name="status" aria-label="File type or status">' +
     options.map(([k, v]) => `<option value="${k}" ${filters.status === k ? "selected" : ""}>${v}</option>`).join("") +
     "</select>", "Filter");
   const rows = data.files.map((f) =>
     `<button class="list row file-row" data-file="${esc(f.path)}" data-digest="${esc(f.digest)}">
-      <span><b>${esc(f.path)}</b><small>${esc(f.service)} · ${esc(f.owners.join(", ") || "No owner recorded")}</small></span>
+      <span>${testBadge(f)} <b>${esc(f.path)}</b><small>${esc(f.service)} · ${esc(f.owners.join(", ") || "No owner recorded")}</small></span>
       <span>${f.error ? badge("Parse error", "bad") : ""} ${f.unresolved ? badge(f.unresolved + " unresolved", "warn") : ""}
       ${badge(f.source_available ? "Source" : "Metadata only")} →</span></button>`
   ).join("");
-  return panel("Indexed files", controls + (rows || "<p>No matching indexed files.</p>") +
+  const explanation = filters.status === "tests"
+    ? "<p>Open a file to see why it looks like a test. The count is for files, not individual test runs.</p>"
+    : filters.status === "test_support"
+      ? "<p>Java files in test folders without a recognized test method or test filename. Check here for fixtures, configuration and missed tests.</p>" : "";
+  return panel("Indexed files", controls + explanation + (rows || "<p>No matching indexed files.</p>") +
     pager(offset, data.next_offset, 25), badge(data.total + " matches") + jump("files", "Reset"));
 }
 
@@ -569,7 +589,7 @@ function testList(tests, live = true) {
   return `<h3>Suggested tests · ${tests.candidates.length}${tests.truncated ? "+" : ""}</h3>
     ${tests.candidates.map(t => `<div class="list">${live ? fileButton(t, t.path, t.line) : esc(t.path)}
     ${badge(t.reason.replaceAll("_"," "))} ${t.error ? badge("Parse error", "bad") : ""}</div>`).join("") || "<p>No matching tests found. Check the service test suite.</p>"}
-    <p>Suggestions only. No tests were run.</p>`;
+    <p>Suggestions only. No tests were run.</p>${live ? '<button class="link" data-status="tests">Browse all test files →</button>' : ""}`;
 }
 
 function symbolRows(r) {
@@ -596,11 +616,15 @@ function healthPage(r, section, query, offset) {
   const rows = r.items.map(i => `<div class="list">
     <div class="row"><div>${fileButton(i,i.path)}<small>${esc(i.service)} · ${esc(i.owners.join(", ") || "No owner recorded")}</small></div>
     <div>${i.error ? badge("Parse error","bad") : ""} ${i.unresolved ? badge(i.unresolved+" unresolved","warn") : ""}
-    ${i.test ? badge("Test") : ""} ${i.commits ? badge(counted(i.commits,"commit")+" · "+i.last_change) : ""}</div></div>
+    ${testBadge(i)} ${i.commits ? badge(counted(i.commits,"commit")+" · "+i.last_change) : ""}</div></div>
     ${i.findings.map(f => `<div>${badge(f.kind,"warn")} ${fileButton(i,f.reason+" · L"+f.line,f.line)}</div>`).join("")}
     ${i.more_findings ? badge("+"+i.more_findings+" more") : ""}</div>`).join("");
-  return '<div class="metrics">' + metrics.map(([name,n]) => `<div class="tile">${name}<strong>${n}</strong></div>`).join("") +
-    "</div>" + reportTabs(titles, section) + panel(titles[section],
+  const tiles = metrics.map(([name,n]) => name === "Test files"
+    ? `<button class="tile" data-status="tests">${name} →<strong>${n}</strong></button>`
+    : `<div class="tile">${name}<strong>${n}</strong></div>`).join("");
+  const support = c.test_support ? `<button class="link" data-status="test_support">Review Java test support files (${c.test_support}) →</button>` : "";
+  return '<div class="metrics">' + tiles +
+    "</div>" + support + reportTabs(titles, section) + panel(titles[section],
     `<p>${hints[section]}</p>` + form("filter",prompt("query","Filter paths",query,false),"Filter") +
     (rows || note(section==="changes" && !c.history ? "No history available. Reindex a local Git checkout with commits." : "No matching files in this view.")) +
     pager(offset,r.next_offset,20) + `<p>${esc(r.scope)}</p>`, badge(r.total+" files"));
@@ -673,7 +697,8 @@ function comparison(r) {
 }
 
 
-function impactBody(r) {
+function impactBody(r, reviewedFile = null) {
+  const onlySelf = r.tests?.candidates.length === 1 && r.tests.candidates[0].path === reviewedFile;
   const links = (facts) => facts.map((e) =>
     fileButton(e, e.path + ":" + e.line + " · " + e.relation.replaceAll("_"," "), e.line)).join(" ");
   const issues = [
@@ -689,7 +714,7 @@ function impactBody(r) {
     <p>Visible candidates only. Missing links can hide dependencies.</p>
     ${links(r.own_service_evidence)}
     ${groups || "<p>No other services found on this page.</p>"}
-    ${testList(r.tests)}`;
+    ${onlySelf ? "" : testList(r.tests)}`;
 }
 
 function reviewPage(data, offset, line) {
@@ -702,8 +727,9 @@ function reviewPage(data, offset, line) {
   return `<div class="file-review"><h2>${esc(f.path)}</h2>
     <p>${esc(f.service)} · ${esc(f.owners.join(", ") || "No owner recorded")}</p>
     ${f.error ? note(f.error, "bad") : ""}
+    ${testDetails(f)}
     <h3>Change impact</h3>
-    ${impactBody(r)}
+    ${impactBody(r, f.path)}
     <div class="row">${offset ? step(offset - 10, "← Previous") : ""}${r.next_offset != null ? step(r.next_offset, "Next →") : ""}</div>
     <h3>Indexed source preview</h3>
     ${source ? "<pre>" + source.untrusted_lines.map((s, i) => String(i + line).padStart(4) + "  " + esc(s)).join("\n") + "</pre>" +
@@ -1054,10 +1080,12 @@ document.onclick = async (e) => {
     if ("folder" in d) await render("files", {folder: d.folder});
     if ("status" in d) await render("files", {status: d.status});
     if ("file" in d) {
+      const methodLink = b.closest(".test-details");
       const line = Number(d.line || 1), offset = Number(d.start || 0);
       const review = await api("file_review", {path: d.file, line, offset, digest: d.digest || null});
       if (token !== serial) return;
       showDetail(reviewPage(review, offset, line));
+      if (methodLink) $(".file-review pre")?.scrollIntoView({block:"center"});
     }
     if ("service" in d) await render("services", d.service, 0, true);
     if ("package" in d) await render("packages", d.package, 0, true);

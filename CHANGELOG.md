@@ -1,5 +1,10 @@
 # Project updates
 
+## v0.10.2 · Spring Java test discovery · 25 December 2026
+
+- [Browse test files](README.md#find-tests-in-a-spring-java-project) in the dashboard, CLI and MCP. Inspect JUnit annotations and method lines, and review Java test helpers separately.
+- Find related tests by Spring controller annotations and integration test filenames in a single project. Restart running processes and run a full `depvoyage refresh` after upgrading to index annotations with the Java parser.
+
 ## v0.10.1 · File and repository review · 25 December 2026
 
 - [Automated releases](CONTRIBUTING.md#publish-to-pypi) assign a patch version to each first-parent commit on main. CI checks documentation impact, dashboard coverage and the built distributions before publication.

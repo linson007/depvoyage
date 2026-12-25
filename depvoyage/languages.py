@@ -5,6 +5,7 @@ from pathlib import Path
 from threading import local
 
 from depvoyage.contracts import operation
+from depvoyage.test_selection import JAVA_TEST_METHODS
 from depvoyage import values
 from depvoyage.extractors import VERBS, constants, destination, http_target, topic_target
 
@@ -367,6 +368,33 @@ class Web:
         return None if value is None or "$" in value or values.UNKNOWN in value else value
 
 
+def java_test_bindings(node, ports):
+    """Keep annotation names and locations, never annotation argument text."""
+    for modifiers in node.named_children:
+        if modifiers.type != "modifiers":
+            continue
+        for annotation in modifiers.named_children:
+            if annotation.type not in ("annotation", "marker_annotation"):
+                continue
+            name = text(field(annotation, "name")).split(".")[-1]
+            line = annotation.start_point.row + 1
+            if node.type == "method_declaration" and name in JAVA_TEST_METHODS:
+                ports.append((name, "java_test", text(field(node, "name")), line))
+            if node.type != "class_declaration" or name not in ("WebMvcTest", "WebFluxTest"):
+                continue
+            args = field(annotation, "arguments")
+            for arg in args.named_children if args else ():
+                if arg.type == "element_value_pair":
+                    if text(field(arg, "key")) not in ("controllers", "value"):
+                        continue
+                    arg = field(arg, "value")
+                for item in arg.named_children if arg.type == "element_value_array_initializer" else [arg]:
+                    if item.type == "class_literal":
+                        target = text(item).removesuffix(".class").split(".")[-1]
+                        if target.isidentifier():
+                            ports.append((target, "java_test_target", name, line))
+
+
 def check_syntax(path, tree):
     if tree.root_node.has_error:
         node = tree.root_node
@@ -456,6 +484,8 @@ def parse(path, source, regions=None, flows=None, ports=None):
         ):
             scope += "." + text(field(node, "name"))
             if language == "java":
+                if ports is not None:
+                    java_test_bindings(node, ports)
                 for name, value, n in annotations(node, evaluate):
                     if name == "RequestMapping" and node.type == "class_declaration":
                         base = value

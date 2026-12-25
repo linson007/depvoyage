@@ -54,6 +54,13 @@ async function check() {
     await click("[data-node]");
     await click("#close");
     await route("health");
+    await click('.tile[data-status="tests"]');
+    await page.locator('.file-row[data-file="orders/tests/test_cancel.py"] .test-file').waitFor();
+    assert.equal(await page.locator(".file-row").count(), 1);
+    await click(".file-row");
+    await page.locator(".file-review .test-details").getByText("Test file").waitFor();
+    await click("#close");
+    await route("health");
     await page.getByText("Review queue").first().waitFor();
     await click('[data-section="debt"]');
     await page.getByText(/Check functions/).waitFor();
@@ -197,6 +204,33 @@ async function check() {
     await page.waitForSelector(".canvas");
     await page.setViewportSize({ width: 390, height: 840 });
     assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
+    // One Spring checkout. Name discovery works even in CI without optional grammars.
+    await route("repos");
+    const spring = path.join(home, "spring-shop");
+    const java = path.join(spring, "src/test/java/shop");
+    fs.mkdirSync(java, {recursive:true});
+    execFileSync("git", ["-C", spring, "init", "-q"]);
+    fs.writeFileSync(path.join(java, "OrderServiceIT.java"),
+      "class OrderServiceIT {\n  @Test void placesOrder() {}\n}");
+    fs.writeFileSync(path.join(java, "TestConfig.java"), "class TestConfig {}");
+    await page.fill("#add input", spring);
+    await click("#add button");
+    await page.waitForSelector("[data-refresh]");
+    await route("health");
+    await click('[data-status="test_support"]');
+    await page.waitForSelector('.file-row[data-file$="TestConfig.java"]');
+    assert.equal(await page.locator(".file-row").count(), 1);
+    await page.selectOption("#files select", "tests");
+    await click("#files button");
+    await click('.file-row[data-file$="OrderServiceIT.java"]');
+    await page.locator(".test-details .test-file").waitFor();
+    if (execFileSync(process.env.PYTHON || "python3", ["-c",
+      "import importlib.util as u; print(int(all(u.find_spec(m) for m in ('tree_sitter','tree_sitter_java'))))"
+    ]).toString().trim() === "1") {
+      await page.locator(".test-details").getByText("placesOrder() · line 2").click();
+      await page.locator(".file-review pre").first().getByText(/2 +@Test void placesOrder/).waitFor();
+    }
+    assert(await page.evaluate(() => document.querySelector("dialog").scrollWidth <= document.querySelector("dialog").clientWidth));
     assert.deepEqual(errors, []);
     console.log("Dashboard browser checks passed");
   } finally {

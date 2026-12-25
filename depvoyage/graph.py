@@ -607,11 +607,11 @@ TOOLS = [
     ),
     tool(
         list_files,
-        "Find indexed paths by substring, folder (. for root files) or status. Returns owners and digests for file_at.",
+        "Find files by path, folder (. for root files) or status. Use tests for test files and test_support for Java helpers. Returns detection reasons, owners and digests for file_at.",
         {
             "query": STRING,
             "folder": STRING,
-            "status": {"type": "string", "enum": ["all", "errors", "unresolved"]},
+            "status": {"type": "string", "enum": ["all", "errors", "unresolved", "tests", "test_support"]},
             "offset": OFFSET,
             "limit": PAGE,
         },

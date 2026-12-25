@@ -22,6 +22,7 @@ window.commercePreview = (() => {
         const files = data.files.filter(f => matches(f.path) &&
           (!args.folder || (args.folder === "." ? !f.path.includes("/") :
             f.path.startsWith(args.folder.replace(/\/$/, "") + "/"))) &&
+          (args.status !== "tests" || f.test) && (args.status !== "test_support" || f.test_support) &&
           (args.status !== "errors" || f.error) && (args.status !== "unresolved" || f.unresolved));
         return {files, total: files.length};
       }

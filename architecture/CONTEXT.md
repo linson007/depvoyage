@@ -22,6 +22,7 @@ For the [source checkout](../README.md#install-from-this-checkout), run `depvoya
 | --- | --- | --- |
 | Check the snapshot | `index_status` with `{}` | Check refresh time, parse errors and visible revisions before interpreting results. |
 | Find the files | `list_files` with `{"folder":"orders","query":"pricing"}` | Use returned paths relative to the workspace. Check ownership and `source_available`. |
+| Identify tests | `list_files` with `{"status":"tests"}` | Check `test_reason` and any `test_methods`. Use `{"status":"test_support"}` to inspect [Java fixtures and other possible tests](../README.md#find-tests-in-a-spring-java-project). |
 | Follow a declaration | `list_symbols` with `{"path":"orders/src/pricing.py"}` | Pass a candidate node to `expand_node` and verify the caller. |
 | Review the change | `impact_summary` with `{"paths":["orders/api.py","orders/src/pricing.py"],"group_by":"team"}` | Separate `changed_owners` from downstream `groups`. Inspect `own_service_evidence` and suggested `tests`. |
 | Verify a citation | `file_at` with the returned `path`, its `digest` as `revision_id`, and the cited `line` | If the digest changed, repeat the lookup. Source must have been retained. |

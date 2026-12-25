@@ -197,7 +197,11 @@ class Catalog:
         if folder in self.cached:
             return self.cached[folder]
         prefix = folder + "/" if folder else ""
-        java = re.match(r"(.*?)(?:^|(?<=/))src/main/(?:java|kotlin|resources)/", prefix)
+        java = re.match(
+            r"(.*?)(?:^|(?<=/))src/(?:main|test|integrationTest|intTest|functionalTest|it|testFixtures)/"
+            r"(?:java|kotlin|resources)/",
+            prefix,
+        )
         result = "" if java and not java[1] else None
         while prefix:
             if prefix in self.declared_paths or prefix in self.roots or (java and prefix == java[1]):

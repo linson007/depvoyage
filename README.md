@@ -208,7 +208,23 @@ Use **Symbols** to find a declaration and follow indexed calls. Open **Architect
 
 **Compare branches** reads two local branches, full commit IDs or HEAD from one saved Git checkout. It builds disposable snapshots without switching branches. Review possible contract changes, ownership, missing checks and test suggestions for both revisions. The result excludes uncommitted edits and other repositories. Compare each side with the active workspace separately for cross-service effects.
 
-**Suggested tests** appear for file and file-set impact. Changed tests come first, then tests reached through the graph, repeated changes together and same-service filename matches. The last two apply to changes of up to 100 files. Review up to 20 suggestions and run the appropriate suite yourself. Missing results cannot prove safety.
+**Suggested tests** appear for file and file-set impact. Changed tests come first, then tests reached through the graph, Spring controller targets, repeated changes together and same-service filename matches. The last three apply to changes of up to 100 files. Review up to 20 suggestions and run the appropriate suite yourself. Missing results cannot prove safety.
+
+### Find tests in a Spring Java project
+
+Open **Overview → Browse tests** or choose **Test files** in **Files**. Open a file to see why it matched. For example, DepVoyage recognizes `OrderServiceIT.java` by name. With the Java parser installed, it also finds `HttpScenarios.java` containing a JUnit `@Test` method. The file panel shows up to 20 annotated methods with line numbers. Select a line to inspect retained source.
+
+Choose **Java test support** to review other Java files in test folders such as `src/test/java` and `src/integrationTest/java`. This includes fixtures and helpers such as `TestConfig.java`. Check this list for missed tests if you use custom annotations or have parser errors.
+
+```sh
+depvoyage list_files --workspace shop --status tests
+depvoyage list_files --workspace shop --status test_support
+depvoyage impact_summary --workspace shop --path src/main/java/shop/OrderController.java
+```
+
+The Java parser recognizes method annotations by simple name, including `@Test`, `@ParameterizedTest`, `@RepeatedTest`, `@TestFactory` and `@TestTemplate`. For annotated tests, explicit controller classes in `@WebMvcTest` and `@WebFluxTest` can suggest a test when you change a controller with that name in the same service. Check the package if multiple controllers share a name. Filename guesses such as `OrderServiceIntegrationTest.java` still work without a parser. These hints cannot establish coverage or confirm that a test runner discovered a method.
+
+After [upgrading](#upgrade-depvoyage) or adding the optional Java parser, restart running processes and run a full `depvoyage refresh` from the workspace root.
 
 ### Repository reports and compact MCP
 
@@ -486,7 +502,7 @@ The table covers the full source registry. The [generated MCP reference](https:/
 | `expand_node` | node, optional direction and depth | Local neighborhood or directional slice |
 | `workspace_report` | optional section, query, offset and limit | Health, debt, changes, architecture, folders or a Markdown guide for visible files |
 | `list_symbols` | optional query, path, offset and limit | Named declarations with source locations and candidate IDs for expand_node |
-| `list_files` | optional query, folder, status, offset and limit | Visible paths, service owners, source availability, digests and diagnostics |
+| `list_files` | optional query, folder, status, offset and limit | Visible paths, test labels and method locations, service owners, source availability, digests and diagnostics |
 | `impact_summary` | node, nodes, path, paths or service, optional depth, group_by, offset and limit | [Total affected services and teams](architecture/ENTERPRISE.md#ask-who-is-affected), with evidence and paging |
 | `list_services` | optional query, offset and limit | Services with their folders, hosts and owners |
 | `package_usage` | package, optional offset and limit | Repositories that depend on a package and the versions they request |
