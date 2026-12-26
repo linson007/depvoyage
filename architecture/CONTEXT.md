@@ -31,7 +31,7 @@ depvoyage review_change --workspace shop --requirement "Allow partial order canc
 depvoyage review_change orders/api.py --workspace shop --analysis_mode compare
 ```
 
-In `review_change`, `analysis_mode` defaults to `before` for paths alone and `proposed` when a requirement is supplied. Both read the current index. A requirement triggers policy evaluation in any mode. Choose `compare` to add contract differences from the last managed refresh that touched files. Compare uses the prior generation for up to 100 touched files and 2,000 contract facts, reporting up to 200 changes. Check `uncompared_paths`. Standalone and scoped readers have no private baseline. No-op refreshes preserve it. An edit elsewhere replaces it. Prior removed callers have separate retention. Use [Git comparison](SMALL_TEAM.md#review-git-edits) for the exact proposed bytes.
+In `review_change`, `analysis_mode` defaults to `before` for paths alone and `proposed` when a requirement is supplied. Both read the current index. A requirement triggers policy evaluation in any mode. Choose `compare` to add contract differences from the last managed refresh that touched files. Compare uses the prior generation for up to 100 touched files and 2,000 contract facts, reporting up to 200 changes. Check `uncompared_paths` and the separate `route_moves` list, capped at 200. A [unique route move within a service](SMALL_TEAM.md#review-git-edits) can preserve the interface across files. Standalone and scoped readers have no private baseline. No-op refreshes preserve it. An edit elsewhere replaces it. Prior removed callers have separate retention. Use [Git comparison](SMALL_TEAM.md#review-git-edits) for the exact proposed bytes.
 
 `snapshot_info` records generation, UTC analysis and indexing times, up to 100 visible Git revisions, verification state, limitations and available baseline. Managed checkout commits are hints for filesystem snapshots. Missing revision data is explicit. Tiny `investigate_change` budgets can omit revisions and details. Request `index_status` separately. For any tool that accepts `offset` or `after`, copy the first `snapshot_info.generation` to `expected_generation` on each continuation. Restart from the first page on a mismatch. For legacy responses check each page and discard mixed generations.
 
@@ -66,6 +66,7 @@ After [installing DepVoyage](../README.md#install-it-yourself), run `depvoyage w
 | Step | MCP tool and example arguments | What to verify |
 | --- | --- | --- |
 | Check the snapshot | `index_status` with `{}` | Check refresh time, parse errors and visible revisions before interpreting results. |
+| Start from a question | `locate_code` with `{"task":"auto","query":"who consumes topic:orders.created"}` | Inspect the returned path, line, provider, digest and uncertainty. |
 | Find the files | `list_files` with `{"folder":"orders","query":"pricing"}` | Use returned paths relative to the workspace. Check ownership and `source_available`. |
 | Identify tests | `list_files` with `{"status":"tests"}` | Check `test_reason` and any `test_methods`. Use `{"status":"test_support"}` to inspect [Java fixtures and other possible tests](../README.md#find-tests-in-a-spring-java-project). |
 | Follow a declaration | `list_symbols` with `{"path":"orders/src/pricing.py"}` | Pass a candidate node to `expand_node` and verify the caller. |
@@ -128,6 +129,30 @@ Trace selection reads the named service's visible spans in that environment. It 
 
 ## Locate code and request small slices
 
+### Automatic lookup
+
+With a current full or compact MCP client, try `locate_code` with `task` set to `auto`. The original default remains `coding`. For CLI examples use a private database indexed with `--code` and substitute names from your checkout.
+
+```sh
+depvoyage --db "$db" locate_code 'at shop.api.Orders.submit(Orders.java:42)' --task auto
+depvoyage --db "$db" locate_code 'billing/refunds.py:24' --task auto
+depvoyage --db "$db" locate_code 'symbol:issueRefund' --task auto
+depvoyage --db "$db" locate_code 'OrderService#submit' --task auto --kind functions
+depvoyage --db "$db" locate_code 'GET /orders/{id}' --task auto --kind functions
+depvoyage --db "$db" locate_code 'GET /orders/{id}' --task auto --kind implementations
+depvoyage --db "$db" locate_code 'Who consumes topic:east/orders.created?' --task auto
+depvoyage --db "$db" locate_code 'table:shop/sales.orders' --task auto
+depvoyage --db "$db" locate_code 'Where does billing retry refunds?' --task auto
+depvoyage --db "$db" search_code 'refund retry logic' --strategy auto
+```
+
+- Pass one sanitized Python or JVM frame or an indexed path, optionally followed by a line and column. The column is ignored. Locations are compared with visible paths. Absolute build paths can match a stored suffix. No client path is opened. Verify `ambiguous`, the commit, digest and a small source window before attribution. Without retained source, a requested line needs a stored excerpt. Use the complete `scip:` identifier for a versioned compiler lookup.
+- A structured miss stays empty. A route can return a caller and `no_visible_handler` when the bounded search found no visible handler. A route search spans hosts. A topic lookup infers direction from a clear publisher or consumer phrase before the topic. Explicit `publishers` or `consumers` overrides that inference. Use `service:NAME` for reconciliation pointers. Full clients can then request `reconcile` for complete pairs.
+- For prose, automatic native lookup reranks up to 100 visible text pointers by file, exact or component name matches, source type and test intent. It attaches matching one-hop evidence. A unique matching declaration among up to 200 methods or functions can refine the line. Ambiguous names leave the text pointer in place. Inspect any attached evidence at its own line. Without retained text, use available graph evidence. A fixed one-hop lookup reports caps within that radius. A second hop outside that radius does not by itself imply truncation.
+- Use `kind=functions` to rank individual declarations within the first 25 visible results. The default coding task uses automatic routing for this kind. `Class#method` or `symbol:Class.method` requires a matching enclosing class. `symbol:Class` lists direct members and a path without a line lists named functions. Overloads retain separate line numbers. A frame, route or topic matches enclosing functions only. Verify `matched_line` against the retained source. The syntax parser must recognize the declarations.
+- For text queries, method ranking considers the file rank, a matching CamelCase class name, matched terms in method names or retained code, and enclosing declarations. It discounts common equality and formatting methods unless named. It examines up to 200 named functions and 64 retained chunks of up to 4,096 characters per file. Larger files can yield only the enclosing function. Check `truncated` and `matched_terms` before widening a query.
+- `search_code` still defaults to BM25. Its `auto` strategy tries a literal for a single token and uses hybrid reranking for prose when visible embeddings exist. It can fall back to lexical ranking if the local model runtime is unavailable. Inspect the returned `strategy` and any `fallback`. Explicit semantic strategies still require a working model. Checksum and vector errors are surfaced.
+
 For interactive text, multiline and expression matching with directory and file masks, use [Code search in the private dashboard](../README.md#find-text-in-indexed-files). Its Find in Files view reports matching lines from retained source with digest-bound citations. The CLI and MCP tools below return ranked or strategy-specific pointers.
 
 1. Check `index_status` for visible revisions, errors, unresolved calls and the source search setting. Search the working tree with grep for the latest edits.
@@ -141,6 +166,7 @@ Pass `--region-chunks` alongside `--code` to start a new chunk at each named reg
 
 | Strategy | How matches are selected |
 | --- | --- |
+| `auto` | Choose literal, BM25 or reranking from the query and visible source capabilities |
 | `bm25` | FTS5 over up to 24 terms. Restricted queries build a private in-memory FTS index of visible chunks. Above an estimated eight million characters the strategy falls back to overlap. Check `lexical_strategy`. Rebuilding per query adds latency |
 | `literal` | Case-sensitive path or line matching. FTS5 trigram prefilter for at least three characters where available |
 | `regex` | Bounded RE2 via the `regex` extra. Simple patterns with mandatory literals can use trigrams |
@@ -148,7 +174,7 @@ Pass `--region-chunks` alongside `--code` to start a new chunk at each named reg
 | `hybrid` | Reciprocal rank fusion of lexical and semantic candidates, capped at 500 per list |
 | `rerank` | Hybrid search with an exact phrase and term coverage bonus on the first 50 visible chunks |
 
-Search returns pointers. A line can indicate a chunk start when only the header or embedding matched. Short literals, complex regex patterns and vector search use linear scans. On older SQLite installations without the trigram tokenizer, all substring searches scan. `semantic`, `hybrid` and `rerank` all require `--code --semantic` at indexing time and the same [local MiniLM setup](DISCOVERY.md) for queries. Reranking uses fixed weights on the hybrid results. Measure latency on your own corpus before sharing a large index.
+Search returns pointers. A line can indicate a chunk start when only the header or embedding matched. Short literals, complex regex patterns and vector search use linear scans. Vector scoring processes up to 1,024 visible embeddings per batch and keeps the best 501 scores to detect the 500-hit cap. On older SQLite installations without the trigram tokenizer, all substring searches scan. `semantic`, `hybrid` and `rerank` all require `--code --semantic` at indexing time and the same [local MiniLM setup](DISCOVERY.md) for queries. Reranking uses fixed weights on the hybrid results. Measure latency on your own corpus before sharing a large index.
 
 ## Java and contract evidence
 
@@ -161,7 +187,85 @@ python3 -m depvoyage --db "$work/deployed.sqlite" symbol_occurrences "$GLOBAL_SY
 
 Omit the prefix for a single checkout. The importer checks the operator-supplied revision against the index. CI must attest the artifact origin. The native index never runs the application or Maven. It skips local symbols and unsupported paths. Query the exact global symbol, including its package version. Changing the repository revision removes its occurrences. A literal Maven group and artifact also form a version-independent package node. Inspect `requests_version` and `provides_version` separately before assuming DTO compatibility. Use `find_symbol` to discover global definitions. For a Maven symbol, `symbol_occurrences --versions all` also finds candidates matching the same package and descriptor in other versions. Review the actual symbol and `exact` flag. Definitions, references and implementation relationships cannot prove runtime dispatch.
 
+### Refresh compiler exports with Git
+
+Prepare the Java indexes in trusted CI for exactly the revisions to serve. Copy `orders.scip` and `shop.scip` into a private bundle directory outside the workspace. With the same two clean revisions under `$root`, build and consume the manifest as follows.
+
+```sh
+orders_sha=$(git -C "$root/orders" rev-parse HEAD)
+shop_sha=$(git -C "$root/shop" rev-parse HEAD)
+python3 -m depvoyage.scip_manifest --directory "$bundle" \
+  --checkout orders "$orders_sha" orders.scip \
+  --checkout shop "$shop_sha" shop.scip > "$bundle/exports.json"
+depvoyage --db "$db" index "$root" --git --code --scip-manifest "$bundle/exports.json"
+python3 -m depvoyage.sync "$root" --db "$db" --once --code --scip-manifest "$bundle/exports.json"
+depvoyage --db "$db" references "scip:$GLOBAL_SYMBOL" --kind callers
+```
+
+Use `--checkout . "$sha" index.scip` for a single repository. Repeat a checkout for multiple module exports with checkout-relative source paths. A manifest is a JSON array of `prefix`, `commit`, `artifact` and `sha256` records. A multi-repository prefix includes the trailing slash. Paths are relative to the manifest directory. Keep the manifest within 1 MiB and 1,000 entries. Each binary or decoded JSON artifact is limited to 128 MiB. Publish an immutable bundle, then atomically switch the manifest. Review the checksums and provenance independently.
+
+The refresh checks every digest and revision, reuses unchanged exports and replaces occurrences for a listed checkout as a unit. A checkout omitted from an explicit manifest loses its previously managed import. Use an empty array to clear managed imports. Omitting the flag preserves imports at unchanged commits. Manual imports invalidate the reuse marker for that checkout. Failed imports roll back the refresh. Inspect the `scip` counts and confirm visible references after publication. Rebuild and republish shards after a change in extractor settings. Readers of the shared graph need source publication and the Java grammar to rebuild direct compiler calls. A metadata-only publication can retain global references without source.
+
+### Spring service identity
+
+Install the Java grammar and YAML support. A unique application name in the conventional resources directory can connect an HTTP client or a Kafka operation to its service. Supported sources include application and bootstrap YAML. A literal `server.servlet.context-path` under `src/main/resources/shared/<service>[-<profile>].yml`, `.yaml` or `.properties` can qualify the mounted handler. The raw controller route remains visible. Conflicting prefixes or duplicate identities suppress the remote mount. Independent signed publishers may only mount handlers from the same checkout. These shared configuration files contribute prefix facts without searchable bodies. Refresh existing indexes with their original flags, renew optional imports and republish. The extractor marker changes while format 35 stays compatible.
+
+An explicit Feign URL takes priority over the service name. Selected `@Value`, RestTemplate, typed WebClient, builder, `baseUrl` and `WebClient.create` forms can resolve a literal or a single visible property. Check `configuration` for the setting location and digest. A field initializer with a simple setter is a conditional default. Verify `default_line`. Two exhaustive Java alternatives can yield conditional edges. A URL passed to a private same-class method from one call can carry an `argument_line`. Partial assignments, arbitrary helpers and runtime overrides still require inspection.
+
 For Spring, use `--spring-profile qa` to select `application-qa.yml`, `application-qa.yaml`, `application-qa.properties` and include a matching YAML document selected by `spring.config.activate.on-profile` or scalar `spring.profiles`. Later selected scalar keys replace earlier ones in the same file. Selected profile files override defaults in the same directory by key. Properties win over YAML at equal priority. Configurations using external imports, lists or multiple simultaneous profiles require manual verification. Deployment overrides, placeholder expressions and complex selectors can leave missing or misleading edges. Check the cited source line and application configuration.
+
+### Reconcile Kafka traffic
+
+The default OTLP converter keeps HTTP clients. To include a batch from one known Kafka cluster use the same cluster name in each relevant service declaration and the converter. Use `--kafka` instead for unqualified topics. Do not combine clusters under an unqualified name.
+
+```sh
+python3 -m depvoyage.import_traces "$export" --environment staging --kafka-cluster east \
+  > "$root/ops/kafka.depvoyage.jsonl"
+depvoyage --db "$db" index "$root"
+depvoyage --db "$db" reconcile topic:east/orders.created --environment staging --max_age_seconds 3600
+```
+
+For the Git poller use a separate database and add `--traces "$batches" --environment staging --max-age 3600 --kafka-cluster east` to `python3 -m depvoyage.sync`. The poller requires an explicit matching environment tag and checks future spans again when their time arrives. Use a private manifest outside Git for the filesystem example. Keep the original exports outside indexed roots.
+
+Add one reviewed declaration per direction to a `.depvoyage.jsonl` file. The manifest always puts the service first.
+
+```json
+{"source":"service:orders","relation":"declared_publish","target":"topic:east/orders.created"}
+{"source":"service:billing","relation":"declared_consume","target":"topic:east/orders.created"}
+```
+
+For [OpenTelemetry Kafka spans](https://opentelemetry.io/docs/specs/semconv/messaging/kafka/), the converter reads the messaging system, destination and operation using supported current or legacy attribute names. It accepts producer or consumer spans and client spans with an explicit send, publish, process or receive operation. Missing destinations, contradictory directions and ambiguous aliases are skipped. The reduced record retains the latest time per service, operation and topic. Keys, headers and payloads are excluded. Topic names and service identities can still be sensitive.
+
+Compare `operation`, `signals`, `missing` and `last_seen` on each pair. A publish flows from service to topic and a consume from topic to service. The same process can perform both. A single visible topic setting can supply a `resolved_target` and a `configuration` citation. Cluster-qualified and unqualified names stay distinct. These signals describe interfaces. They cannot prove a particular message reached a particular consumer.
+
+### Reconcile database access
+
+Associate each service with a database using `depvoyage.services.json`. The following entry covers the directory containing the registry and its descendants, subject to more specific entries.
+
+```json
+{"services":[{"name":"cart","path":".","database":"shop"}]}
+```
+
+For this example a visible `SELECT * FROM sales.orders` in a SQL file supplies a static read. Add a reviewed declaration in a separate `.depvoyage.jsonl` file. Use one record per operation.
+
+```json
+{"source":"service:cart","relation":"declared_read","target":"table:shop/sales.orders"}
+{"source":"service:cart","relation":"declared_write","target":"table:shop/sales.orders"}
+```
+
+For a private filesystem index, create a new file under an operations folder and refresh the index. Keep the original OTLP export outside the worktree.
+
+```sh
+python3 -m depvoyage.import_traces "$export" --environment staging --sql-database shop \
+  > "$root/ops/database.depvoyage.jsonl"
+depvoyage --db "$db" index "$root"
+depvoyage --db "$db" reconcile table:shop/sales.orders --environment staging --max_age_seconds 3600
+depvoyage --db "$db" reconcile service:cart --environment staging --max_age_seconds 3600
+```
+
+The same flag works with `depvoyage.sync --traces`. The converter accepts [OpenTelemetry SQL client spans](https://opentelemetry.io/docs/specs/semconv/db/sql/) for PostgreSQL, MySQL or MariaDB with an exact `db.namespace`, a simple lowercase `db.collection.name` and an explicit operation. It maps SELECT to `observed_read` and INSERT, UPDATE, DELETE or MERGE to `observed_write`. It ignores query text, values and unsupported operations. Isolate batches from servers that reuse a namespace. A connection to a database alone cannot identify a table.
+
+Check `operation`, `signals` and `last_seen` independently for reads and writes. Names include any schema supplied by the instrumented client. A bare table and a schema-qualified table stay separate. Unmapped local tables retain their private service scope. Static SQL can include scripts and migrations, so verify that the application actually uses the cited file. Topic and table manifests accept only the three identity fields shown above and, for observations, `environment` and `observed_at`.
 
 ### Check observation freshness
 
@@ -180,7 +284,7 @@ For each directed interface, `reconcile` shows the available sources, signal kin
 {"source":"python:a/app.py.run","relation":"declared_call","method":"GET","target":"url:https://test.example/check"}
 ```
 
-Inspect citations for HTTP verbs, topic identity and time range. HTTP grouping uses caller, host including explicit port, normalized path and method. Scheme is omitted. Missing methods form a separate group. OTLP client spans can supply `http.request.method` or `http.method`. A concrete observation joins exactly one visible template with the same caller, verb, host and segment count. Only a complete placeholder segment matches a nonempty value. Exact pairs take priority. Ambiguous or truncated results stay separate. Check `route_match` and the original citations. For `service:NAME`, a module with a single resolved Spring application name under `src/main/resources` associates its visible Java clients with that service. Multiple modules can resolve to the same name. Inferred client evidence remains labeled. Other interfaces use exact node IDs. An unseen path can still be active. A declared-only path requires verification. `references` and `reconcile` default to native. Use `--mode combined` after [importing optional exports](PROVIDERS.md). Both work without either provider. Live provider lookups stay outside shared MCP and cannot establish policy.
+Inspect citations for HTTP verbs, topic identity and time range. HTTP grouping uses caller, host including explicit port, normalized path and method. Scheme is omitted. Missing methods form a separate group. OTLP client spans can supply `http.request.method` or `http.method`. A concrete observation joins exactly one visible template with the same caller, verb, host and segment count. Only a complete placeholder segment matches a nonempty value. Exact pairs take priority. Ambiguous or truncated results stay separate. Check `route_match` and the original citations. For `service:NAME`, the nearest visible `depvoyage.services.json` mapping identifies a caller. Conflicting names for one root block the association. Without a declaration, one Spring application name under `src/main/resources` can associate Java clients under `src/main/java`. Multiple modules can share a name. Test sources remain available as references, but recognized tests do not supply a service’s static client signal. Inspect `service_site` for the registry or application setting, and the original path and symbol for each call. Inferred client evidence remains labeled. An unseen path can still be active. A declared-only path requires verification. `references` and `reconcile` default to native. Use `--mode combined` after [importing optional exports](PROVIDERS.md). Both work without either provider. Live provider lookups stay outside shared MCP and cannot establish policy.
 
 SCIP lookup returns `scip:<global symbol>` nodes. File references point from `scip-file:<path>` to the symbol. Definition and implementation edges point back to files. With the Java grammar and retained source, reimport the export to derive direct method invocation edges. The importer checks both positions against syntax, skips ambiguous coordinates, non-ASCII prefixes and lambda bodies, and invalidates derived edges with occurrences. Version-independent Maven matches remain candidates. Access checks apply to each cited file.
 
@@ -222,6 +326,14 @@ Either live integration works alone. The subjects file maps exact indexed paths 
 
 ### Filter review suggestions in shadow mode
 
+For Git snapshots, use the same checkout root that supplies both sets of commits. This command can run without any model.
+
+```sh
+python3 -m depvoyage.review "$base" "$head" --checkouts "$root" --changed-lines-only
+```
+
+`line_scope` partitions zero-based candidate indexes into `eligible`, `unchanged` and `unavailable`. The filter checks the cited side against zero-context Git hunks and indexed digests. A deletion can qualify on the base. Missing objects, generated artifacts and unverified digests cannot qualify. Only eligible candidates proceed to `--policy` or `--grader`. Indirect candidates remain available for impact review. Compatibility checks and gate behavior remain independent of draft filtering. Include the same flag on follow-up runs. A missing grade for a tracked candidate prevents a claim that the comment was addressed.
+
 Use `--grader grader.json` in place of `--policy`. Configure an approved OpenAI-compatible chat endpoint and optionally set `DEPVOYAGE_MODEL_TOKEN`. A minimal example follows.
 
 ```json
@@ -240,7 +352,7 @@ python3 -m depvoyage --db "$work/search.sqlite" index example --code
 python3 -m benchmarks.benchmark_context benchmarks/context_example.json --db "$work/search.sqlite"
 ```
 
-The default replay compares literal substring scans, BM25 and one-hop native graph evidence. Repeat `--strategy` to select the alternatives. With local embeddings configured, add `--semantic` to indexing and include `--strategy semantic --strategy hybrid` in the replay. Use `--strategy combined` after verifying imported links in `provider_status`. The harness takes up to 25 source pointers or bounded one-hop citations, deduplicates paths and enclosing `path::function` names in result order, and counts truncated responses. Overloaded names and multiple chunks in a file can affect these scores. The fixture is a smoke test. A literal scan does not model an agent iterating on grep queries.
+The default replay compares literal substring scans, BM25 and one-hop native graph evidence. Repeat `--strategy` to select the alternatives. With local embeddings configured, add `--semantic` to indexing and include `--strategy semantic --strategy hybrid` in the replay. Use `--strategy combined` after verifying imported links in `provider_status`. The harness takes up to 25 source pointers or bounded one-hop citations, deduplicates paths and enclosing `path::function` names in result order, and counts truncated responses. To compare the default file ranking with a method ranking, pass `--strategy auto --strategy auto-functions`. Supply `gold_function_sites` using `path::function@line` for the first line of each named source region, including annotations or decorators. The stricter `function_sites@k` score distinguishes overloads on different lines. Replaying a saved result also requires `ranked_function_sites`. Overloaded names and multiple chunks in a file can affect the name-only scores. The fixture is a smoke test. A literal scan does not model an agent iterating on grep queries.
 
 Run `python3 -m benchmarks.benchmark_context cases.json --k 5` on an array of labeled runs. For example, the following fictional row misses one of the two required files.
 
@@ -248,7 +360,7 @@ Run `python3 -m benchmarks.benchmark_context cases.json --k 5` on an array of la
 [{"system":"native","task":"review","gold_files":["a","b"],"ranked_files":["a"],"gold_functions":["a.run"],"ranked_functions":["a.run"],"clean":false,"comments":[{"category":"removed_route","correct":true,"useful":true,"addressed":false,"outdated":false,"resolved":false}],"success":false,"tokens":1200,"latency_ms":300,"cost":0.01}]
 ```
 
-A retrieval hit requires all gold locations within k. Include clean reviews with an empty comments array and quiet incident windows. Keep task, model, time budget and repository revisions fixed when comparing grep, BM25, embeddings, graph tools, combined providers and human controls. Use a time split, link historical fixes to introducing PRs via blame with manual verification, and label incidents independently. Review false alarms, cost and per-category outcomes before enabling a pilot. The scorer aggregates supplied labels. It cannot establish real developer usefulness or agent success without those runs.
+A retrieval hit requires all gold locations within k. The companion `any_*` metric counts at least one, `*_recall` averages the fraction recovered per positive case and `exact_*` checks set equality. Only an explicit empty gold list counts as a negative. Missing labels, incomplete runs and truncated empty answers cannot earn abstention credit. Include clean reviews with an empty comments array and quiet incident windows. Keep task, model, time budget and repository revisions fixed when comparing grep, BM25, embeddings, graph tools, combined providers and human controls. Use a time split, link historical fixes to introducing PRs via blame with manual verification, and label incidents independently. Review false alarms, cost and per-category outcomes before enabling a pilot. The scorer aggregates supplied labels. It cannot establish real developer usefulness or agent success without those runs.
 
 ## Serving and rollout
 

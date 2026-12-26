@@ -43,6 +43,61 @@ class Helpers(unittest.TestCase):
             any("http://orders/" in u for u in self.java("private " + body, 'this.url("orders")'))
         )
 
+    def test_java_alternative_destinations(self):
+        start = """class Routing {
+          RestTemplate restTemplate;
+          private String url(String service) {return "http://" + service;}
+          void send(boolean priority) {
+            String normal = url("normal");
+            String fast = url("fast");
+            String target = "http://unused/api";
+        """
+        choice = 'if (priority) {target = fast + "/rush";} else {target = normal + "/orders";}'
+        call = "restTemplate.exchange(target, HttpMethod.POST, req, String.class);"
+
+        def targets(body):
+            return self.client("Routing.java", start + body + "}}")
+
+        expected = {"url:http://normal/orders", "url:http://fast/rush"}
+        self.assertEqual(targets(choice + call), expected)
+        ternary = 'priority ? fast + "/rush" : normal + "/orders"'
+        self.assertEqual(targets(call.replace("target", ternary)), expected)
+        self.assertEqual(targets("String site = " + ternary + ";" + call.replace("target", "site")), expected)
+        for body in (
+            choice.partition(" else")[0] + call,
+            choice.replace("normal", "unknown") + call,
+            choice.replace("target = normal", "other = normal") + call,
+            choice + 'target = "http://elsewhere";' + call,
+            "while (valid) {" + choice + "}" + call,
+            call + choice,
+            choice.replace("target = fast", "target += fast") + call,
+        ):
+            self.assertFalse(any(t.startswith("url:") for t in targets(body)), body)
+
+    def test_single_private_url_argument(self):
+        def analyze(access="private", more="", before="", receiver="", base='"http://orders"'):
+            return self.client(
+                "Client.java",
+                f"""class Client {{
+                RestTemplate client;
+                void run() {{String base = {base}; {receiver}load(base, 1); {more}}}
+                {access} void load(String url, int id) {{
+                    {before}
+                    client.getForObject(url + "/items", String.class);
+                }}
+            }}""",
+            )
+
+        self.assertEqual(analyze(receiver="this."), {"url:http://orders/items"})
+        for options in (
+            {"receiver": "other."},
+            {"access": "public"},
+            {"more": 'load("http://else",2);'},
+            {"before": "url = update();"},
+            {"base": '"https://user:pass@host"'},
+        ):
+            self.assertFalse(any(t.startswith("url:") for t in analyze(**options)), options)
+
     def test_java_helpers_that_stay_unknown(self):
         body = 'String url(String name) { return "http://" + name; }'
         unsafe = {

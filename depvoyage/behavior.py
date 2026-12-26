@@ -2,9 +2,10 @@
 
 import json
 import re
+import subprocess
 from collections import defaultdict
 
-from depvoyage import context
+from depvoyage import compatibility, context, git_sources
 from depvoyage.json_util import read_artifact, unique
 
 # Match one simple comparison on a control-flow line. Do not include source in reports.
@@ -12,6 +13,77 @@ GUARD = re.compile(
     r"^\s*(?:else\s+)?(?:if|elif|while)\b\s*\(?\s*([\w.]+)\s*"
     r"(===|!==|==|!=|>=|<=|>|<)\s*([\w.]+)\s*\)?\s*[:{]?\s*$"
 )
+
+HUNK = re.compile(rb"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
+
+
+def changed_ranges(base, head, root, item):
+    """Locate both sides of a PR diff, including deletions and non-parent comparisons."""
+    path = item["path"]
+    prefix = path.partition("/")[0] + "/"
+    versions = []
+    for db, side in ((base, "base"), (head, "head")):
+        row = db.execute("SELECT prefix,head FROM revisions WHERE prefix IN ('',?)", (prefix,)).fetchone()
+        if not row or not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", row[1]):
+            return None
+        if versions and row[0] != versions[0][0]:
+            return None
+        versions.append(row)
+        if item[side + "_digest"] is not None:
+            compatibility.blob(db, root, path, item[side + "_digest"])
+        elif db.execute("SELECT 1 FROM files WHERE path=?", (path,)).fetchone():
+            return None  # A parse failure is not an addition or deletion.
+    prefix, before = versions[0]
+    name = path[len(prefix) :]
+    if name.startswith("@springdoc/") or any(part in ("", ".", "..") for part in name.split("/")):
+        return None
+    if item["base_digest"] and item["base_digest"] == item["head_digest"]:
+        return {"base": [], "head": []}
+    checkout = (root / prefix).resolve(strict=True)
+    if not checkout.is_relative_to(root.resolve()):
+        return None
+    diff = git_sources.git(
+        checkout,
+        "--literal-pathspecs",
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-color",
+        "--no-renames",
+        "--unified=0",
+        before,
+        versions[1][1],
+        "--",
+        name,
+    )
+    spans = {"base": [], "head": []}
+    for match in HUNK.finditer(diff):
+        for side, i in (("base", 1), ("head", 3)):
+            start, size = int(match[i]), int(match[i + 1] or 1)
+            if size:
+                spans[side].append(range(start, start + size))
+    return spans if any(spans.values()) else None
+
+
+def line_scope(base, head, root, items):
+    """Filter draft eligibility without discarding indirect impacts from the report."""
+    cache = {}
+    result = {"eligible": [], "unchanged": [], "unavailable": []}
+    for i, item in enumerate(items):
+        key = (item["path"], item["base_digest"], item["head_digest"])
+        if key not in cache:
+            try:
+                cache[key] = changed_ranges(base, head, root, item)
+            except (ValueError, OSError, subprocess.SubprocessError):
+                cache[key] = None
+        spans = cache[key]
+        if spans is None:
+            result["unavailable"].append(i)
+        elif any(item["line"] in span for span in spans[item["side"]]):
+            result["eligible"].append(i)
+        else:
+            result["unchanged"].append(i)
+    return result
 
 
 def guards(db, path):

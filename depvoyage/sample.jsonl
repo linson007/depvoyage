@@ -5,3 +5,6 @@
 {"source":"alias:void purchase","relation":"alias","target":"capability:order cancellation"}
 {"source":"capability:order cancellation","relation":"implements","target":"route:POST /v1/orders/cancel"}
 {"source":"url:https://wms.example/release","relation":"constraint","target":"rule:whole reservations only"}
+{"source":"service:shipping","relation":"declared_publish","target":"topic:commerce/shipment.dispatched"}
+{"source":"service:shipping","relation":"observed_publish","target":"topic:commerce/shipment.dispatched","environment":"staging","observed_at":"2026-09-21T14:09:00Z"}
+{"source":"service:orders","relation":"observed_consume","target":"topic:commerce/shipment.dispatched","environment":"staging","observed_at":"2026-09-21T14:09:01Z"}

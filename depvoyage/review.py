@@ -56,7 +56,10 @@ def candidates(before, after):
 
 def route_sites(db) -> dict:
     """Key handlers by service boundary and effective verb/path, including scoped duplicates."""
+    from depvoyage.spring_links import mounts
+
     catalog = Catalog(db)
+    configured = mounts(db)
     sites = defaultdict(list)
     for path, dst, line in db.execute("SELECT path,dst,line FROM edges WHERE rel='handles'"):
         kind, _, raw = dst.partition(":")
@@ -65,34 +68,51 @@ def route_sites(db) -> dict:
             route = route[len(path) + 1 :]
         elif kind != "route":
             continue
+        module, sep, _ = path.rpartition("src/main/java/")
+        if sep and module in configured:
+            if configured[module] is None:
+                continue
+            route = configured[module].prefix + route
         # Traversal permits wildcard matches on partial segments. Contract
         # comparison must retain literal suffixes and parameter constraints.
         normalized = tuple(
             "{}" if re.fullmatch(r"(?:\{\w+\}|<\w+>|:\w+)", part) else part for part in route.split("/")
         )
-        key = (catalog.root(path), catalog.component_name(path), verb, normalized)
+        key = json.dumps((catalog.root(path), catalog.component_name(path), verb, normalized))
         sites[key].append((path, dst, line))
     return sites
 
 
-def reconcile_routes(base, head, findings) -> list:
-    """Remove only uniquely preserved contracts. Keep true and ambiguous removals for review."""
-    if not any(row["category"] == "removed_route" for row in findings):
-        return []
-    before, after = route_sites(base), route_sites(head)
-    preserved = {
-        sites[0]: after[key][0] for key, sites in before.items() if len(sites) == len(after.get(key, ())) == 1
+def unique_routes(db, paths) -> dict:
+    """Check uniqueness in the whole service before limiting the saved keys to edited paths."""
+    return {
+        sites[0]: key for key, sites in route_sites(db).items() if len(sites) == 1 and sites[0][0] in paths
     }
+
+
+def reconcile_routes(before, head, findings) -> list:
+    """Reconcile moves in pinned, working, staged and saved comparisons."""
+    if not before or not any(row["category"] == "removed_route" for row in findings):
+        return []
+    after = route_sites(head)
+    preserved = {site: after[key][0] for site, key in before.items() if len(after.get(key, ())) == 1}
     retained, moves = [], []
+    matched = set()
     for row in findings:
         target = preserved.get((row["path"], row["target"], row["line"]))
         if row["category"] != "removed_route" or not target:
             retained.append(row)
-        elif target[0] != row["path"]:
+            continue
+        matched.add(target)
+        if target[0] != row["path"]:
             moves.append(
                 {"route": row["target"], "before": row["path"], "after": target[0], "line": target[2]}
             )
-    findings[:] = retained
+    findings[:] = [
+        row
+        for row in retained
+        if row["category"] != "added_route" or (row["path"], row["target"], row["line"]) not in matched
+    ]
     return moves
 
 
@@ -127,7 +147,10 @@ def compare(base, head, report=None, checks=(), *, live=None, guards=False):
                     "target": dst,
                 }
             )
-    moves = reconcile_routes(base, head, findings)
+    routes = (
+        unique_routes(base, set(changed)) if any(r["category"] == "removed_route" for r in findings) else {}
+    )
+    moves = reconcile_routes(routes, head, findings)
     external = []
     if report is not None:
         for change in report["changes"]:
@@ -236,6 +259,11 @@ def main():
     grading_options.add_argument("--grader", type=Path, help="Operator-approved shadow model configuration")
     parser.add_argument("--feedback", type=Path, help="Independent feedback labels for category suppression")
     parser.add_argument("--checkouts", type=Path, help="Git root used by both snapshots")
+    parser.add_argument(
+        "--changed-lines-only",
+        action="store_true",
+        help="Limit grading to changed Git lines on the cited side. Preserve advisory candidates.",
+    )
     parser.add_argument("--oasdiff", type=Path, help="Trusted oasdiff executable")
     parser.add_argument("--registry", help="Operator-approved Schema Registry URL")
     parser.add_argument(
@@ -250,11 +278,13 @@ def main():
     if args.pr and not args.grader:
         parser.error("--pr requires --grader")
     if bool(args.registry) != bool(args.subjects) or bool(args.checkouts) != bool(
-        args.oasdiff or args.registry
+        args.oasdiff or args.registry or args.changed_lines_only
     ):
-        parser.error("Pair --registry and --subjects. Supply --checkouts for live checks only.")
+        parser.error(
+            "Pair --registry and --subjects. Supply --checkouts for live checks or --changed-lines-only."
+        )
     live = None
-    if args.checkouts:
+    if args.oasdiff or args.registry:
         subjects = json.loads(args.subjects.read_bytes()) if args.subjects else {}
         if not isinstance(subjects, dict):
             parser.error("Expected a subject mapping")
@@ -275,6 +305,10 @@ def main():
         )
         if args.feedback and not (args.policy or args.grader):
             parser.error("Feedback requires a policy or grader")
+        eligible = result["candidates"]
+        if args.changed_lines_only:
+            result["line_scope"] = behavior.line_scope(base, head, args.checkouts, eligible)
+            eligible = [eligible[i] for i in result["line_scope"]["eligible"]]
         if args.policy or args.grader:
             policy = json.loads((args.policy or args.grader).read_bytes())
             if args.pr:
@@ -287,13 +321,16 @@ def main():
                     policy.get("min_useful", 0.5),
                 )
             if args.grader:
+                configuration = (
+                    {"changed_lines_only": True, "policy": policy} if args.changed_lines_only else policy
+                )
                 result["grader_digest"] = hashlib.sha256(
-                    json.dumps(policy, sort_keys=True).encode()
+                    json.dumps(configuration, sort_keys=True).encode()
                 ).hexdigest()
-                shadow = grading.score(base, head, result["candidates"], policy)
+                shadow = grading.score(base, head, eligible, policy)
                 result["shadow"] = shadow
                 policy["grades"] = shadow["grades"]
-            result["verified"] = grade(result["candidates"], policy)
+            result["verified"] = grade(eligible, policy)
             if args.grader:
                 result["suggestions"] = grading.select(
                     policy["grades"], result["verified"], policy.get("similarity")

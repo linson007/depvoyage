@@ -5,7 +5,9 @@ from functools import lru_cache
 
 from pathlib import PurePosixPath
 
+from depvoyage import context, graph
 from depvoyage.dashboard_browse import LANGUAGES, facets, matches
+from depvoyage.relations import OBSERVATIONS
 from depvoyage.services import Catalog
 from depvoyage.staging import owner
 from depvoyage.test_selection import is_support, is_test, java_tests
@@ -32,7 +34,14 @@ SECTIONS = {
         "java_http": "Caller",
         "uses_operation": "GraphQL caller",
     },
-    "topics": {"publishes": "Publisher", "consumes": "Consumer"},
+    "topics": {
+        "publishes": "Publisher",
+        "consumes": "Consumer",
+        "declared_publish": "Declared publisher",
+        "declared_consume": "Declared consumer",
+        "observed_publish": "Observed publisher",
+        "observed_consume": "Observed consumer",
+    },
     "rpc": {
         "declares_rpc": "Protobuf contract",
         "grpc_handler": "Handler",
@@ -124,6 +133,7 @@ def entries(db, kind, scopes, *, scope_filter=None):
         params = [*relations, scope_filter + "/", scope_filter + "0"]
     annotated = java_tests(db)
     catalog = Catalog(db)
+    topic_setting = lru_cache(maxsize=4096)(context.visible_topic)
 
     @lru_cache(maxsize=4096)
     def file_scope(path):
@@ -170,6 +180,15 @@ def entries(db, kind, scopes, *, scope_filter=None):
         params,
     ):
         scope, section, cluster, environment, details = file_scope(path)
+        if kind == "topics":
+            if target.startswith("config:") and (setting := topic_setting(db, target)):
+                target = setting[0]
+            if relation.startswith(("observed_", "declared_")):
+                cluster = target.removeprefix("topic:").rpartition("/")[0]
+                details = dict(details, service=source.removeprefix("service:"))
+                if relation in OBSERVATIONS:
+                    excerpt = graph.get_evidence(db, path, line, digest)["untrusted_excerpt"]
+                    environment = json.loads(excerpt)["environment"]
         method, name = display(kind, path, source, relation, target)
         role = roles.get(relation, "Caller")
         if kind == "topics" and source.startswith("asyncapi:"):

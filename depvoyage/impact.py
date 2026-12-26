@@ -87,6 +87,13 @@ def path_nodes(db, paths, catalog=None):
             )
     for batch in batches(paths):
         marks = ",".join("?" * len(batch))
+        found.update(
+            node
+            for (node,) in db.execute(
+                f"SELECT node FROM bindings WHERE role IN ('spring_proof','spring_client_proof') AND symbol IN ({marks})",
+                batch,
+            )
+        )
         for path, src, rel, dst in db.execute(
             f"SELECT path,src,rel,dst FROM edges WHERE path IN ({marks})", batch
         ):

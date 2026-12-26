@@ -312,6 +312,12 @@ def local(source, root, args):
 
         base = files()
         previous = {p: review.facts(db, p) for p in base}
+        routes = (
+            review.unique_routes(db, base)
+            if args.mode == "compare"
+            and any(rel == "handles" for facts in previous.values() for _, rel, _ in facts)
+            else {}
+        )
         prior_policies = (
             review_service.mapped_policies(db, sorted(base), args.conditions or ())
             if args.mode == "compare"
@@ -349,6 +355,7 @@ def local(source, root, args):
                     head.get(path, (None,))[0],
                 )
             )
+        moves = review.reconcile_routes(routes, db, changes)
         for item in changes:
             if item["category"] == "removed_publisher" and before:
                 item["consumers"] = [
@@ -373,6 +380,7 @@ def local(source, root, args):
             analysis_mode=args.mode,
             before=before if args.mode == "compare" else None,
             changes=changes,
+            route_moves=moves,
             skipped_paths=skipped,
             deleted_paths=sorted(base.keys() - head.keys()),
             added_paths=sorted(head.keys() - base.keys()),
@@ -449,6 +457,10 @@ def render(result, explain):
         )
     if result["analysis_mode"] == "compare":
         lines.extend(["", "## Contract changes", ""])
+    for move in result.get("route_moves", []):
+        lines.append(
+            f"- Moved {code(move['route'])} from {code(move['before'])} to {code(move['after'])} line {move['line']}."
+        )
     for item in result["changes"]:
         lines.append(
             f"- {item['category'].replace('_', ' ')} · {code(item['target'])} · {item['side']} {code(item['path'] + ':' + str(item['line']))}"
@@ -456,7 +468,7 @@ def render(result, explain):
         if item.get("consumers"):
             lines.append("  - Removed event publication. Verify these sampled subscribers before merging.")
             lines.extend(f"    - {code(f['path'])} line {f['line']}" for f in item["consumers"])
-    if result["analysis_mode"] == "compare" and not result["changes"]:
+    if result["analysis_mode"] == "compare" and not result["changes"] and not result.get("route_moves"):
         lines.append("No supported contract differences detected. Check coverage and unknown files.")
     before = result["before"]
     if before:

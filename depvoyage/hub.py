@@ -31,6 +31,7 @@ from depvoyage import change_evidence, context, engine, java_context, services
 from depvoyage.gateway import check_file
 from depvoyage.impact import SOURCE_DEPENDS, TARGET_DEPENDS, adjacent
 from depvoyage.json_util import unique
+from depvoyage.relations import OBSERVATIONS
 
 FORMAT = "depvoyage-facts-v1"
 DEPLOYMENT = "depvoyage-deployment-v1"
@@ -69,6 +70,8 @@ RELATIONS = (
     | {
         "application_name",
         "context_path",
+        "cloud_context",
+        "cloud_profile_context",
         "requests_version",
         "provides_version",
         "owned_by",
@@ -85,7 +88,7 @@ RELATIONS = (
     }
     | {"calls_" + verb for verb in ("get", "post", "put", "delete", "patch", "http")}
 ) - (DERIVED | CODE | SYMBOLS)
-ROLES = re.compile(r"(?:svc|rpc|kit|deploy)_\w+|http_route")
+ROLES = re.compile(r"(?:svc|rpc|kit|deploy)_\w+|http_route|java_choice|java_forwarded|java_default")
 
 
 def text(value, limit=2048, empty=False):
@@ -298,6 +301,10 @@ def load(payload):
                 and values[2] != "svc_derived"
                 and text(values[3], 4096, True)
                 and type(values[4]) is int
+                and (
+                    not values[2].startswith("java_")
+                    or (values[4] > 0 and re.fullmatch(r"[1-9]\d{0,8}", values[1]))
+                )
             )
         elif valid and kind == "occurrences":
             valid = (
@@ -329,6 +336,17 @@ def load(payload):
         rows[kind].append(tuple(values))
     if len({row[0] for row in rows["files"]}) != len(rows["files"]):
         raise ValueError("Duplicate file row")
+    # Observations are read from a bounded manifest line at query time.
+    from depvoyage.extractors import manifest
+
+    citations = {(path, line): body for path, line, body in rows["excerpts"]}
+    if len(citations) != len(rows["excerpts"]):
+        raise ValueError("Duplicate excerpt row")
+    for path, src, rel, dst, line in rows["edges"]:
+        if rel in OBSERVATIONS:
+            body = citations.get((path, line), "")
+            if not path.endswith(".depvoyage.jsonl") or list(manifest(path, body)) != [(src, rel, dst, 1)]:
+                raise ValueError("Expected matching observation and citation")
     # Structured symbols feed the resolvers, so reject malformed JSON here.
     for _, symbol, role, _, _ in rows["bindings"]:
         size = {"svc_url": 4, "svc_topic": 3, "svc_env": 2, "rpc_client": 3, "rpc_register": 2}.get(role)
@@ -831,6 +849,9 @@ def apply(db, header, rows):
         indexed = context.trigrams(db)
         for path, start, title, body in rows["source"]:
             context.store(db, path, start, title, body, indexed)
+        if rows["source"]:
+            for path in sorted({row[0] for row in rows["occurrences"]}):
+                java_context.link_calls(db, prefix, header["revision"], path)
 
 
 def sync(store, path, environment=None, source=False):

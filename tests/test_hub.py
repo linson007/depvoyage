@@ -104,6 +104,88 @@ class Hub(Workspace):
         found = self.query("impact_summary", node="python:orders/api.py.read")
         return [group["service"] for group in found["groups"]]
 
+    def test_published_observation_uses_its_own_citation(self):
+        item = dict(
+            source="service:orders",
+            relation="observed_publish",
+            target="topic:east/order",
+            observed_at="2026-01-01T00:00:00Z",
+            environment="test",
+        )
+        payload = self.bundle("orders", {"runtime.depvoyage.jsonl": json.dumps(item)})
+        self.publish(payload)
+        self.hub.sync(self.store, self.graph)
+        pairs = self.query("reconcile", node="service:orders")["pairs"]
+        self.assertEqual(pairs[0]["last_seen"], {"test": item["observed_at"]})
+        rows = gzip.decompress(payload).splitlines()
+        for i, row in enumerate(rows[1:], 1):
+            if json.loads(row)[0] == "excerpts":
+                rows[i] = row.replace(b"topic:east", b"topic:west")
+        with self.assertRaisesRegex(ValueError, "observation"):
+            self.hub.load(gzip.compress(b"\n".join(rows) + b"\n"))
+
+    def test_shared_database_evidence_retains_both_grants(self):
+        target = "table:shared/orders"
+        record = dict(source="service:orders", target=target)
+        self.publish(
+            self.bundle(
+                "orders",
+                {
+                    "depvoyage.services.json": {
+                        "services": [{"path": ".", "name": "orders", "database": "shared"}]
+                    },
+                    "query.sql": "SELECT * FROM orders;",
+                    "catalog.depvoyage.jsonl": dict(record, relation="declared_read"),
+                },
+            )
+        )
+        self.publish(
+            self.bundle(
+                "cart",
+                {
+                    "runtime.depvoyage.jsonl": dict(
+                        record,
+                        relation="observed_read",
+                        observed_at="2026-01-01T00:00:00Z",
+                        environment="test",
+                    ),
+                },
+            )
+        )
+        self.hub.sync(self.store, self.graph)
+        for node in ("service:orders", target):
+            all_sources = self.query("reconcile", node=node)
+            self.assertEqual(len(all_sources["pairs"]), 1)
+            self.assertEqual(all_sources["pairs"][0]["signals"], ["declared", "observed", "static"])
+            code = self.query("reconcile", ["orders"], node=node)
+            self.assertEqual(code["pairs"][0]["signals"], ["declared", "static"])
+            self.assertNotIn("cart/runtime", str(code))
+            telemetry = self.query("reconcile", ["cart"], node=node)
+            self.assertEqual(telemetry["pairs"][0]["signals"], ["observed"])
+            self.assertNotIn("orders/query", str(telemetry))
+
+    @unittest.skipUnless(
+        importlib.util.find_spec("tree_sitter_java") and importlib.util.find_spec("yaml"), "Java and YAML"
+    )
+    def test_config_prefix_cannot_be_set_by_another_publisher(self):
+        files = {
+            "src/main/resources/application.yml": "spring.application.name: orders",
+            "src/main/java/Orders.java": 'class Orders { @GetMapping("/find") String find(){return "";} }',
+        }
+        self.publish(self.bundle("orders", files))
+        setting = "src/main/resources/shared/orders.yml"
+        self.publish(self.bundle("cart", {setting: "server.servlet.context-path: /foreign"}))
+        self.hub.sync(self.store, self.graph)
+
+        def located(path):
+            return self.query("locate_code", query="GET " + path, kind="implementations")["matches"]
+
+        self.assertFalse(located("/foreign/find"))
+        self.publish(self.bundle("orders", {**files, setting: "server.servlet.context-path: /local"}))
+        self.hub.sync(self.store, self.graph)
+        self.assertFalse(located("/foreign/find"))
+        self.assertEqual(located("/local/find")[0]["path"], "orders/src/main/java/Orders.java")
+
     def test_governed_publication(self):
         from depvoyage import governance
         from tests.test_governance import caller

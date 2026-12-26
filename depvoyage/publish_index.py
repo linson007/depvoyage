@@ -8,7 +8,7 @@ from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from depvoyage import change_evidence, context, engine
+from depvoyage import change_evidence, context, engine, java_context
 
 TABLES = (
     "revisions",
@@ -63,6 +63,14 @@ def copy(out, db, roots, searchable):
         rows = db.execute(f"SELECT * FROM {table} WHERE {where} IN (SELECT prefix FROM selected)")
         params = ",".join("?" for _ in rows.description)
         out.executemany(f"INSERT INTO {table} VALUES({params})", rows)
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='scip_calls'").fetchone():
+        java_context.call_table(out)
+        out.executemany(
+            "INSERT INTO scip_calls VALUES(?,?,?,?,?,?)",
+            db.execute("""SELECT prefix,head,path,line,caller,callee FROM scip_calls
+                JOIN revisions USING(prefix,head) JOIN files USING(path)
+                WHERE prefix IN (SELECT prefix FROM selected)"""),
+        )
     if searchable:
         trigrams = context.trigrams(out)
         for path, start, vector, header, body in db.execute(

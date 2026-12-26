@@ -6,6 +6,7 @@ from collections import defaultdict
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from depvoyage import spring_links
 from depvoyage.spring_links import endpoint
 
 
@@ -84,10 +85,13 @@ def match(templates, wanted):
 
 def link_clients(db, groups):
     """Join through service IDs, keeping client and handler evidence independently scoped."""
-    from depvoyage import services
+    from depvoyage import context, services
     from depvoyage.worktrees import load
 
     catalog = services.Catalog(db)
+    mounted = spring_links.mounts(db)
+    db.execute("DELETE FROM bindings WHERE role='spring_client_proof'")
+    db.execute("DELETE FROM bindings WHERE role='spring_url_lookup'")
     claims = catalog.claims()
     team = db.execute("SELECT value FROM metadata WHERE key='team_hosts'").fetchone()
     if team:
@@ -99,14 +103,20 @@ def link_clients(db, groups):
     for (verb, route), rows in groups.items():
         for path, owner, line in rows:
             top = path.partition("/")[0] + "/" if "/" in path else path
-            handlers[top].append((path, verb, segments(route), owner, line))
+            module = catalog.module(path)
+            if path.endswith(".java") and module in mounted:
+                if not mounted[module]:
+                    continue
+                effective = mounted[module].prefix + route
+            else:
+                effective = route
+            handlers[top].append((path, verb, segments(effective), owner, line))
             host = top.rstrip("/") if "/" in path else Path(path).stem
             prefix = top
             checkout = next((str(p) for p in Path(path).parents if str(p) in aliases), None)
             if checkout:
                 host, prefix = aliases[checkout].split("/")[0], checkout + "/"
             claims[host.lower()][services.FOLDER].add(prefix)
-            module = catalog.module(path)
             if module and module != top:
                 modules[module.rstrip("/").rpartition("/")[2].lower()].add(module)
     for name, prefixes in modules.items():
@@ -134,8 +144,10 @@ def link_clients(db, groups):
         return None, set()
 
     links = set()
+    proofs = set()
+    settings = set()
 
-    def join(path, src, line, verb, host, route, exact=None):
+    def join(path, src, line, verb, host, route, exact=None, sites=()):
         host = services.workload(host)
         redirected = catalog.gateway(host, route)
         if redirected:
@@ -153,7 +165,8 @@ def link_clients(db, groups):
                 continue
             for handler, served, owner, n in found:
                 # Feign and WebClient names must not contradict a visible application name.
-                application = catalog.applications.get(catalog.module(handler))
+                module = catalog.module(handler)
+                application = catalog.applications.get(module)
                 if exact and application and (level == services.FOLDER or handler.endswith(".java")):
                     # spring_links already joins a Java handler through its application name.
                     continue
@@ -163,6 +176,13 @@ def link_clients(db, groups):
                     links.add((handler, key, "http_handler", owner, n))
                     if not exact:
                         links.add((path, src, "http_client", key, line))
+                    for config, number in sites:
+                        settings.add((handler, config, "spring_client_proof", key, number))
+                        settings.add((path, config, "spring_client_proof", key, number))
+                    if handler.endswith(".java") and module in mounted:
+                        proofs.add((handler, key, module))
+                        if not exact:
+                            proofs.add((path, key, module))
 
     for path, src, rel, dst, line in db.execute(
         "SELECT path,src,rel,dst,line FROM edges WHERE rel GLOB 'calls_*' AND dst GLOB 'url:*'"
@@ -174,12 +194,21 @@ def link_clients(db, groups):
         "SELECT path,symbol,node,line FROM bindings WHERE role='svc_url'"
     ):
         verb, key, suffix, default = json.loads(symbol)
-        base = services.reference(catalog, facts, path, key, "url")
-        base = base[4:] if base else default
+        sites = set()
+        base = services.reference(catalog, facts, path, key, "url", sites)
+        base = base[4:] if base else None if sites else default
         if base:
             url = urlsplit(base.rstrip("/") + suffix if suffix else base)
-            if url.hostname:
-                join(path, src, line, verb, url.hostname, url.path or "/")
+            if url.hostname and not url.username and not url.password and url.scheme in ("http", "https"):
+                route = url.path or "/"
+                target = endpoint(verb, url.netloc.lower(), route)
+                if target and verb != "HTTP" and (lookup := context.endpoint_key(target, "http_client")):
+                    # The caller can be resolved even when the target service isn't indexed.
+                    links.add((path, src, "http_client", target, line))
+                    settings.add((path, lookup, "spring_url_lookup", target, line))
+                    for config, number in sites:
+                        settings.add((path, config, "spring_client_proof", target, number))
+                join(path, src, line, verb, url.hostname, route, sites=sites)
     for path, src, dst, line in db.execute(
         "SELECT path,src,dst,line FROM edges WHERE rel IN ('feign_calls','webclient_calls') AND dst GLOB 'service-http:*'"
     ):
@@ -188,3 +217,6 @@ def link_clients(db, groups):
         join(path, src, line, verb, host, "/" + route, dst)
     db.execute("DELETE FROM edges WHERE rel='http_handler'")
     db.executemany("INSERT INTO edges VALUES(?,?,?,?,?)", sorted(links))
+    db.executemany("INSERT INTO bindings VALUES(?,?,?,?,?)", sorted(settings))
+    for path, key, module in sorted(proofs):
+        spring_links.record_mount(db, path, key, mounted[module], "spring_client_proof")

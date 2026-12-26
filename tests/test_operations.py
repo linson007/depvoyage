@@ -25,6 +25,9 @@ class Operations(unittest.TestCase):
         self.assertEqual(result["failures"], [])
         self.assertEqual(result["total"], 35)
         self.assertEqual(result["correct_abstentions"], 12)
+        paired = benchmark_incidents.benchmark(paired_quiet=True)
+        self.assertEqual(paired["quiet_false_alarms"], dict(hits=0, total=24))
+        self.assertEqual((paired["precision"], paired["recall"], paired["correct_diagnoses"]), (1, 1, 23))
         cases = self.root / "wrong.json"
         cases.write_text(json.dumps([["bad-label", "service", 504, None, None, "likely", "missing_key"]]))
         self.assertEqual(benchmark_incidents.benchmark(cases)["failures"], ["bad-label"])

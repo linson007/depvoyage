@@ -74,6 +74,7 @@ def outcome_events(run, labels):
 def score(original, finals, root=None):
     if len(finals) != 5:
         raise ValueError("Supply five final reviews")
+    tracked = {key(row["candidate"]) for row in original["suggestions"]}
     for report in [original, *finals]:
         if not report.get("grader_digest") or report["grader_digest"] != original["grader_digest"]:
             raise ValueError("Use the same model configuration and feedback")
@@ -83,6 +84,12 @@ def score(original, finals, root=None):
             or any(g["verdict"] == "abstain" for g in report["shadow"]["grades"])
         ):
             raise ValueError("Need complete, unambiguous grading runs")
+        if "line_scope" in report:
+            scope = report["line_scope"]
+            if scope["unavailable"] or any(
+                key(report["candidates"][i]) in tracked for i in scope["unchanged"]
+            ):
+                raise ValueError("Cannot classify suggestions excluded by changed-line filtering")
         if report["base_revisions"] != original["base_revisions"]:
             raise ValueError("Different base revisions")
         for pins in (report["base_revisions"], report["head_revisions"]):

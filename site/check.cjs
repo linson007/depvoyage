@@ -449,6 +449,15 @@ async function checkDemo(page) {
     await demo.locator(".catalog-count").getByText("1 source", {exact:true}).waitFor();
     assert.equal(await demo.getByLabel("Include test code").isChecked(), true);
     await click("[data-catalog-reset]");
+    await demo.locator('#catalog-filter [name=role]').selectOption("Observed publisher");
+    const observedTopic=demo.locator(".catalog-operation").filter({hasText:"commerce/shipment.dispatched"});
+    await observedTopic.locator("summary").click();
+    assert.deepEqual(await observedTopic.locator(".catalog-evidence-role").allTextContents(), ["Observed publisher"]);
+    await observedTopic.locator('[data-file="partners/rules.depvoyage.jsonl"]').click();
+    await demo.locator(".file-review mark").filter({hasText:/observed_publish/}).waitFor();
+    assert.doesNotMatch(await demo.locator(".file-review mark").innerText(), /observed_consume/);
+    await click("#close");
+    await click("[data-catalog-reset]");
     for (const [id, title] of [["rpc", "gRPC"], ["schemas", "Schemas"]]) {
       await click(`[data-catalog-section="${id}"]`);
       await demo.getByRole("heading", {name: title, exact:true}).waitFor();
@@ -551,6 +560,8 @@ async function checkDemo(page) {
     await demo.getByRole("heading", {name: "Likely failure"}).waitFor();
     await demo.getByRole("heading", {name: "Recorded evidence"}).waitFor();
     await demo.getByRole("heading", {name: "Possible callers in source"}).waitFor();
+    await demo.getByText("Caller unverified", {exact: true}).waitFor();
+    await demo.getByText("POST https://wms.example/release", {exact: true}).waitFor();
     assert.match(await demo.locator(".trace-events").innerText(), /HTTP 504.*Nearby context/s);
     assert.ok(await demo.locator("body").evaluate(b => b.scrollWidth <= b.clientWidth + 1), "trace results");
     if (process.env.DEMO_SHOTS) await page.screenshot({path: `/tmp/depvoyage-incidents-${width}.png`});

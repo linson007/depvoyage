@@ -127,6 +127,10 @@ class Operations(unittest.TestCase):
         self.assertFalse(run["comments"][0]["addressed"])
         with self.assertRaises(ValueError):
             benchmark_followup.score(original, [final] * 4 + [{**final, "grader_digest": "new settings"}])
+        for skipped in ("unchanged", "unavailable"):
+            scope = {"unavailable": [], "unchanged": [], skipped: [0]}
+            with self.assertRaisesRegex(ValueError, "changed-line"):
+                benchmark_followup.score(original, [dict(final, candidates=[item], line_scope=scope)] * 5)
 
     def test_history_trace_and_clean_control(self):
         self.api.write_text('@app.get("/orders")\ndef orders(): return []')
@@ -177,6 +181,13 @@ class Operations(unittest.TestCase):
             result = benchmark_incidents.replay(db, labels)
             self.assertEqual(result["failures"], [])
             self.assertEqual(result["correct_abstentions"], 1)
+            db.rollback()
+            paired = [dict(r, service="warehouse", pair="timeout") for r in labels]
+            with self.assertRaisesRegex(ValueError, "Incomplete or mixed service versions"):
+                benchmark_incidents.replay(db, paired, paired_quiet=True)
+            db.rollback()
+            with self.assertRaisesRegex(ValueError, "distinct"):
+                benchmark_incidents.replay(db, [labels[0], dict(labels[1], trace=TRACE.upper())])
 
     def test_cross_version_scip_lookup(self):
         query = "semanticdb maven maven/shop/api 2.0 shop/Orders#"

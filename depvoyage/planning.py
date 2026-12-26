@@ -6,6 +6,7 @@ from collections import deque
 from datetime import date, datetime, timezone
 
 from depvoyage import providers
+from depvoyage.relations import OBSERVATIONS
 
 MODES = {
     "native": (),
@@ -101,7 +102,7 @@ def changes(db, node, mode):
         }
 
 
-def explore(db, seeds, mode, depth, direction, workflow=False):
+def explore(db, seeds, mode, depth, direction, workflow=False, *, check_boundary=True):
     from depvoyage.graph import REVERSE
 
     seen = set(seeds)
@@ -144,7 +145,11 @@ def explore(db, seeds, mode, depth, direction, workflow=False):
                 identity, {"source": a, "target": b, "relation": rel, "depth": level + 1, "citations": []}
             )
             link["citations"].append(cited[ref])
-            if other not in seen and (not workflow or rel not in ANNOTATIONS):
+            if (
+                (check_boundary or level + 1 < depth)
+                and other not in seen
+                and (not workflow or rel not in ANNOTATIONS)
+            ):
                 seen.add(other)
                 todo.append((other, level + 1))
     return {
@@ -156,10 +161,10 @@ def explore(db, seeds, mode, depth, direction, workflow=False):
     }
 
 
-def explore_dependencies(db, query, mode="combined", depth=3, direction="both"):
+def explore_dependencies(db, query, mode="combined", depth=3, direction="both", *, check_boundary=True):
     ranked_nodes = ranked(db, query, mode)
     seeds = [query] if query in ranked_nodes or next(changes(db, query, mode), None) else ranked_nodes[:5]
-    result = explore(db, seeds, mode, depth, direction)
+    result = explore(db, seeds, mode, depth, direction, check_boundary=check_boundary)
     result["truncated"] |= len(ranked_nodes) > 5 and seeds != [query]
     return result
 
@@ -171,6 +176,10 @@ def review_tasks(relationships, owners):
         "publishes": "Check the event schema and rollout order with publishers",
         "consumes": "Test the proposed event against the consumer",
         "observed_call": "Verify the observed call in the target environment",
+        "observed_publish": "Verify the observed publisher, cluster and environment",
+        "observed_consume": "Verify the observed subscriber, cluster and environment",
+        "observed_read": "Verify the observed reader, database and environment",
+        "observed_write": "Verify the observed writer, database and environment",
         "contract_exact": "Run a provider and consumer contract test",
         "contract_manual": "Reconfirm the manually linked service contract",
     }
@@ -444,7 +453,12 @@ def investigate_change(db, requirement, conditions=(), capability=None, token_bu
     for owner in plan["owners"]:
         add(dict(entity=owner["entity"], owner=owner["owner"], proof=cite(evidence[owner["citation"]])))
     for f in evidence:
-        if f["relation"] in ("implements", "handles", "publishes", "consumes", "observed_call"):
+        if f["relation"] in OBSERVATIONS or f["relation"] in (
+            "implements",
+            "handles",
+            "publishes",
+            "consumes",
+        ):
             add(dict(source=f["source"], relation=f["relation"], target=f["target"], proof=cite(f)))
     # Drill into native Python functions on the path, including enclosing conditions at each call.
     for f in evidence:

@@ -149,7 +149,8 @@ window.commercePreview = (() => {
         const source = review.source;
         const start = Number.isInteger(args.line) && args.line > 0 ? args.line - 1 : 0;
         if (args.digest && args.digest !== review.file.digest) throw Error("Choose the current Commerce file.");
-        return {...review, source: source && {...source, line:start + 1,
+        return {...review, manifest_excerpt:data.manifest_excerpts?.[args.path]?.[start + 1] ?? null,
+          source: source && {...source, line:start + 1,
           untrusted_lines: data.sources[args.path].split("\n").slice(start, start + 25).map(line => line.slice(0, 400))}};
       }
       case "services": {

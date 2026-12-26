@@ -20,14 +20,21 @@ def retrieve(db, cases, strategies):
         if any(pins.get(p) != head for p, head in case.get("revisions", {}).items()):
             raise ValueError("Case revisions do not match the replay index")
         for strategy in strategies:
-            start = perf_counter()
-            if strategy == "guided":
+            started_at = perf_counter()
+            if strategy in ("guided", "auto", "auto-functions"):
                 task = (
                     case["task"]
                     if case["task"] in ("coding", "incident", "review", "discovery")
                     else "coding"
                 )
-                answer = graph.run(db, "locate_code", query=case["query"], task=task, limit=25)
+                answer = graph.run(
+                    db,
+                    "locate_code",
+                    query=case["query"],
+                    task=task if strategy == "guided" else "auto",
+                    kind="functions" if strategy == "auto-functions" else "all",
+                    limit=25,
+                )
                 pointers = answer["matches"]
             elif strategy in ("native", "combined", "native+repowise", "native+graphify"):
                 answer = graph.run(db, "explore_dependencies", query=case["query"], mode=strategy, depth=1)
@@ -37,24 +44,30 @@ def retrieve(db, cases, strategies):
                 pointers = answer["matches"]
             files = {}
             functions = {}
+            sites = {}
             for hit in pointers:
                 path, line = hit["path"], hit["line"]
                 files[path] = None
+                if strategy == "auto-functions":
+                    functions[path + "::" + hit["symbol"]] = None
+                    sites[f"{path}::{hit['symbol']}@{line}"] = None
+                    continue
                 names = db.execute(
-                    """SELECT name FROM regions WHERE path=? AND start<=? AND end>=?
+                    """SELECT name,start FROM regions WHERE path=? AND start<=? AND end>=?
                     AND kind IN ('function','method') AND name!='' ORDER BY start DESC,end,name""",
                     (path, line, line),
                 )
-                for (name,) in names:
+                for name, start in names:
                     functions[path + "::" + name] = None
+                    sites[f"{path}::{name}@{start}"] = None
             yield {
                 "system": strategy,
                 "task": case["task"],
                 "ranked_files": list(files),
                 "ranked_functions": list(functions),
-                "gold_files": case.get("gold_files", []),
-                "gold_functions": case.get("gold_functions", []),
-                "latency_ms": (perf_counter() - start) * 1000,
+                "ranked_function_sites": list(sites),
+                **{k: case[k] for k in ("gold_files", "gold_functions", "gold_function_sites") if k in case},
+                "latency_ms": (perf_counter() - started_at) * 1000,
                 "truncated": answer["truncated"],
             }
 
@@ -66,11 +79,45 @@ def evaluate(cases, k=5):
     results = []
     for (system, task), rows in sorted(groups.items()):
         result = {"system": system, "task": task, "count": len(rows)}
-        for kind in ("files", "functions"):
+        for kind in ("files", "functions", "function_sites"):
             positives = [r for r in rows if r.get("gold_" + kind)]
             if positives:
-                hits = sum(set(r["gold_" + kind]) <= set(r["ranked_" + kind][:k]) for r in positives)
+                hits = sum(
+                    r.get("completed", True) and set(r["gold_" + kind]) <= set(r["ranked_" + kind][:k])
+                    for r in positives
+                )
                 result[kind + "@" + str(k)] = {"hits": hits, "total": len(positives)}
+                result[kind + "_recall@" + str(k)] = sum(
+                    len(set(r["gold_" + kind]) & set(r["ranked_" + kind][:k])) / len(set(r["gold_" + kind]))
+                    if r.get("completed", True)
+                    else 0.0
+                    for r in positives
+                ) / len(positives)
+                result["any_" + kind + "@" + str(k)] = {
+                    "hits": sum(
+                        bool(
+                            r.get("completed", True) and set(r["gold_" + kind]) & set(r["ranked_" + kind][:k])
+                        )
+                        for r in positives
+                    ),
+                    "total": len(positives),
+                }
+            labeled = [r for r in rows if "gold_" + kind in r and "ranked_" + kind in r]
+            if labeled:
+                exact = sum(
+                    r.get("completed", True)
+                    and (bool(r["gold_" + kind]) or not r.get("truncated"))
+                    and set(r["gold_" + kind]) == set(r["ranked_" + kind][:k])
+                    for r in labeled
+                )
+                result["exact_" + kind + "@" + str(k)] = {"hits": exact, "total": len(labeled)}
+            controls = [r for r in labeled if not r["gold_" + kind]]
+            if controls:
+                abstained = sum(
+                    r.get("completed", True) and not r["ranked_" + kind] and not r.get("truncated")
+                    for r in controls
+                )
+                result[kind + "_abstentions"] = {"hits": abstained, "total": len(controls)}
         for key in ("success", "tokens", "latency_ms", "cost"):
             values = [r[key] for r in rows if key in r]
             if values:
@@ -108,6 +155,8 @@ if __name__ == "__main__":
         action="append",
         choices=(
             "guided",
+            "auto",
+            "auto-functions",
             "literal",
             "bm25",
             "semantic",

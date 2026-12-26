@@ -319,21 +319,21 @@ class Catalog:
 def settings(db):
     """Expose configured URLs and constants for deferred expressions."""
     configured = defaultdict(set)
-    for node, target in db.execute(
-        "SELECT src,dst FROM edges WHERE rel='resolves_to' AND src GLOB 'config:*'"
+    for path, line, node, target in db.execute(
+        "SELECT path,line,src,dst FROM edges WHERE rel='resolves_to' AND src GLOB 'config:*'"
     ):
-        configured[node].add(target)
+        configured[node].add((path, line, target))
     environment = defaultdict(list)
     constants = defaultdict(set)
-    for path, symbol, role, node in db.execute(
-        "SELECT path,symbol,role,node FROM bindings WHERE role GLOB 'svc_*' AND role IN ('svc_env','svc_const')"
+    for path, line, symbol, role, node in db.execute(
+        "SELECT path,line,symbol,role,node FROM bindings WHERE role GLOB 'svc_*' AND role IN ('svc_env','svc_const')"
     ):
         if role == "svc_env":
             name, owner = json.loads(symbol)
-            environment[relaxed(name)].append((path, owner, node))
+            environment[relaxed(name)].append((path, line, owner, node))
         else:
-            constants[symbol].add((path, node))
-            constants[symbol.rpartition(".")[2]].add((path, node))
+            constants[symbol].add((path, line, node))
+            constants[symbol.rpartition(".")[2]].add((path, line, node))
     return configured, environment, constants
 
 
@@ -358,32 +358,38 @@ def normalize(target):
     return "url:" + url._replace(netloc=workload(url.hostname or "") + port).geturl()
 
 
-def reference(catalog, facts, path, key, kind):
+def reference(catalog, facts, path, key, kind, sites=None):
     """Resolve one key from the closest unambiguous declaration. Otherwise abstain."""
     from depvoyage.extractors import config
+
+    def select(rows):
+        if sites is not None:
+            sites.update((p, n) for p, n, _ in rows)
+        return only(value for _, _, value in rows)
 
     configured, environment, constants = facts
     if key.startswith("@"):
         name = key[1:]
         rows = constants.get(name) or constants.get(".".join(name.split(".")[-2:]), ())
-        wanted = [(p, v) for p, v in rows if v.startswith(kind + ":")]
+        wanted = [(p, n, v) for p, n, v in rows if v.startswith(kind + ":")]
         module, repo = catalog.module(path), path.partition("/")[0] + "/"
         for scope in (module, repo, ""):
-            values = {v for p, v in wanted if p.startswith(scope)}
+            values = [row for row in wanted if row[0].startswith(scope)]
             if values:
-                return only(values)
+                return select(values)
         return None
-    if exact := [v for v in configured.get(config(path, key), ()) if v.startswith(kind + ":")]:
-        return only(exact)
-    rows = [row for row in environment.get(relaxed(key), ()) if row[2].startswith(kind + ":")]
+    if exact := configured.get(config(path, key)):
+        value = select(exact)
+        return value if value and value.startswith(kind + ":") else None
+    rows = [row for row in environment.get(relaxed(key), ()) if row[3].startswith(kind + ":")]
     module, service = catalog.module(path), catalog.service(path)
     for choose in (
-        lambda row: row[1] == service,
+        lambda row: row[2] == service,
         lambda row: row[0].startswith(module),
     ):
-        values = {normalize(row[2]) for row in rows if choose(row)}
+        values = [(p, n, normalize(v)) for p, n, owner, v in rows if choose((p, n, owner, v))]
         if values:
-            return only(values)
+            return select(values)
     return None
 
 
@@ -434,8 +440,9 @@ def resolve_topics(db):
         expected = defaultdict(set)
         for path, symbol, scope, line in rows:
             relation, key, default = json.loads(symbol)
-            target = reference(catalog, facts, path, key, "topic")
-            if target is None and default and re.fullmatch(r"[\w.-]+", default):
+            sites = set()
+            target = reference(catalog, facts, path, key, "topic", sites)
+            if target is None and not sites and default and re.fullmatch(r"[\w.-]+", default):
                 target = "topic:" + default
             missing = f"unresolved:{scope}:{line}"
             discard(db, path, scope, relation, missing, line)
@@ -450,7 +457,8 @@ def resolve_topics(db):
                 )
     # A table name means nothing outside its database. Share one only by declaration.
     for path, src, rel, dst, line in db.execute(
-        "SELECT path,src,rel,dst,line FROM edges WHERE dst GLOB 'table:*'"
+        "SELECT path,src,rel,dst,line FROM edges WHERE dst GLOB 'table:*' "
+        "AND rel IN ('defines_table','reads_table','writes_table')"
     ).fetchall():
         database = (catalog.entry(path) or {}).get("database") or "~" + catalog.root(path)
         raw = dst.removeprefix("table:").rpartition("/")[2]

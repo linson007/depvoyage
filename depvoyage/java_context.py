@@ -69,6 +69,16 @@ def maven(path, source):
             )
 
 
+def call_table(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS scip_calls(
+        prefix TEXT, head TEXT, path TEXT, line INTEGER, caller TEXT, callee TEXT,
+        PRIMARY KEY(path,line,caller,callee))""")
+    db.execute("CREATE INDEX IF NOT EXISTS scip_in ON scip_calls(callee)")
+    db.execute("CREATE INDEX IF NOT EXISTS scip_out ON scip_calls(caller)")
+    db.execute("""CREATE TRIGGER IF NOT EXISTS discard_scip_calls AFTER DELETE ON occurrences
+                  BEGIN DELETE FROM scip_calls WHERE path=OLD.path; END""")
+
+
 def link_calls(db, prefix, commit, path):
     """Join exact SCIP coordinates to Java syntax without interpreting references as calls."""
     from depvoyage import context, languages
@@ -89,13 +99,7 @@ def link_calls(db, prefix, commit, path):
     )
     if not source:
         return
-    db.execute("""CREATE TABLE IF NOT EXISTS scip_calls(
-        prefix TEXT, head TEXT, path TEXT, line INTEGER, caller TEXT, callee TEXT,
-        PRIMARY KEY(path,line,caller,callee))""")
-    db.execute("CREATE INDEX IF NOT EXISTS scip_in ON scip_calls(callee)")
-    db.execute("CREATE INDEX IF NOT EXISTS scip_out ON scip_calls(caller)")
-    db.execute("""CREATE TRIGGER IF NOT EXISTS discard_scip_calls AFTER DELETE ON occurrences
-                  BEGIN DELETE FROM scip_calls WHERE path=OLD.path; END""")
+    call_table(db)
     db.execute("DELETE FROM scip_calls WHERE path=?", (path,))
     root = parser.parse(source.encode()).root_node
     if root.has_error:
@@ -177,46 +181,61 @@ def link_symbols(db, prefix):
 
 
 def ingest(db, document, prefix, commit, *, replace=False):
+    from depvoyage import change_evidence
     from depvoyage.engine import require_current_index
 
     require_current_index(db)
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        if db.execute("SELECT value FROM metadata WHERE key='mode'").fetchone() == ("hub",):
+            raise ValueError("Import compiler evidence before publishing")
+        count = install(db, document, prefix, commit, replace=replace)
+        # A manual merge no longer represents a complete cached artifact.
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='scip_imports'").fetchone():
+            db.execute("DELETE FROM scip_imports WHERE prefix=?", (prefix,))
+        db.execute("INSERT OR REPLACE INTO metadata VALUES('generation',?)", (change_evidence.generation(),))
+        return count
+
+
+def install(db, document, prefix, commit, *, replace=False):
+    """Import into the caller's index transaction. Never advance the revision separately."""
+    if not db.in_transaction:
+        raise ValueError("Expected an index transaction")
     if not isinstance(document, dict) or "documents" not in document:
         raise ValueError("Expected SCIP documents")
     if prefix and not re.fullmatch(r"[^/]+/", prefix):
         raise ValueError("Use a checkout prefix ending in /")
-    with db:
-        db.execute("BEGIN IMMEDIATE")
-        if db.execute("SELECT 1 FROM sqlite_temp_master WHERE name='permitted'").fetchone():
-            raise ValueError("Use an operator connection")
-        if db.execute("SELECT head FROM revisions WHERE prefix=?", (prefix,)).fetchone() != (commit,):
-            raise ValueError("SCIP export must match the indexed revision")
-        if db.execute("SELECT 1 FROM metadata WHERE key='replica'").fetchone():
-            raise ValueError("Use the original index")
-        matched = set()
-        count = 0
-        for doc in document["documents"]:
-            if not isinstance(doc, dict) or not isinstance(doc.get("relativePath"), str):
-                raise ValueError("Expected a SCIP relativePath")
-            path = prefix + doc["relativePath"]
-            if not db.execute("SELECT 1 FROM files WHERE path=?", (path,)).fetchone():
-                continue
-            for row in scip.occurrences(doc):
-                if replace and path not in matched:
-                    db.execute("DELETE FROM occurrences WHERE prefix=? AND path=?", (prefix, path))
-                matched.add(path)
-                values = (prefix, commit, path, *row)
-                count += db.execute(
-                    """INSERT INTO occurrences SELECT ?,?,?,?,?,?,?
-                    WHERE NOT EXISTS (SELECT 1 FROM occurrences WHERE prefix=? AND head=?
-                    AND path=? AND line=? AND col=? AND symbol=? AND role=?)""",
-                    values + values,
-                ).rowcount
-        if not matched:
-            raise ValueError("No usable SCIP occurrences matched the indexed checkout")
-        for path in matched:
-            link_calls(db, prefix, commit, path)
-        link_symbols(db, prefix)
-        return count
+    if db.execute("SELECT 1 FROM sqlite_temp_master WHERE name='permitted'").fetchone():
+        raise ValueError("Use an operator connection")
+    if db.execute("SELECT head FROM revisions WHERE prefix=?", (prefix,)).fetchone() != (commit,):
+        raise ValueError("SCIP export must match the indexed revision")
+    if db.execute("SELECT 1 FROM metadata WHERE key='replica'").fetchone():
+        raise ValueError("Use the original index")
+    matched = set()
+    count = 0
+    for doc in document["documents"]:
+        if not isinstance(doc, dict) or not isinstance(doc.get("relativePath"), str):
+            raise ValueError("Expected a SCIP relativePath")
+        path = prefix + doc["relativePath"]
+        if not db.execute("SELECT 1 FROM files WHERE path=?", (path,)).fetchone():
+            continue
+        for row in scip.occurrences(doc):
+            if replace and path not in matched:
+                db.execute("DELETE FROM occurrences WHERE prefix=? AND path=?", (prefix, path))
+            matched.add(path)
+            values = (prefix, commit, path, *row)
+            count += db.execute(
+                """INSERT INTO occurrences SELECT ?,?,?,?,?,?,?
+                WHERE NOT EXISTS (SELECT 1 FROM occurrences WHERE prefix=? AND head=?
+                AND path=? AND line=? AND col=? AND symbol=? AND role=?)""",
+                values + values,
+            ).rowcount
+    if not matched:
+        raise ValueError("No usable SCIP occurrences matched the indexed checkout")
+    for path in matched:
+        link_calls(db, prefix, commit, path)
+    link_symbols(db, prefix)
+    return count
 
 
 def symbol_occurrences(db, symbol, limit=20, versions="exact"):

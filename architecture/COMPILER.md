@@ -72,6 +72,8 @@ The class query includes imported constructor calls, direct `isinstance` and `is
 
 ## Java method resolution
 
+For a project with a working dependency build, [import a revision-bound scip-java manifest](CONTEXT.md#refresh-compiler-exports-with-git). The Git indexer consumes completed artifacts. The optional [two-project verification](SHADOW.md#compiler-check) builds a provider and client in temporary directories and checks cross-JAR calls. Use the syntax extractors for repositories lacking a build and the local javac helper below for additional source-only resolution.
+
 Add `--java` to `depvoyage index` or `depvoyage-sync` with a JDK 17+ installation available on PATH and the language dependencies installed. It can be combined with `--typescript`. Changing compiler flags rebuilds the extraction index.
 
 The Java parser combines class and method `@Path` values with standard HTTP annotations such as `@GET`. It checks for `jakarta.ws.rs` or `javax.ws.rs` qualification, explicit imports or a single unambiguous wildcard import. A verb on a resource with an unknown path produces an unresolved target. With `--java`, javac also supplies constant strings from the same compilation group, including concatenations. Treat the resulting routes as inferred. Custom verbs, inheritance, subresource locators, runtime registration and deployment prefixes need separate verification.

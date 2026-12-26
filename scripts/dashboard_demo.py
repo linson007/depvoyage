@@ -132,6 +132,14 @@ def snapshot(home):
 
     with closing(sqlite3.connect((home / "demo.sqlite").as_uri() + "?mode=ro", uri=True)) as db:
         catalog = dashboard_catalog.demo_snapshot(db)
+        # Only the bundled fictional declarations and telemetry are public.
+        manifest_excerpts = {
+            "partners/rules.depvoyage.jsonl": dict(
+                db.execute(
+                    "SELECT line,body FROM excerpts WHERE path='partners/rules.depvoyage.jsonl' ORDER BY line"
+                )
+            )
+        }
         sources = {
             path: dashboard_search.retained_source(db, path)
             for path, _ in dashboard_search.retained_paths(db)
@@ -157,6 +165,7 @@ def snapshot(home):
         ),
         "browse": browse,
         "api": catalog,
+        "manifest_excerpts": manifest_excerpts,
         "files": files,
         "reviews": reviews,
         "sources": sources,

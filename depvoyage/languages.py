@@ -101,7 +101,9 @@ def annotations(node, evaluate=string, route_hints=None):
                     if len(items) > 1 and name == "RequestMapping" and node.type == "class_declaration":
                         items = [None]
                     if not items:
-                        yield name, value, line
+                        # A method-only RequestMapping and e.g. @GetMapping(produces=...)
+                        # inherit the class path. An explicit unresolvable path does not.
+                        yield name, "" if name.endswith("Mapping") else value, line
                     for entry in items:
                         value = evaluate(entry) if entry else None
                         yield name, None if value and values.UNKNOWN in value else value, line
@@ -505,7 +507,7 @@ def parse(path, source, regions=None, flows=None, ports=None, route_hints=None):
 
         flows.extend(graphs(tree.root_node))
 
-    # Resolve only visible expressions. Leave parameters and reassignments unknown.
+    # Resolve visible expressions. Java client destinations also allow two exhaustive arms.
     resolver = values.Values(language, tree.root_node)
     evaluate = resolver.evaluate
     if ports is not None:
@@ -584,7 +586,7 @@ def parse(path, source, regions=None, flows=None, ports=None, route_hints=None):
                     if name.endswith("Mapping") and name[:-7].lower() in VERBS:
                         from depvoyage.spring_links import feign
 
-                        client = feign(node, name[:-7].upper(), value)
+                        client = feign(node, name[:-7].upper(), value, path, scope, n, ports)
                         if client is not None:
                             yield scope, "feign_calls", client or f"unresolved:{scope}:{n}", n
                             continue
@@ -599,10 +601,13 @@ def parse(path, source, regions=None, flows=None, ports=None, route_hints=None):
             if web.active:
                 yield from web.route(node, scope)
             if language == "java" and text(field(node, "name")) == "uri":
-                from depvoyage.spring_links import webclient
+                from depvoyage.spring_links import client_target, webclient
 
-                for target, location in webclient(node):
-                    yield scope, "webclient_calls", target, location
+                for verb, address, location, default_line in webclient(node, resolver):
+                    target = client_target(path, scope, verb, address, location, ports)
+                    if target and default_line and ports is not None:
+                        ports.append((str(location), "java_default", scope, default_line))
+                    yield scope, "webclient_calls", target or f"unresolved:{scope}:{location}", location
             if language == "go" and text(field(node, "function")) in ("http.HandleFunc", "mux.HandleFunc"):
                 args = field(node, "arguments").named_children
                 pattern = string(args[0]) if args else None
@@ -625,11 +630,22 @@ def parse(path, source, regions=None, flows=None, ports=None, route_hints=None):
                 result = call(node, publishers, clients, evaluate, web.bases)
             if result:
                 rel, kind, value = result
-                if kind == "topic":
-                    target = topic_target(path, scope, rel, value, line, ports)
-                else:
-                    target = http_target(path, scope, rel[6:].upper(), value, line, ports)
-                yield scope, rel, target or f"unresolved:{scope}:{line}", line
+                choices = ()
+                if language == "java" and body and (value is None or value.startswith(values.UNKNOWN)):
+                    first = next((arg for arg in body.named_children if "comment" not in arg.type), None)
+                    choices = resolver.java_choices(first)
+                    if choices and ports is not None:
+                        ports.append((str(line), "java_choice", scope, line))
+                    if not choices and kind == "url" and (forwarded := resolver.forwarded_url(first)):
+                        value, caller_line = forwarded
+                        if ports is not None:
+                            ports.append((str(line), "java_forwarded", scope, caller_line))
+                for candidate in choices or (value,):
+                    if kind == "topic":
+                        target = topic_target(path, scope, rel, candidate, line, ports)
+                    else:
+                        target = http_target(path, scope, rel[6:].upper(), candidate, line, ports)
+                    yield scope, rel, target or f"unresolved:{scope}:{line}", line
         elif (
             language == "go"
             and node.type == "composite_literal"

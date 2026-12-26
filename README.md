@@ -331,7 +331,7 @@ The `serve` command starts a local MCP stdio server. For eight review tools, pre
 
 Print matching project instructions with `depvoyage connect --workspace shop --review-tools --instructions codex`. With source retention enabled, this local profile can use `get_evidence` to verify a `search_code` match by path, line and digest.
 
-For a new compact client, run `depvoyage init --yes --client codex --compact` from the intended workspace, or inspect `depvoyage connect --workspace shop --compact --print`. Existing client entries are preserved. Omit both profile flags for the full registry. Use **Integrations → Copy compact configuration** for the same 11-tool interface in a local agent. Compact mode limits tool discovery and calls. It preserves full access to the selected local index. Use the [gateway](GATEWAY.md) for scoped team access.
+For a new compact client, run `depvoyage init --yes --client codex --compact` from the intended workspace, or inspect `depvoyage connect --workspace shop --compact --print`. Existing client entries are preserved. Omit both profile flags for the full registry. Use **Integrations → Copy compact configuration** for the same 12-tool interface in a local agent. Compact mode limits tool discovery and calls. It preserves full access to the selected local index. Use the [gateway](GATEWAY.md) for scoped team access.
 
 ## Explore services and packages
 
@@ -354,7 +354,7 @@ depvoyage web
 The browser opens a private loopback link. Keep the terminal running. If the browser stays closed, use the printed link. Use `--port 0` to choose a free port or `--no-browser` to skip automatic launch. Press Ctrl+C to stop.
 
 1. In **Commerce demo**, select **Try impact analysis**. Leave **Describe a change** selected and choose **Analyze proposal**. In **External systems**, open the warehouse policy citation and check the carrier call that still needs confirmation. Try the `paid` condition alone to see which policies apply. If you already know the files you plan to edit, choose **Check changed files** and run the file analysis instead.
-2. Open **Incidents** and choose **Inspect trace** on the staging sample. Read the likely warehouse timeout, then find the HTTP 504 and the linked timeout log under **Recorded evidence**. Under **Possible callers in source**, open `warehouse/release.py` and verify the matching call. The page investigates [imported request telemetry](architecture/INVESTIGATION.md#investigate-a-trace-in-the-dashboard).
+2. Open **Incidents** and choose **Inspect trace** on the staging sample. Read the likely warehouse timeout, then find the HTTP 504 and the linked timeout log under **Recorded evidence**. Under **Possible callers in source**, check the HTTP verb and **Caller unverified** status. Open `warehouse/release.py` to verify the call. The page investigates [imported request telemetry](architecture/INVESTIGATION.md#investigate-a-trace-in-the-dashboard).
 3. Choose **Add workspace** and enter a full local path. For a parent directory with unrelated files, select **Git checkouts only** or use [the CLI picker](#choose-what-to-index) for a fixed list. The default uses saved selections or all supported files with standard skips. Each added root has a separate index. Under **Manage → Workspaces**, expand a workspace’s Git repository list to see file counts and errors from the last refresh. Reindex older workspaces once to populate the list. Check **Index health** and **Skipped inputs** before trusting empty results. After a full workspace refresh, **Skipped inputs** shows the total unsupported file count and groups files by their last extension, ignoring case. Files inside skipped folders are excluded from this total.
 4. For Java, Kotlin, Go, JavaScript, TypeScript and YAML, include the [optional language parsers](#install-it-yourself). Restart the dashboard after installing parsers and refresh the repository to update coverage.
 5. **Integrations** provides the MCP configuration and [previews Graphify or Repowise imports](architecture/PROVIDERS.md#how-the-plan-is-built). Verify the export was built from the exact same files before attesting it. Repeat after changes.
@@ -380,7 +380,7 @@ Filter by **Repository** in a Git workspace, or **Source folder** in the Commerc
 
 [![Message topic expanded to show the Commerce publisher and two consumers](architecture/api-events.png)](architecture/api-events.png)
 
-Restart `depvoyage web` after upgrading. The catalog reads the existing index.
+In the Commerce sample select **Message topics** and filter for **Observed publisher**. Open the `commerce/shipment.dispatched` citation to verify its staging environment. Clear the filter to compare the declaration and observed consumer. Restart `depvoyage web` after upgrading and refresh your workspace.
 
 ### Find text in indexed files
 
@@ -611,11 +611,11 @@ The table covers the full source registry. The [generated MCP reference](https:/
 
 | MCP tool | Inputs | Result |
 |---|---|---|
-| `locate_code` | query, optional task, kind, mode and limit | Find files by HTTP method and path, topic or identifiers |
+| `locate_code` | query, optional task, kind, mode and limit | Locate code by route, topic or identifier. Use `task=auto` for stack frames, file locations and prose. `kind=functions` ranks individual methods |
 | `search_code` | query, optional strategy and limit | Ranked source pointers in an opt-in code index |
 | `file_history` | path, optional limit | Recent commits that changed a file or folder. Subjects appear only with `--code` |
 | `file_at` | path, revision_id, optional line and count | Bounded source lines at an indexed commit or file digest |
-| `find_symbol` | symbol, optional limit | Exact region names and candidate graph IDs |
+| `find_symbol` | symbol, optional limit | Exact region names, `Class#method` and candidate graph IDs |
 | `symbol_occurrences` | symbol, optional limit and versions | SCIP definitions, implementations and references from binary or JSON exports |
 | `references` | node, optional kind and mode | One-hop callers, implementations, consumers or all adjacent edges |
 | `reconcile` | node, optional mode, environment with max_age_seconds and optional as_of | Static, declared and observed evidence with [observation freshness](architecture/CONTEXT.md#check-observation-freshness) |
@@ -657,22 +657,25 @@ The equivalent CLI subcommands use the same names except `analyze_impact`, which
 
 ## Retrieve context for a particular change
 
+**Upgrading an index** Refresh existing workspaces with the same source, compiler, profile and retention flags. The new Spring extractor triggers a one-time refresh. Reimport matching optional artifacts, regenerate replicas and republish shared facts. The SQLite format remains 35. Restart clients to discover the additional compact tool.
+
 [Agent context guide](architecture/CONTEXT.md) covers pinned Git revisions, independent PR views, deployment investigations, source retrieval, provider enrichment and review evaluation. See the [Spring agent comparison](architecture/SHADOW.md) and [HTTP gateway](GATEWAY.md#streamable-http). A native example with no external services follows.
 
 ```sh
 work=$(mktemp -d)
 python3 -m depvoyage --db "$work/code.sqlite" index example --code
-python3 -m depvoyage --db "$work/code.sqlite" locate_code topic:order.cancelled
+python3 -m depvoyage --db "$work/code.sqlite" locate_code "who consumes topic:order.cancelled" --task auto --kind functions
+python3 -m depvoyage --db "$work/code.sqlite" locate_code "symbol:release_inventory" --task auto
 python3 -m depvoyage --db "$work/code.sqlite" search_code cancel_order
 python3 -m depvoyage --db "$work/code.sqlite" find_symbol release_inventory
 python3 -m depvoyage --db "$work/code.sqlite" references topic:order.cancelled --kind consumers
 ```
 
-**Agent workflows** [Select a pinned view](architecture/CONTEXT.md#named-views-and-rolling-deployments) per command or stdio session. In `locate_code`, use `--task review` to find endpoint and topic consumers, `--task incident` with `service:NAME` for reconciled evidence, or `--task discovery` for semantic fallback. [Run the evaluation tools](architecture/SHADOW.md#retrieval-and-capacity-experiments) before changing retrieval or capacity settings.
+**Agent workflows** [Select a pinned view](architecture/CONTEXT.md#named-views-and-rolling-deployments) per command or stdio session. In `locate_code`, use [automatic routing](architecture/CONTEXT.md#automatic-lookup) with `--task auto` to start from an unfamiliar question, `--task review` to find endpoint and topic consumers, `--task incident` with `service:NAME` for reconciled evidence, or `--task discovery` for semantic fallback. [Run the evaluation tools](architecture/SHADOW.md#retrieval-and-capacity-experiments) before changing retrieval or capacity settings.
 
-**Java calls** Import matching SCIP exports after indexing with `--git --code` and the Java grammar. Copy the `node` returned by `symbol_occurrences` into `references` or `explore_dependencies`. Only unambiguous Java invocation and enclosing method coordinates become calls. Method references, lambdas and unresolved targets can remain references. A reference can lead to a global symbol even when its definition is outside the visible checkouts.
+**Java calls** Use [a CI manifest](architecture/CONTEXT.md#refresh-compiler-exports-with-git) with `index --git --code --scip-manifest exports.json` or `python3 -m depvoyage.sync`. Install the Java grammar for direct method calls. Manual imports remain available. Copy the `node` returned by `symbol_occurrences` into `references` or `explore_dependencies`. Only unambiguous Java invocation and enclosing method coordinates become calls. Method references, lambdas and unresolved targets can remain references. A reference can lead to a global symbol even when its definition is outside the visible checkouts.
 
-**Review and traces** Add `--guards` to `python3 -m depvoyage.review` for simple comparison changes in retained code. Treat these as review prompts. For HTTP observations, `reconcile` labels unique visible whole-segment template matches. Check concrete citations before attributing a failure to a service.
+**Review and traces** Add `--guards` to `python3 -m depvoyage.review` for simple comparison changes in retained code. Use `--changed-lines-only --checkouts "$root"` to limit grading to changed lines and keep indirect impacts in the report. For HTTP observations, `reconcile` labels unique visible whole-segment template matches. Check concrete citations before attributing a failure to a service.
 
 **Source retention** The optional `--code` setting retains [supported source, configuration and schema files](architecture/CONTEXT.md#locate-code-and-request-small-slices) in SQLite and enables `file_at` for authorized readers. Keep it off for evidence-only deployments. Repeat indexing options during refreshes.
 
@@ -742,13 +745,13 @@ Direct dependency edges cover literal requirements, PEP 621 project dependencies
 - **Java** recognizes common Spring mapping annotations, KafkaListener, kafkaTemplate.send and selected restTemplate methods. **TypeScript** recognizes consumer.subscribe and producer.send with literal topic objects, fetch and axios verbs. **Go** recognizes http.Get, Post and PostForm. These syntax patterns do not resolve receiver types or overloads.
 - **Additional syntax patterns** include Python requests sessions and request methods, self.client, literal APIRouter prefixes, Flask blueprint routes, KafkaProducer and AIOKafkaConsumer. Python joins cover checkout/src layouts, explicit checkout.module.function imports and one level of function re-exports through __init__.py. Dynamic receivers, wildcard exports, mount prefixes and shadowed variables can produce missing or spurious matches.
 - **Messaging and clients** include RabbitListener, StreamBridge, named KafkaTemplate variables, restTemplate.exchange, axios objects in JS, MJS, TS and TSX, Go HandleFunc, NewRequest and selected kafka-go literals. Kotlin supports selected literal Spring annotations, client calls and publishers. These are syntax candidates. No Kotlin build or compiler runs.
-- **HTTP joins** require a matching method, route template and service host. Hosts resolve through the [service registry](architecture/ENTERPRISE.md#name-your-services), application names, folders and Kubernetes services. An ambiguous host stays unresolved. A Go handler without a method accepts any supported verb. Duplicate route declarations receive file-qualified identities. Check for aliases, ports, proxy rewrites and dynamic path parameters. Spring mappings include a single literal server.servlet.context-path in the module configuration.
+- **HTTP joins** require a matching method, route template and service host. Hosts resolve through the [service registry](architecture/ENTERPRISE.md#name-your-services), application names, folders and Kubernetes services. An ambiguous host stays unresolved. A Go handler without a method accepts any supported verb. Duplicate route declarations receive file-qualified identities. Check for aliases, ports, proxy rewrites and dynamic path parameters. Spring mappings include a literal `server.servlet.context-path` in module settings or a [uniquely matched shared file](architecture/CONTEXT.md#spring-service-identity).
 - **Coverage** includes parse failures, unsupported file counts and excluded folder names in unrestricted filesystem indexes. Git and restricted results omit aggregate skip counts. The index excludes build, dist and venv at every depth. Python impact reports unknown paths and symbols separately from parsing failures.
 - **gRPC** links Go clients to registered Go methods and selected JavaScript `addService` handlers through the fully qualified service and method. It uses checked-in `*_grpc.pb.go` constants and a root or nested `go.mod`. Protobuf service declarations add contract evidence. Dynamic dispatch and generated files missing from the checkout can leave gaps.
-- **Spring Feign** recognizes literal service names and optional paths on `@FeignClient` interfaces with supported verb mappings. A configured URL or dynamic host stays unresolved. A matching Spring service name and controller in the conventional Java layout can supply the handler. Bare verb annotations inherit the class route. Use `--springdoc` for [revision-bound generated contracts](architecture/CONTEXT.md#run-compatibility-checks-in-ci).
+- **Spring Feign** recognizes literal service names and optional paths on `@FeignClient` interfaces with supported verb mappings. An explicit URL takes priority. A simple property can supply the URL. Dynamic or conflicting settings can leave a client unresolved. A matching Spring service name and controller in the conventional Java layout can supply the handler. Bare verb annotations inherit the class route. Use `--springdoc` for [revision-bound generated contracts](architecture/CONTEXT.md#run-compatibility-checks-in-ci).
 - **Spring YAML** reads scalar topic and URL settings in `application.yml` and `application.yaml`. Use `--spring-profile qa` for a simple in-file selector and matching `application-qa.yml`, `.yaml` or `.properties` overrides. Environment overrides and compound selectors need verification.
 - **Maven and Avro** connect literal compile/runtime coordinates in `pom.xml` and identify named top-level records, field additions and bounded union, map and array types in `.avsc`. Parent builds, dependency management and runtime compatibility require external evidence. A package match can cross versions.
-- **Spring WebClient** matches a builder call with a literal URI or string field default to the HTTP verb, service name and normalized controller path. Runtime configuration and proxy rewrites may change the destination. [See the supported forms and limitations](architecture/PUBLIC_BENCHMARK.md#service-resolution).
+- **Spring WebClient** recognizes typed fields and selected builder, `baseUrl` and `WebClient.create` calls. An overridable field default is marked conditional. Runtime configuration and proxy rewrites may change the destination. [See the supported forms and limitations](architecture/PUBLIC_BENCHMARK.md#service-resolution).
 - **HTTP wrappers** with `--java` can connect a literal hostname and route from a URI getter to a wrapper using Spring RequestEntity and exchange. Explicit Spring RequestMapping verbs, Jakarta REST or JAX-RS resource methods and selected Go kit registrations can supply the handler. These are [inferred service links](architecture/PUBLIC_BENCHMARK.md#how-a-service-link-is-inferred).
 - **Commerce workflows** include Python imports called inside methods of top-level classes and, with `--typescript`, selected named Medusa SDK step and workflow calls. Dynamic dispatch and arbitrary factories remain unresolved.
 - **Kubernetes** follows literal workload addresses through TCP Service ports and selectors in conventional manifest folders. It uses static files only. See [deployment discovery](architecture/PUBLIC_BENCHMARK.md#deployment-discovery) for scope and exclusions.
@@ -759,7 +762,7 @@ Direct dependency edges cover literal requirements, PEP 621 project dependencies
 
 ### Add partner and runtime evidence
 
-Use a file ending in `.depvoyage.jsonl` with one JSON object per line. Use typed identifiers copied from a query. Supported relations are `declared_call`, `alias`, `implements`, `constraint`, `maps_to`, `requires`, `observed_call`, `owned_by`, `blocks` and `supports`. [Policy rules](architecture/PROVIDERS.md#business-capability-registry) are scoped to endpoint and capability. Observations require an environment and timezone-aware timestamp. Keep observation lines within 400 characters.
+Use a file ending in `.depvoyage.jsonl` with one JSON object per line. Use typed identifiers copied from a query. Supported relations are `declared_call`, `declared_publish`, `declared_consume`, `declared_read`, `declared_write`, `alias`, `implements`, `constraint`, `maps_to`, `requires`, `observed_call`, `observed_publish`, `observed_consume`, `observed_read`, `observed_write`, `owned_by`, `blocks` and `supports`. [Policy rules](architecture/PROVIDERS.md#business-capability-registry) are scoped to endpoint and capability. Observations require an environment and timezone-aware timestamp. Keep observation lines within 400 characters.
 
 ```json
 {"source":"field:Reservation.units","relation":"requires","target":"type:integer"}
@@ -770,6 +773,10 @@ To import an OTLP JSON export, write a new manifest in a trusted working directo
 ```sh
 python3 -m depvoyage.import_traces /path/to/export.json --environment staging > /path/to/checkouts/operations/observations.depvoyage.jsonl
 ```
+
+Add `--kafka-cluster east` to the converter or poller for [Kafka traffic](architecture/CONTEXT.md#reconcile-kafka-traffic) from one known cluster. Use `--kafka` for unqualified topics. In the dashboard, filter **Message topics** by role to distinguish code, declarations and observations.
+
+For SQL client spans, add `--sql-database shop` to either command. Set `database` on the relevant services, then run `depvoyage --db "$db" reconcile table:shop/sales.orders --environment staging --max_age_seconds 3600` to [compare reads and writes](architecture/CONTEXT.md#reconcile-database-access). The converter requires an explicit table attribute. It ignores query text.
 
 The converter keeps the latest HTTP client span per service, method and URL, drops query strings and fragments and ignores credential-bearing URLs. It skips explicitly different environments and uses the supplied environment for untagged resources. Review URL paths for sensitive values. Use a separate index per environment. Imported observations describe past traffic. No collector runs in the background.
 

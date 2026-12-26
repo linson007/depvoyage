@@ -12,16 +12,18 @@ from pathlib import Path
 
 from depvoyage import engine, incidents, releases
 from depvoyage.json_util import read_artifact
-from depvoyage.import_traces import observations
+from depvoyage.import_traces import cluster_name, database_name, observations, telemetry_options
 
 
 class TraceDirectory:
     """Cache reduced observations only. Read new or replaced exports on each poll."""
 
-    def __init__(self, directory, environment, max_age):
+    def __init__(self, directory, environment, max_age, *, kafka_cluster=None, sql_database=None):
         self.directory = directory
         self.environment = environment
         self.max_age = max_age
+        self.kafka_cluster = cluster_name(kafka_cluster) if kafka_cluster else kafka_cluster
+        self.sql_database = database_name(sql_database) if sql_database is not None else None
         self.cache = {}
 
     def snapshot(self, now):
@@ -34,13 +36,34 @@ class TraceDirectory:
                 raise ValueError("Rotate batch directory to fewer than 1001 files")
             info = path.stat()
             key = (path, info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns, info.st_size)
-            rows = self.cache.get(key)
-            if rows is None:
+            cached = self.cache.get(key)
+            if cached is None or not cached[0] <= now < cached[1]:
+                # A future sample must not eclipse the newest usable observation.
+                # Reconsider this batch when the earliest excluded span becomes current.
+                next_at = float("inf")
+
+                def accept(stamp):
+                    nonlocal next_at
+                    if stamp > now * 10**9:
+                        next_at = min(next_at, stamp / 10**9)
+                        return False
+                    return True
+
                 payload = json.loads(read_artifact(path))
-                rows = list(observations(payload, self.environment, strict=True))
-            current[key] = rows
-            for row in rows:
-                pair = row["source"], row["target"], row.get("method", "")
+                rows = list(
+                    observations(
+                        payload,
+                        self.environment,
+                        strict=True,
+                        kafka_cluster=self.kafka_cluster,
+                        sql_database=self.sql_database,
+                        accept_time=accept,
+                    )
+                )
+                cached = (now, next_at, rows)
+            current[key] = cached
+            for row in cached[2]:
+                pair = row["source"], row["target"], row["relation"], row.get("method", "")
                 stamp = datetime.fromisoformat(row["observed_at"]).timestamp()
                 if 0 <= now - stamp <= self.max_age and (pair not in latest or latest[pair][0] < stamp):
                     latest[pair] = (stamp, row)
@@ -108,6 +131,8 @@ def refresh(
     go=False,
     embeddings=False,
     code=False,
+    region_chunks=False,
+    scip_manifest=None,
     pins=(),
     profile=None,
     generated=None,
@@ -140,6 +165,8 @@ def refresh(
         go=go,
         embeddings=embeddings,
         code=code,
+        region_chunks=region_chunks,
+        scip_manifest=scip_manifest,
         pins=pins,
         profile=profile,
         generated=generated,
@@ -155,6 +182,7 @@ def main():
     parser.add_argument("root", type=Path)
     parser.add_argument("--db", required=True, type=Path)
     parser.add_argument("--traces", type=Path, help="Folder of atomically published OTLP JSON files")
+    telemetry_options(parser)
     parser.add_argument(
         "--incidents", type=Path, help="Folder of .incident.jsonl or .otlp.json trace and log batches"
     )
@@ -163,6 +191,9 @@ def main():
     parser.add_argument("--interval", type=int, default=60, help="Seconds between refreshes")
     parser.add_argument("--spring-profile")
     parser.add_argument("--springdoc", type=Path)
+    parser.add_argument(
+        "--scip-manifest", type=Path, help="Reload a revision-bound compiler manifest each refresh"
+    )
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--revision", action="append", default=[])
     source.add_argument("--deployments", type=Path, help="Reload a kubectl deployment list on each refresh")
@@ -172,6 +203,9 @@ def main():
         "--checkout", action="append", default=[], help="Pin only these deployment checkouts (repeatable)"
     )
     parser.add_argument("--code", action="store_true")
+    parser.add_argument(
+        "--region-chunks", action="store_true", help="Align retained chunks to named source regions"
+    )
     parser.add_argument("--semantic", action="store_true")
     parser.add_argument("--go", action="store_true")
     parser.add_argument("--java-modules", action="store_true")
@@ -183,13 +217,29 @@ def main():
         "--wal", action="store_true", help="Enable persistent WAL on a local database for concurrent readers"
     )
     args = parser.parse_args()
+    if args.region_chunks and not args.code:
+        parser.error("--region-chunks requires --code")
     if args.checkout and not args.namespace:
         parser.error("--checkout requires --namespace")
     if bool(args.namespace) != bool(args.deployments or args.kube_context):
         parser.error("Pair --namespace with --deployments or --kube-context")
     if bool(args.traces or args.incidents) != bool(args.environment) or min(args.interval, args.max_age) < 1:
         parser.error("Pair --traces or --incidents with --environment and use positive intervals")
-    traces = TraceDirectory(args.traces, args.environment, args.max_age) if args.traces else None
+    if args.kafka_cluster is not None and not args.traces:
+        parser.error("Kafka observations require --traces")
+    if args.sql_database is not None and not args.traces:
+        parser.error("Database observations require --traces")
+    traces = (
+        TraceDirectory(
+            args.traces,
+            args.environment,
+            args.max_age,
+            kafka_cluster=args.kafka_cluster,
+            sql_database=args.sql_database,
+        )
+        if args.traces
+        else None
+    )
     incident_dir = (
         IncidentDirectory(args.incidents, args.environment, args.max_age) if args.incidents else None
     )
@@ -228,6 +278,8 @@ def main():
                     go=args.go,
                     embeddings=args.semantic,
                     code=args.code,
+                    region_chunks=args.region_chunks,
+                    scip_manifest=args.scip_manifest,
                     pins=pins,
                     profile=args.spring_profile,
                     generated=args.springdoc,

@@ -1,6 +1,6 @@
 """Deterministic failure explanations from scoped observations and indexed code."""
 
-from depvoyage.correlation import correlate, history
+from depvoyage.correlation import correlate, history, http_key
 from depvoyage.flow import inspect_flow
 
 # Match complete error types only. Never use arbitrary messages or stack traces.
@@ -90,7 +90,7 @@ def code_context(db, links, failed):
     """Annotate at most ten matching call sites, always through the scoped view."""
     remaining = 10
     for link in links:
-        if link["url"] not in failed:
+        if http_key(link) not in failed:
             continue
         for caller in link["callers"]:
             if not caller["path"].endswith((".py", ".java", ".ts", ".go")) or not remaining:
@@ -170,8 +170,8 @@ GENERIC = {"server_error", "request_rejected"}
 def explain(db, facts, candidates, links, missing, truncated):
     """Indexes refer to the original evidence array, never a reordered copy."""
     spans = {f["span"]: i for i, f in enumerate(facts) if f["kind"] == "span"}
-    by_url = {entry["url"]: i for i, entry in enumerate(links)}
-    code_context(db, links, {facts[i].get("url") for i in candidates})
+    by_url = {http_key(entry): i for i, entry in enumerate(links)}
+    code_context(db, links, {http_key(facts[i]) for i in candidates})
     gaps = []
     if truncated:
         gaps.append("truncated_evidence")
@@ -226,7 +226,7 @@ def explain(db, facts, candidates, links, missing, truncated):
         ancestors = list(dict.fromkeys(facts[n]["service"] for n in chain[1:] if facts[n]["error"]))
         if ancestors:
             detail += " Failed ancestor services include " + ", ".join(ancestors) + "."
-        link = by_url.get(site.get("url"))
+        link = by_url.get(http_key(site))
         sources = correlate(db, site, links[link]["callers"] if link is not None else [])
         if any(s["deployment"] == "mismatch" for s in sources):
             check = "Index the deployed revision before attributing a code change. " + check
@@ -243,7 +243,7 @@ def explain(db, facts, candidates, links, missing, truncated):
                 cause=cause,
                 support=causes,
                 ancestry=chain,
-                reconciliation=by_url.get(site.get("url")),
+                reconciliation=link,
                 explanation=detail,
                 next_check=check,
             )

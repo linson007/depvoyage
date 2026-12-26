@@ -49,8 +49,8 @@ Service names come from Spring application names, checkout folders and Kubernete
 
 Only `name` and `path` are required. Paths are relative to the file. A repository can declare services only inside its own folder.
 
-- **Topics** join by name across all services until you set `kafka_cluster`. Set it wherever two clusters reuse a topic name.
-- **Tables** stay separate for each service until you set `database`. Services with the same value share tables.
+- **Topics** join by name across all services until you set `kafka_cluster`. Set it wherever two clusters reuse a topic name. Match it in [Kafka observation imports](CONTEXT.md#reconcile-kafka-traffic). Use the observed and declared topic roles in the dashboard to check the evidence.
+- **Tables** stay separate for each service until you set `database`. Services with the same value share tables. Match it to one known `db.namespace` for [SQL observation imports](CONTEXT.md#reconcile-database-access).
 - **Owners** come from this file, then CODEOWNERS and Backstage `catalog-info.yaml`.
 - **Environment** is an optional service label shown by `list_services`. Use deployment records to select revisions for an environment graph.
 
@@ -80,13 +80,15 @@ Copy the [publishing workflow](../examples/ci/publish-facts.yml) into each repos
 
 To publish a signed bundle outside CI, run `depvoyage-hub push orders.bundle --url https://hub.example/v1/bundles` with the file produced by `depvoyage-hub export`. Substitute your ingest endpoint and check the returned `status` before assuming the publication is current.
 
-Bundles leave out source text. Pass `--excerpts` to include the cited lines, or see [source search](#share-searchable-source). The hub compares commit timestamps. When timestamps tie, only the same revision or a direct child of the stored revision can update the graph automatically. Review other tied revisions before overriding the selection. To accept a rollback, run `depvoyage-hub ingest --replace`.
+Bundles omit source chunks by default and retain `.depvoyage.jsonl` evidence lines, including observed service and topic metadata. Keep sensitive values out of manifests. Pass `--excerpts` to include the other cited lines, or see [source search](#share-searchable-source). The hub compares commit timestamps. When timestamps tie, only the same revision or a direct child of the stored revision can update the graph automatically. Review other tied revisions before overriding the selection. To accept a rollback, run `depvoyage-hub ingest --replace`.
 
 No build system access? Run `python3 -m depvoyage.checkouts repos.json /srv/checkouts` to keep a set of approved clones up to date, then index that folder.
 
 ### Link shared libraries
 
-A change to library source reaches every service that depends on its package. For exact uses, import a [SCIP index](PROVIDERS.md) before `export`. Published symbols then join across repositories, whatever version each one uses.
+A change to library source reaches every service that depends on its package. For exact uses, import a [SCIP manifest](CONTEXT.md#refresh-compiler-exports-with-git) before `export`. Global symbols join by exact identity. Treat version-independent Maven matches as candidates. With source publication and the Java grammar, the query host rebuilds unambiguous Java invocation edges. Verify access separately for each checkout.
+
+Upgrade query hosts and publishers together before publishing the new Java, Kafka and database facts. Reindex each checkout and renew its exports. A shared configuration file can mount only controllers from its own signed repository. For a configuration repository maintained separately, verify service routing independently.
 
 ### Share searchable source
 

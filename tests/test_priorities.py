@@ -219,7 +219,11 @@ class Priorities(unittest.TestCase):
         version = self.commit("warehouse")
         artifact = self.root / "pinned.sqlite"
         quiet = "e" * 32
-        rows = [BASE, dict(WMS, http_status=504, revision=version), dict(BASE, trace=quiet, error=False)]
+        rows = [
+            BASE,
+            dict(WMS, http_status=504, revision=version),
+            dict(BASE, trace=quiet, error=False, service="warehouse", revision=version),
+        ]
 
         def update():
             data = "".join(json.dumps(r) + "\n" for r in rows).encode()
@@ -275,6 +279,12 @@ class Priorities(unittest.TestCase):
             ),
         ]
         self.assertFalse(benchmark_incidents.deployed(catalog, labels)["failures"])
+        both = [dict(r, service="warehouse", pair="same-release", prefix="warehouse/") for r in labels]
+        self.assertFalse(benchmark_incidents.deployed(catalog, both, paired_quiet=True)["failures"])
+        with self.assertRaisesRegex(ValueError, "Pair one"):
+            benchmark_incidents.deployed(catalog, [both[0], dict(both[1], view="other")], paired_quiet=True)
+        with self.assertRaisesRegex(ValueError, "version"):
+            benchmark_incidents.deployed(catalog, [dict(r, prefix="other/") for r in both], paired_quiet=True)
         with self.assertRaises(ValueError):
             benchmark_incidents.deployed(catalog, labels[:1])
         catalog.write_text(json.dumps({"blue": entry, "green": entry}))

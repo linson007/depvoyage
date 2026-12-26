@@ -78,7 +78,7 @@ def capture(db, stage, metadata, selection, version):
         review_service.capture(db, stage, metadata, True)
         db.execute("DELETE FROM previous_contracts")
         return []
-    review_service.capture(db, stage, metadata, False)
+    routes = review_service.capture(db, stage, metadata, False) or {}
     if not stage.changed and not stage.old:
         return []
     db.executemany("DELETE FROM previous_contracts WHERE path=?", ((p,) for p in stage.touched))
@@ -106,6 +106,7 @@ def capture(db, stage, metadata, selection, version):
                     quality="Stale",
                     callers=sites,
                     truncated=clipped,
+                    route_key=routes.get((path, target, line)) if rel == "handles" else None,
                 )
             )
     return saved
@@ -116,13 +117,22 @@ def save(db, saved):
     if not saved:
         return
     removed = {}
+    after = None
     for row in saved:
         path = row["path"]
+        key = row.pop("route_key", None)
         if db.execute("SELECT 1 FROM files WHERE path=? AND error IS NOT NULL", (path,)).fetchone():
             continue
         if not db.execute(
             "SELECT 1 FROM edges WHERE path=? AND rel=? AND dst=?", (path, row["relation"], row["target"])
         ).fetchone():
+            if key:
+                if after is None:
+                    from depvoyage import review
+
+                    after = review.route_sites(db)
+                if len(after.get(key, ())) == 1:
+                    continue
             removed.setdefault(path, []).append(row)
     db.executemany(
         "INSERT OR REPLACE INTO previous_contracts VALUES(?,?)",

@@ -2,7 +2,9 @@
 
 import json
 import re
+from collections import defaultdict
 from pathlib import Path
+from typing import NamedTuple
 from urllib.parse import urlsplit
 
 from depvoyage.languages import field, string, text
@@ -10,11 +12,9 @@ from depvoyage.languages import field, string, text
 HOST = re.compile(r"[a-z][a-z0-9-]*")
 
 
-def application(path, source, profile=None):
+def yaml_scalars(source, profile):
     """Read scalar paths in default and simple on-profile YAML documents only."""
     import yaml
-
-    from depvoyage.extractors import config, configured, destination, setting
 
     def flatten(node, prefix="", depth=0):
         if depth > 16 or not isinstance(node, yaml.MappingNode):
@@ -42,7 +42,13 @@ def application(path, source, profile=None):
             values.update(fields)
     except yaml.YAMLError as exc:
         raise ValueError("Invalid application YAML") from exc
-    for key, (value, line) in values.items():
+    return values
+
+
+def application(path, source, profile=None):
+    from depvoyage.extractors import config, configured, destination, setting
+
+    for key, (value, line) in yaml_scalars(source, profile).items():
         if key == "server.servlet.context-path" and re.fullmatch(r"/[\w./-]*", value):
             yield config(path, key), "context_path", value, line
         if key == "spring.application.name" and HOST.fullmatch(value):
@@ -56,6 +62,103 @@ def application(path, source, profile=None):
             yield config(path, key), "resolves_to", f"unresolved:{path}:{line}", line
 
 
+def shared_context(path, source, profile):
+    """Keep only servlet prefix evidence from a conventional native Config Server tree."""
+    service = Path(path).stem
+    selected = bool(profile and service.endswith("-" + profile))
+    if selected:
+        service = service[: -len(profile) - 1]
+    key = "server.servlet.context-path"
+    if path.endswith(".properties"):
+        settings = {}
+        for n, line in enumerate(source.split("\n"), 1):
+            match = re.fullmatch(r"\s*server\.servlet\.context-path\s*[:=]\s*(.*?)\s*", line)
+            if match:
+                settings[key] = match[1], n
+    else:
+        settings = yaml_scalars(source, profile)
+    if key in settings and HOST.fullmatch(service):
+        value, line = settings[key]
+        target = "context:" + value if re.fullmatch(r"/[\w./-]*", value) else f"unresolved:{path}:{line}"
+        yield "service:" + service, "cloud_profile_context" if selected else "cloud_context", target, line
+
+
+class Mount(NamedTuple):
+    prefix: str
+    sites: tuple
+
+
+def mounts(db):
+    """A name must identify exactly one application and one matching context file.
+
+    Keep local declarations intact. Only service-qualified joins use a remote prefix.
+    A null mount blocks the join when the selected settings disagree or are unresolved.
+    """
+    remote = defaultdict(list)
+    for path, name, rel, target, line in db.execute(
+        "SELECT path,src,rel,dst,line FROM edges WHERE rel IN ('cloud_context','cloud_profile_context')"
+    ):
+        remote[name].append((path, line, rel, target))
+    if not remote:
+        return {}
+    apps = defaultdict(lambda: defaultdict(list))
+    identities = defaultdict(set)
+    local = defaultdict(set)
+    for path, rel, dst, line in db.execute(
+        "SELECT path,rel,dst,line FROM edges WHERE rel IN ('application_name','context_path')"
+    ):
+        module, sep, _ = path.rpartition("src/main/resources/")
+        if sep:
+            if rel == "application_name":
+                apps[dst][module].append((path, line))
+                identities[module].add(dst)
+            else:
+                local[module].add(dst)
+    result = {}
+    independent_publishers = db.execute("SELECT value FROM metadata WHERE key='mode'").fetchone() == ("hub",)
+    for name, options in remote.items():
+        for module, names in apps[name].items():
+            # In a shared graph a publisher cannot mount another repository's controllers.
+            own = [
+                r
+                for r in options
+                if not independent_publishers or r[0].partition("/")[0] == module.partition("/")[0]
+            ]
+            if not own:
+                continue
+            selected = [r for r in own if r[2] == "cloud_profile_context"] or own
+            if len(apps[name]) != 1 or len(identities[module]) != 1 or len(selected) != 1:
+                result[module] = None
+                continue
+            path, line, _, target = selected[0]
+            prefix = target.removeprefix("context:")
+            if not target.startswith("context:") or (local[module] and local[module] != {prefix}):
+                result[module] = None
+                continue
+            result[module] = Mount("" if local[module] else prefix.rstrip("/"), ((path, line), min(names)))
+    return result
+
+
+def record_mount(db, path, key, mount, role="spring_proof"):
+    """Derived bindings are rebuilt locally, including on replicas."""
+    db.executemany(
+        "INSERT INTO bindings VALUES(?,?,?,?,?)",
+        ((path, config, role, key, line) for config, line in mount.sites),
+    )
+
+
+def proof(db, path, key, relation):
+    return [
+        dict(path=site, line=line, digest=digest)
+        for site, line, digest in db.execute(
+            """SELECT DISTINCT b.symbol,b.line,f.digest FROM bindings b JOIN files f ON f.path=b.symbol
+               WHERE b.path=? AND b.node=? AND b.role=?
+               ORDER BY b.symbol,b.line""",
+            (path, key, "spring_proof" if relation == "spring_handler" else "spring_client_proof"),
+        )
+    ]
+
+
 def endpoint(verb, host, route):
     path = re.sub(r"\{[A-Za-z_]\w*\}", "{}", route)
     if not re.fullmatch(r"/[\w./{}-]*", path) or "{" in path.replace("{}", ""):
@@ -63,14 +166,58 @@ def endpoint(verb, host, route):
     return f"service-http:{verb} {host}{path}"
 
 
-def webclient(node):
+def client_target(path, scope, verb, value, line, ports):
+    """Keep the key for deferred lookup, and service-qualify an explicit URL."""
+    from depvoyage.extractors import http_target
+
+    target = http_target(path, scope, verb, value, line, ports)
+    if not target or target.startswith("config:"):
+        return target or ""
+    url = urlsplit(target[4:])
+    return endpoint(verb, url.netloc.lower(), url.path or "/") or ""
+
+
+def setter_default(expr, defaults, resolver):
+    """Expose a literal WebClient field initializer only when a lone setter can override it."""
+    if expr.type != "binary_expression" or text(field(expr, "operator")) != "+":
+        return None
+    name = text(field(expr, "left")).removeprefix("this.")
+    suffix = string(field(expr, "right"))
+    default = defaults.get(name)
+    writes = resolver.writes.get((None, name), [])
+    if not default or suffix is None or len(writes) != 2 or default not in writes:
+        return None
+    other = next(v for v in writes if v != default)
+    if not other or other.type != "identifier" or other.parent.type != "assignment_expression":
+        return None
+    if text(field(other.parent, "left")) != "this." + name:
+        return None
+    method = other.parent
+    while method and method.type != "method_declaration":
+        if method.type in ("constructor_declaration", "class_declaration"):
+            return None
+        method = method.parent
+    if not method or text(field(method, "name")) != "set" + name[:1].upper() + name[1:]:
+        return None
+    params = field(method, "parameters").named_children
+    if len(params) == 1 and text(field(params[0], "name")) == text(other):
+        return string(default) + suffix, default.start_point.row + 1
+
+
+def webclient(node, resolver):
+    evaluate = resolver.evaluate
     if text(field(node, "name")) != "uri":
         return
     call = field(node, "object")
     if not call or call.type != "method_invocation":
         return
-    chain = re.fullmatch(r"(\w+)\.build\(\)\.(get|post|put|patch|delete)\(\)", re.sub(r"\s+", "", text(call)))
-    if not chain:
+    verb = text(field(call, "name")).upper()
+    if verb not in ("GET", "POST", "PUT", "PATCH", "DELETE"):
+        return
+    client = field(call, "object")
+    builder = text(field(client, "name")) == "build" if client else False
+    receiver = field(client, "object") if builder else client
+    if not receiver:
         return
     method = None
     cls = node.parent
@@ -90,7 +237,7 @@ def webclient(node):
         elif child.type == "assignment_expression":
             shadowed.add(text(field(child, "left")).removeprefix("this."))
         pending.extend(child.named_children)
-    builders = set()
+    fields = set()
     defaults = {}
     for decl in field(cls, "body").named_children:
         if decl.type != "field_declaration":
@@ -102,33 +249,36 @@ def webclient(node):
             name = text(field(var, "name"))
             if name in shadowed:
                 continue
-            if typ == "WebClient.Builder":
-                builders.add(name)
-            elif typ == "String":
-                defaults[name] = string(field(var, "value"))
+            if typ == ("WebClient.Builder" if builder else "WebClient"):
+                fields.add(name)
+            elif typ == "String" and string(field(var, "value")):
+                defaults[name] = field(var, "value")
     args = field(node, "arguments").named_children
-    if chain[1] not in builders or not args:
+    if not args:
         return
-    value = string(args[0])
-    if args[0].type == "binary_expression" and text(field(args[0], "operator")) == "+":
-        base = defaults.get(text(field(args[0], "left")))
-        suffix = string(field(args[0], "right"))
-        if base and suffix:
-            value = base + suffix
-    if not value:
+    value = evaluate(args[0])
+    default_line = None
+    if fallback := setter_default(args[0], defaults, resolver):
+        value, default_line = fallback
+    if receiver.type == "method_invocation":
+        factory = text(field(receiver, "object")).removeprefix("this.")
+        if builder:
+            if text(field(receiver, "name")) != "baseUrl" or factory not in fields | {"WebClient.builder()"}:
+                return
+        elif factory != "WebClient" or text(field(receiver, "name")) != "create":
+            return
+        bases = field(receiver, "arguments").named_children
+        if len(bases) == 1 and value and value.startswith("/") and not value.startswith("//"):
+            base = evaluate(bases[0])
+            value = base.rstrip("/") + value if base else None
+    elif text(receiver).removeprefix("this.") not in fields:
         return
-    try:
-        url = urlsplit(value)
-    except ValueError:
-        return
-    if url.scheme in ("http", "https") and HOST.fullmatch(url.netloc):
-        target = endpoint(chain[2].upper(), url.netloc, url.path)
-        if target:
-            yield target, field(node, "name").start_point.row + 1
+    yield verb, value, field(node, "name").start_point.row + 1, default_line
 
 
 def resolve(db):
     db.execute("DELETE FROM edges WHERE rel='spring_handler'")
+    db.execute("DELETE FROM bindings WHERE role IN ('spring_proof','spring_lookup')")
     apps = {}
     for path, dst in db.execute("SELECT path,dst FROM edges WHERE rel='application_name'"):
         module = path.rsplit("src/main/resources/", 1)[0]
@@ -151,7 +301,9 @@ def resolve(db):
             return len(declared[host]) == 1 and module.startswith(next(iter(declared[host])))
         return len(claimed[host]) == 1
 
+    mounted = mounts(db)
     edges = []
+    proofs = set()
     for path, src, dst, line in db.execute(
         "SELECT path,src,dst,line FROM edges WHERE rel='handles' AND (dst LIKE 'route:%' OR dst LIKE 'scoped-route:%')"
     ):
@@ -162,13 +314,26 @@ def resolve(db):
         verb, _, route = dst.partition(":")[2].partition(" ")
         if dst.startswith("scoped-route:"):
             route = route.partition(" ")[2]
+        if module in mounted:
+            if not mounted[module]:
+                continue
+            route = mounted[module].prefix + route
         key = endpoint(verb, next(iter(hosts)), route)
         if key:
             edges.append((path, key, "spring_handler", src, line))
+            if module in mounted and (path, key) not in proofs:
+                from depvoyage.context import endpoint_key
+
+                proofs.add((path, key))
+                record_mount(db, path, key, mounted[module])
+                db.execute(
+                    "INSERT INTO bindings VALUES(?,?,?,?,?)",
+                    (path, endpoint_key(key, "spring_handler"), "spring_lookup", key, line),
+                )
     db.executemany("INSERT INTO edges VALUES(?,?,?,?,?)", edges)
 
 
-def feign(node, verb, value):
+def feign(node, verb, value, path, scope, line, ports):
     """None means a server mapping. Empty means an unresolved client."""
     parent = node.parent.parent
     if not parent or parent.type != "interface_declaration":
@@ -188,9 +353,20 @@ def feign(node, verb, value):
                     opts["value"] = string(arg)
             host = opts.get("name", opts.get("value"))
             prefix = opts.get("path", "")
-            if "url" in opts or not host or not HOST.fullmatch(host) or prefix is None or value is None:
+            if prefix is None or value is None or "$" in prefix + value:
                 return ""
-            return endpoint(verb, host, "/" + (prefix.strip("/") + "/" + value.lstrip("/")).lstrip("/")) or ""
+            route = prefix.rstrip("/") + "/" + value.lstrip("/") if value else prefix
+            route = "/" + route.lstrip("/")
+            if "url" in opts:
+                address = opts["url"]
+                return (
+                    client_target(path, scope, verb, address.rstrip("/") + route, line, ports)
+                    if address
+                    else ""
+                )
+            if not host or not HOST.fullmatch(host):
+                return ""
+            return endpoint(verb, host, route) or ""
     return None
 
 

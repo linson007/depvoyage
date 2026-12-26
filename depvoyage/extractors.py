@@ -16,6 +16,7 @@ from depvoyage.packages import MANIFESTS, dependencies
 from depvoyage.json_util import unique
 from depvoyage.py_links import bindings, local_versions, resolved_loops
 from depvoyage.regions import python_regions
+from depvoyage.relations import OBSERVATIONS
 
 VERBS = {"post", "put", "delete", "get", "patch"}
 
@@ -506,8 +507,9 @@ def http_target(path, scope, verb, value, line, ports):
         return None if values.UNKNOWN in host else endpoint(re.sub(r"[?#].*", "", value))
     if ports is not None:
         suffix = re.sub(r"[?#].*", "", value[match.end() :])
-        if default is not None and not values.remote(default):
-            default = None
+        if default is not None:
+            safe = endpoint(default) if values.remote(default) else None
+            default = safe[4:] if safe else None
         ports.append((json.dumps([verb, match[1], suffix, default]), "svc_url", scope, line))
     return None if match.end() < len(value) or match[1].startswith("@") else config(path, match[1])
 
@@ -585,6 +587,29 @@ def properties(path, source, profile=None):
 
 
 HTTP_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE", "CONNECT")
+KAFKA_TOPIC = re.compile(r"(?!\.{1,2}$)[A-Za-z0-9._-]{1,249}")
+KAFKA_CLUSTER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+
+
+def valid_topic(target):
+    cluster, sep, name = target.removeprefix("topic:").partition("/")
+    return target.startswith("topic:") and (
+        (KAFKA_CLUSTER.fullmatch(cluster) and KAFKA_TOPIC.fullmatch(name))
+        if sep
+        else KAFKA_TOPIC.fullmatch(cluster)
+    )
+
+
+def valid_table(target):
+    """Accept only qualified database identities and canonical, simple table names."""
+    database, sep, name = target.removeprefix("table:").partition("/")
+    return (
+        target.startswith("table:")
+        and sep
+        and services.NAME.fullmatch(database)
+        and name == name.lower()
+        and re.fullmatch(r"[\w$]+(?:\.[\w$]+)*", name)
+    )
 
 
 def manifest(path, source):
@@ -606,6 +631,14 @@ def manifest(path, source):
             "alias",
             "observed_call",
             "declared_call",
+            "observed_publish",
+            "observed_consume",
+            "declared_publish",
+            "declared_consume",
+            "observed_read",
+            "observed_write",
+            "declared_read",
+            "declared_write",
             "requires",
             "constraint",
             "maps_to",
@@ -620,7 +653,7 @@ def manifest(path, source):
             and (row["method"] not in HTTP_METHODS or len(line) > 400)
         ):
             raise ValueError("Expected an HTTP method and a bounded manifest line")
-        if rel == "observed_call":
+        if rel in OBSERVATIONS:
             if len(line) > 400:
                 raise ValueError("Observation exceeds excerpt limit")
             stamp = row.get("observed_at")
@@ -637,6 +670,22 @@ def manifest(path, source):
                 raise ValueError("Expected a typed identifier")
             if node.startswith("url:") and endpoint(node[4:]) != node:
                 raise ValueError("Use canonical URLs")
+        if rel.endswith(("_publish", "_consume")) and (
+            not re.fullmatch(r"service:[\w./-]+", src) or not valid_topic(dst) or "method" in row
+        ):
+            raise ValueError("Messaging evidence requires a service and a topic without an HTTP method")
+        if rel.endswith(("_read", "_write")) and (
+            not re.fullmatch(r"service:[\w./-]+", src) or not valid_table(dst) or "method" in row
+        ):
+            raise ValueError(
+                "Database evidence requires a service and table:database/name without an HTTP method"
+            )
+        if rel.endswith(("_read", "_write", "_publish", "_consume")):
+            allowed = {"source", "relation", "target"}
+            if rel in OBSERVATIONS:
+                allowed.update(("observed_at", "environment"))
+            if row.keys() - allowed:
+                raise ValueError("Keep only the interface identity and observation metadata")
         if rel in ("blocks", "supports"):
             conditions = row.get("conditions", [])
             if (
@@ -817,9 +866,19 @@ REGISTRY = {
 
 
 PROFILE_FILE = re.compile(r"application-([\w-]+)\.(yml|yaml|properties)")
+SHARED_SPRING = re.compile(r"(?:^|/)src/main/resources/shared/([a-z][a-z0-9-]*)\.(?:ya?ml|properties)$")
+
+
+def cloud_context(path, source, profile=None):
+    from depvoyage.spring_links import shared_context
+
+    return shared_context(path, source, profile)
 
 
 def handler(path):
+    if path.endswith((".yml", ".yaml", ".properties")) and SHARED_SPRING.search(path):
+        if Path(path).name not in REGISTRY and not PROFILE_FILE.fullmatch(Path(path).name):
+            return cloud_context
     if path.endswith((".yml", ".yaml")) and deployment.manifest(path) and Path(path).name not in REGISTRY:
         return deployment.read
     if path.endswith((".yml", ".yaml", ".properties")) and PROFILE_FILE.fullmatch(Path(path).name):
@@ -863,6 +922,8 @@ def supported(path):
 
 def extract(path, source, regions=None, ports=None, flows=None, *, profile=None, route_hints=None):
     fn = handler(path)
+    if fn is cloud_context:
+        return list(fn(path, source, profile))
     if fn in (spring_application, properties):
         selected = PROFILE_FILE.fullmatch(Path(path).name)
         if selected and selected[1] != profile:

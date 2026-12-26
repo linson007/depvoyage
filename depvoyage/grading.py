@@ -110,10 +110,10 @@ def score(base, head, items, config):
         try:
             include = config.get("include_source") is True
             payload = {
+                "intent": config.get("intent", ""),
                 "candidate": item,
                 "base": evidence(base, item, "base", include),
                 "head": evidence(head, item, "head", include),
-                "intent": config.get("intent", ""),
             }
             if config.get("include_neighbors") is True:
                 payload["possible_head_matches"] = context.review_neighbors(head, item)

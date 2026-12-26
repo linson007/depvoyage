@@ -21,6 +21,10 @@ _DEFAULT = (
 DIRECTORY = Path(os.environ.get("DEPVOYAGE_CACHE", _DEFAULT)) / "minilm"
 
 
+class Unavailable(ValueError):
+    """The local runtime or offline artifacts are missing."""
+
+
 def artifacts(download=False):
     for key, digest in FILES.items():
         path = DIRECTORY / Path(key).name
@@ -54,7 +58,7 @@ def model():
         session = ort.InferenceSession(weights, sess_options=options, providers=["CPUExecutionProvider"])
         return np, tokenizer, session
     except (ImportError, OSError) as exc:
-        raise ValueError(
+        raise Unavailable(
             "Install requirements/semantic.txt and run python -m depvoyage.semantic fetch"
         ) from exc
 
@@ -73,6 +77,20 @@ def encode(texts):
     hidden = session.run(["last_hidden_state"], inputs)[0]
     pooled = (hidden * inputs["attention_mask"][:, :, None]).sum(axis=1)
     return (pooled / np.maximum(np.linalg.norm(pooled, axis=1, keepdims=True), 1e-9)).astype("<f4")
+
+
+def scored(rows, query):
+    """Score a visible SQLite cursor exactly, retaining at most one batch of vectors."""
+    np, _, _ = model()
+    query = np.asarray(query, dtype="<f4")
+    while batch := rows.fetchmany(1024):
+        if any(len(row[-1]) != query.size * 4 for row in batch):
+            raise ValueError("Incompatible semantic vector. Rebuild the index with --semantic.")
+        data = b"".join(row[-1] for row in batch)
+        vectors = np.frombuffer(data, dtype="<f4").reshape(len(batch), query.size)
+        # Avoid dispatching thousands of tiny dot products or starting a BLAS thread pool.
+        for row, score in zip(batch, np.einsum("ij,j->i", vectors, query)):
+            yield float(score), row[:-1]
 
 
 def labels(src, rel, dst):
@@ -115,37 +133,23 @@ def build(db):
 def discover(db, intent):
     if not db.execute("SELECT 1 FROM concepts WHERE vector IS NOT NULL LIMIT 1").fetchone():
         raise ValueError("No visible semantic vectors. Index with --semantic first.")
-    np, _, _ = model()
     query = encode([intent])[0]
     rows = db.execute("""SELECT node,label,path,line,digest,vector FROM concepts JOIN files USING(path)
                          WHERE vector IS NOT NULL ORDER BY node,path""")
     best = []
-    while True:
-        batch = rows.fetchmany(512)
-        if not batch:
-            break
-        vectors = np.stack([np.frombuffer(row[-1], dtype="<f4") for row in batch])
-        for row, score in zip(batch, vectors @ query):
-            node, label, path, line, digest, _ = row
-            if score < 0.25:
+    for score, (node, label, path, line, digest) in scored(rows, query):
+        if score < 0.25:
+            continue
+        previous = next((match for match in best if match["node"] == node), None)
+        if previous:
+            if previous["score"] >= score:
                 continue
-            previous = next((match for match in best if match["node"] == node), None)
-            if previous:
-                if previous["score"] >= float(score):
-                    continue
-                best.remove(previous)
-            best.append(
-                {
-                    "node": node,
-                    "label": label,
-                    "score": float(score),
-                    "path": path,
-                    "line": line,
-                    "digest": digest,
-                }
-            )
-            best.sort(key=lambda hit: (-hit["score"], hit["node"]))
-            del best[5:]
+            best.remove(previous)
+        best.append(
+            {"node": node, "label": label, "score": score, "path": path, "line": line, "digest": digest}
+        )
+        best.sort(key=lambda hit: (-hit["score"], hit["node"]))
+        del best[5:]
     for hit in best:
         hit["score"] = round(hit["score"], 4)
     return {

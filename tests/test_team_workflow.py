@@ -234,7 +234,8 @@ class TeamWorkflow(unittest.TestCase):
         )
         listing, guide, symbols, rejected = map(json.loads, output.splitlines())
         names = {t["name"] for t in listing["result"]["tools"]}
-        self.assertEqual(len(names), 11)
+        self.assertEqual(len(names), 12)
+        self.assertIn("locate_code", names)
         self.assertIn("review_change", names)
         self.assertIn("impact_summary", names)
         self.assertNotIn("find_symbol", names)

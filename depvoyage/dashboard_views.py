@@ -28,13 +28,20 @@ def file_review(db, path, offset=0, line=1, digest=None):
     gaps = db.execute("SELECT total FROM call_gaps WHERE path=?", (path,)).fetchone()
     info["compiler_gaps"] = gaps[0] if gaps else 0
     source = None
+    excerpt = None
     if info["source_available"]:
         source = graph.run(db, "file_at", path=path, revision_id=info["digest"], line=line, count=25)
+    elif path.endswith(".depvoyage.jsonl") and not info["error"]:
+        try:
+            excerpt = graph.get_evidence(db, path, line, info["digest"])["untrusted_excerpt"]
+        except ValueError:
+            pass  # A manifest can contain uncited lines.
     return {
         "file": info,
         "companions": insights.companions(db, path),
         "symbols": insights.list_symbols(db, path=path, limit=12),
         "source": source,
+        "manifest_excerpt": excerpt,
         "history": graph.run(db, "file_history", path=path, limit=5),
         "impact": graph.run(db, "impact_summary", path=path, offset=offset, limit=10),
     }

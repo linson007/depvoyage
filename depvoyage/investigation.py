@@ -3,7 +3,7 @@
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
-from depvoyage.correlation import correlate
+from depvoyage.correlation import correlate, http_key
 from depvoyage.incidents import diagnose_incident
 from depvoyage.root_cause import GENERIC, REASONS, statement_context
 
@@ -134,13 +134,13 @@ def _walk(db, report, finding):
     from depvoyage.graph import code_slice
 
     facts = report["evidence"]
-    links = {link["url"]: link["callers"] for link in report["reconciliation"]}
+    links = {http_key(link): link["callers"] for link in report["reconciliation"]}
     hops = []
     remaining = 3
     limited = len(finding["ancestry"]) > 10
     for index in finding["ancestry"][:10]:
         event = facts[index]
-        callers = links.get(event.get("url"), [])
+        callers = links.get(http_key(event), [])
         sources = finding["sources"] if index == finding["site"] else correlate(db, event, callers)
         hop = dict(event=event, sources=sources, dependencies=[])
         hops.append(hop)

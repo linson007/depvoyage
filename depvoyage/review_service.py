@@ -24,21 +24,30 @@ def capture(db, stage, metadata, reset):
     from depvoyage import review
 
     remaining = 2000
+    routes = None
     for path in sorted(stage.touched)[:100]:
         stage.job.check()
         row = db.execute("SELECT digest,error FROM files WHERE path=?", (path,)).fetchone()
         facts = review.facts(db, path)
         if len(facts) > remaining:
             continue
+        if routes is None and any(rel == "handles" for _, rel, _ in facts):
+            routes = review.unique_routes(db, set(stage.touched))
         body = dict(
             generation=metadata.get("generation"),
             indexed_at=metadata.get("refreshed_at"),
             digest=row[0] if row else None,
             error=bool(row and row[1]),
             facts=[[*key, line] for key, line in facts.items()],
+            routes=[
+                [target, line, routes[path, target, line]]
+                for (_, rel, target), line in facts.items()
+                if rel == "handles" and routes and (path, target, line) in routes
+            ],
         )
         db.execute("INSERT INTO review_baseline VALUES(?,?)", (path, json.dumps(body)))
         remaining -= len(facts)
+    return routes
 
 
 def differences(path, before, after, base_digest, head_digest):
@@ -81,6 +90,7 @@ def compare_saved(db, result):
     )
     changes, missing = [], []
     baseline = None
+    routes = {}
     for path in result["paths"]:
         row = available and db.execute("SELECT body FROM review_baseline WHERE path=?", (path,)).fetchone()
         current = db.execute("SELECT digest,error FROM files WHERE path=?", (path,)).fetchone()
@@ -93,13 +103,17 @@ def compare_saved(db, result):
             continue
         baseline = {k: old[k] for k in ("generation", "indexed_at")}
         before = {(a, r, b): n for a, r, b, n in old["facts"]}
+        routes.update({(path, dst, n): key for dst, n, key in old.get("routes", [])})
         changes.extend(
             differences(path, before, review.facts(db, path), old["digest"], current and current[0])
         )
-    result.update(changes=changes[:200], uncompared_paths=missing, comparison_baseline=baseline)
+    moves = review.reconcile_routes(routes, db, changes)
+    result.update(
+        changes=changes[:200], route_moves=moves[:200], uncompared_paths=missing, comparison_baseline=baseline
+    )
     if missing or not baseline:
         result["gaps"].append("baseline_unavailable")
-    if len(changes) > 200:
+    if len(changes) > 200 or len(moves) > 200:
         result["gaps"].append("changes_truncated")
 
 

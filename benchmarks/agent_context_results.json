@@ -1,0 +1,1255 @@
+{
+  "date": "2026-12-26",
+  "scope": "Local development replays on public Java snapshots and synthetic controls. No independently labeled reviews or production incidents.",
+  "environment": {
+    "python": "3.13.7",
+    "semantic": "pinned MiniLM",
+    "scip-java": "0.12.3",
+    "maven": "3.9.16",
+    "jdk": "21.0.7"
+  },
+  "service_links": {
+    "label": "Quoted service names in production Java source, following java_cases_results.json. Test sources can produce extra links.",
+    "projects": [
+      {
+        "repository": "https://github.com/FudanSELab/train-ticket",
+        "pattern": "ts-[a-z0-9-]+-service",
+        "previous_matched": 85,
+        "revision": "313886e99befb94be6cd45f085c98e0019f59829",
+        "files": 878,
+        "parse_errors": 9,
+        "index_seconds": 3.5,
+        "expected": 90,
+        "found": 91,
+        "matched": 89,
+        "missed": [
+          [
+            "ts-wait-order-service",
+            "ts-preserve-service"
+          ]
+        ],
+        "extra": [
+          [
+            "ts-preserve-other-service",
+            "ts-notification-service"
+          ],
+          [
+            "ts-preserve-service",
+            "ts-notification-service"
+          ]
+        ],
+        "unresolved_calls": 48
+      },
+      {
+        "repository": "https://github.com/macrozheng/mall-swarm",
+        "pattern": "mall-[a-z-]+",
+        "previous_matched": 5,
+        "revision": "04c442fe318356bae4445a109dde7af297ce1e84",
+        "files": 581,
+        "parse_errors": 0,
+        "index_seconds": 3.2,
+        "expected": 5,
+        "found": 5,
+        "matched": 5,
+        "missed": [],
+        "extra": [],
+        "unresolved_calls": 0
+      },
+      {
+        "repository": "https://github.com/sqshq/piggymetrics",
+        "pattern": "[a-z]+-service",
+        "previous_matched": 0,
+        "revision": "6bb2cf9ddbca980b664d3edbb6ff775d75369278",
+        "files": 147,
+        "parse_errors": 1,
+        "index_seconds": 0.2,
+        "expected": 6,
+        "found": 3,
+        "matched": 3,
+        "missed": [
+          [
+            "auth-service",
+            "account-service"
+          ],
+          [
+            "auth-service",
+            "notification-service"
+          ],
+          [
+            "auth-service",
+            "statistics-service"
+          ]
+        ],
+        "extra": [],
+        "unresolved_calls": 3
+      }
+    ]
+  },
+  "spring_routes": {
+    "repository": "https://github.com/spring-petclinic/spring-petclinic-microservices",
+    "revision": "d7f2bb11fb82f8d9de7ce894f920fa8ca5dfda63",
+    "fixture": "spring_shadow.json",
+    "files": 149,
+    "parse_errors": 0,
+    "retrieval": [
+      {
+        "system": "auto",
+        "task": "localization",
+        "count": 5,
+        "files@5": {
+          "hits": 4,
+          "total": 4
+        },
+        "files_recall@5": 1.0,
+        "any_files@5": {
+          "hits": 4,
+          "total": 4
+        },
+        "exact_files@5": {
+          "hits": 5,
+          "total": 5
+        },
+        "files_abstentions": {
+          "hits": 1,
+          "total": 1
+        },
+        "function_sites@5": {
+          "hits": 4,
+          "total": 4
+        },
+        "function_sites_recall@5": 1.0,
+        "any_function_sites@5": {
+          "hits": 4,
+          "total": 4
+        },
+        "exact_function_sites@5": {
+          "hits": 5,
+          "total": 5
+        },
+        "function_sites_abstentions": {
+          "hits": 1,
+          "total": 1
+        },
+        "latency_ms": 2.08781,
+        "truncated_queries": 0
+      },
+      {
+        "system": "auto-functions",
+        "task": "localization",
+        "count": 5,
+        "files@5": {
+          "hits": 4,
+          "total": 4
+        },
+        "files_recall@5": 1.0,
+        "any_files@5": {
+          "hits": 4,
+          "total": 4
+        },
+        "exact_files@5": {
+          "hits": 5,
+          "total": 5
+        },
+        "files_abstentions": {
+          "hits": 1,
+          "total": 1
+        },
+        "function_sites@5": {
+          "hits": 4,
+          "total": 4
+        },
+        "function_sites_recall@5": 1.0,
+        "any_function_sites@5": {
+          "hits": 4,
+          "total": 4
+        },
+        "exact_function_sites@5": {
+          "hits": 5,
+          "total": 5
+        },
+        "function_sites_abstentions": {
+          "hits": 1,
+          "total": 1
+        },
+        "latency_ms": 0.38318,
+        "truncated_queries": 0
+      },
+      {
+        "system": "bm25",
+        "task": "localization",
+        "count": 5,
+        "files@5": {
+          "hits": 2,
+          "total": 4
+        },
+        "files_recall@5": 0.75,
+        "any_files@5": {
+          "hits": 4,
+          "total": 4
+        },
+        "exact_files@5": {
+          "hits": 0,
+          "total": 5
+        },
+        "files_abstentions": {
+          "hits": 0,
+          "total": 1
+        },
+        "function_sites@5": {
+          "hits": 3,
+          "total": 4
+        },
+        "function_sites_recall@5": 0.75,
+        "any_function_sites@5": {
+          "hits": 3,
+          "total": 4
+        },
+        "exact_function_sites@5": {
+          "hits": 0,
+          "total": 5
+        },
+        "function_sites_abstentions": {
+          "hits": 0,
+          "total": 1
+        },
+        "latency_ms": 11.71442,
+        "truncated_queries": 5
+      },
+      {
+        "system": "guided",
+        "task": "localization",
+        "count": 5,
+        "files@5": {
+          "hits": 4,
+          "total": 4
+        },
+        "files_recall@5": 1.0,
+        "any_files@5": {
+          "hits": 4,
+          "total": 4
+        },
+        "exact_files@5": {
+          "hits": 5,
+          "total": 5
+        },
+        "files_abstentions": {
+          "hits": 1,
+          "total": 1
+        },
+        "function_sites@5": {
+          "hits": 4,
+          "total": 4
+        },
+        "function_sites_recall@5": 1.0,
+        "any_function_sites@5": {
+          "hits": 4,
+          "total": 4
+        },
+        "exact_function_sites@5": {
+          "hits": 5,
+          "total": 5
+        },
+        "function_sites_abstentions": {
+          "hits": 1,
+          "total": 1
+        },
+        "latency_ms": 0.2107,
+        "truncated_queries": 0
+      },
+      {
+        "system": "hybrid",
+        "task": "localization",
+        "count": 5,
+        "files@5": {
+          "hits": 4,
+          "total": 4
+        },
+        "files_recall@5": 1.0,
+        "any_files@5": {
+          "hits": 4,
+          "total": 4
+        },
+        "exact_files@5": {
+          "hits": 0,
+          "total": 5
+        },
+        "files_abstentions": {
+          "hits": 0,
+          "total": 1
+        },
+        "function_sites@5": {
+          "hits": 3,
+          "total": 4
+        },
+        "function_sites_recall@5": 0.75,
+        "any_function_sites@5": {
+          "hits": 3,
+          "total": 4
+        },
+        "exact_function_sites@5": {
+          "hits": 0,
+          "total": 5
+        },
+        "function_sites_abstentions": {
+          "hits": 0,
+          "total": 1
+        },
+        "latency_ms": 12.50109,
+        "truncated_queries": 5
+      },
+      {
+        "system": "rerank",
+        "task": "localization",
+        "count": 5,
+        "files@5": {
+          "hits": 4,
+          "total": 4
+        },
+        "files_recall@5": 1.0,
+        "any_files@5": {
+          "hits": 4,
+          "total": 4
+        },
+        "exact_files@5": {
+          "hits": 0,
+          "total": 5
+        },
+        "files_abstentions": {
+          "hits": 0,
+          "total": 1
+        },
+        "function_sites@5": {
+          "hits": 3,
+          "total": 4
+        },
+        "function_sites_recall@5": 0.75,
+        "any_function_sites@5": {
+          "hits": 3,
+          "total": 4
+        },
+        "exact_function_sites@5": {
+          "hits": 0,
+          "total": 5
+        },
+        "function_sites_abstentions": {
+          "hits": 0,
+          "total": 1
+        },
+        "latency_ms": 13.79639,
+        "truncated_queries": 5
+      },
+      {
+        "system": "semantic",
+        "task": "localization",
+        "count": 5,
+        "files@5": {
+          "hits": 4,
+          "total": 4
+        },
+        "files_recall@5": 1.0,
+        "any_files@5": {
+          "hits": 4,
+          "total": 4
+        },
+        "exact_files@5": {
+          "hits": 0,
+          "total": 5
+        },
+        "files_abstentions": {
+          "hits": 0,
+          "total": 1
+        },
+        "function_sites@5": {
+          "hits": 1,
+          "total": 4
+        },
+        "function_sites_recall@5": 0.25,
+        "any_function_sites@5": {
+          "hits": 1,
+          "total": 4
+        },
+        "exact_function_sites@5": {
+          "hits": 0,
+          "total": 5
+        },
+        "function_sites_abstentions": {
+          "hits": 0,
+          "total": 1
+        },
+        "latency_ms": 38.15832,
+        "truncated_queries": 5
+      }
+    ]
+  },
+  "history": [
+    {
+      "repository": "https://github.com/spring-petclinic/spring-petclinic-microservices",
+      "use": "development",
+      "revision": "0c39b29a45925503fabdffa810e25ca330b21f17",
+      "count": 30,
+      "after_epoch": 0,
+      "parents_with_parse_errors": 0,
+      "heads_with_parse_errors": 0,
+      "k": 5,
+      "more_gold_files_than_k": 5,
+      "more_gold_functions_than_k": 7,
+      "more_gold_function_sites_than_k": 7,
+      "review_candidates": {
+        "eligible": 89,
+        "unchanged": 22,
+        "unavailable": 0
+      },
+      "retrieval": [
+        {
+          "system": "auto",
+          "task": "commit_subject",
+          "count": 30,
+          "files@5": {
+            "hits": 9,
+            "total": 30
+          },
+          "files_recall@5": 0.3913,
+          "any_files@5": {
+            "hits": 18,
+            "total": 30
+          },
+          "exact_files@5": {
+            "hits": 0,
+            "total": 30
+          },
+          "functions@5": {
+            "hits": 2,
+            "total": 22
+          },
+          "functions_recall@5": 0.10498,
+          "any_functions@5": {
+            "hits": 4,
+            "total": 22
+          },
+          "exact_functions@5": {
+            "hits": 0,
+            "total": 22
+          },
+          "function_sites@5": {
+            "hits": 2,
+            "total": 22
+          },
+          "function_sites_recall@5": 0.10498,
+          "any_function_sites@5": {
+            "hits": 4,
+            "total": 22
+          },
+          "exact_function_sites@5": {
+            "hits": 0,
+            "total": 22
+          },
+          "latency_ms": 13.23514,
+          "truncated_queries": 24
+        },
+        {
+          "system": "auto-functions",
+          "task": "commit_subject",
+          "count": 30,
+          "files@5": {
+            "hits": 6,
+            "total": 30
+          },
+          "files_recall@5": 0.28721,
+          "any_files@5": {
+            "hits": 14,
+            "total": 30
+          },
+          "exact_files@5": {
+            "hits": 0,
+            "total": 30
+          },
+          "functions@5": {
+            "hits": 4,
+            "total": 22
+          },
+          "functions_recall@5": 0.21104,
+          "any_functions@5": {
+            "hits": 6,
+            "total": 22
+          },
+          "exact_functions@5": {
+            "hits": 0,
+            "total": 22
+          },
+          "function_sites@5": {
+            "hits": 4,
+            "total": 22
+          },
+          "function_sites_recall@5": 0.21104,
+          "any_function_sites@5": {
+            "hits": 6,
+            "total": 22
+          },
+          "exact_function_sites@5": {
+            "hits": 0,
+            "total": 22
+          },
+          "latency_ms": 14.81462,
+          "truncated_queries": 24
+        },
+        {
+          "system": "bm25",
+          "task": "commit_subject",
+          "count": 30,
+          "files@5": {
+            "hits": 5,
+            "total": 30
+          },
+          "files_recall@5": 0.20398,
+          "any_files@5": {
+            "hits": 9,
+            "total": 30
+          },
+          "exact_files@5": {
+            "hits": 0,
+            "total": 30
+          },
+          "functions@5": {
+            "hits": 1,
+            "total": 22
+          },
+          "functions_recall@5": 0.12013,
+          "any_functions@5": {
+            "hits": 6,
+            "total": 22
+          },
+          "exact_functions@5": {
+            "hits": 0,
+            "total": 22
+          },
+          "function_sites@5": {
+            "hits": 1,
+            "total": 22
+          },
+          "function_sites_recall@5": 0.12013,
+          "any_function_sites@5": {
+            "hits": 6,
+            "total": 22
+          },
+          "exact_function_sites@5": {
+            "hits": 0,
+            "total": 22
+          },
+          "latency_ms": 5.25179,
+          "truncated_queries": 24
+        },
+        {
+          "system": "guided",
+          "task": "commit_subject",
+          "count": 30,
+          "files@5": {
+            "hits": 5,
+            "total": 30
+          },
+          "files_recall@5": 0.24394,
+          "any_files@5": {
+            "hits": 14,
+            "total": 30
+          },
+          "exact_files@5": {
+            "hits": 0,
+            "total": 30
+          },
+          "functions@5": {
+            "hits": 2,
+            "total": 22
+          },
+          "functions_recall@5": 0.12013,
+          "any_functions@5": {
+            "hits": 5,
+            "total": 22
+          },
+          "exact_functions@5": {
+            "hits": 1,
+            "total": 22
+          },
+          "function_sites@5": {
+            "hits": 2,
+            "total": 22
+          },
+          "function_sites_recall@5": 0.12013,
+          "any_function_sites@5": {
+            "hits": 5,
+            "total": 22
+          },
+          "exact_function_sites@5": {
+            "hits": 1,
+            "total": 22
+          },
+          "latency_ms": 1.71787,
+          "truncated_queries": 22
+        },
+        {
+          "system": "hybrid",
+          "task": "commit_subject",
+          "count": 30,
+          "files@5": {
+            "hits": 5,
+            "total": 30
+          },
+          "files_recall@5": 0.26591,
+          "any_files@5": {
+            "hits": 13,
+            "total": 30
+          },
+          "exact_files@5": {
+            "hits": 0,
+            "total": 30
+          },
+          "functions@5": {
+            "hits": 1,
+            "total": 22
+          },
+          "functions_recall@5": 0.10308,
+          "any_functions@5": {
+            "hits": 5,
+            "total": 22
+          },
+          "exact_functions@5": {
+            "hits": 0,
+            "total": 22
+          },
+          "function_sites@5": {
+            "hits": 1,
+            "total": 22
+          },
+          "function_sites_recall@5": 0.10308,
+          "any_function_sites@5": {
+            "hits": 5,
+            "total": 22
+          },
+          "exact_function_sites@5": {
+            "hits": 0,
+            "total": 22
+          },
+          "latency_ms": 9.67129,
+          "truncated_queries": 24
+        },
+        {
+          "system": "rerank",
+          "task": "commit_subject",
+          "count": 30,
+          "files@5": {
+            "hits": 5,
+            "total": 30
+          },
+          "files_recall@5": 0.26591,
+          "any_files@5": {
+            "hits": 13,
+            "total": 30
+          },
+          "exact_files@5": {
+            "hits": 0,
+            "total": 30
+          },
+          "functions@5": {
+            "hits": 1,
+            "total": 22
+          },
+          "functions_recall@5": 0.09551,
+          "any_functions@5": {
+            "hits": 6,
+            "total": 22
+          },
+          "exact_functions@5": {
+            "hits": 0,
+            "total": 22
+          },
+          "function_sites@5": {
+            "hits": 1,
+            "total": 22
+          },
+          "function_sites_recall@5": 0.09551,
+          "any_function_sites@5": {
+            "hits": 6,
+            "total": 22
+          },
+          "exact_function_sites@5": {
+            "hits": 0,
+            "total": 22
+          },
+          "latency_ms": 9.88038,
+          "truncated_queries": 24
+        },
+        {
+          "system": "semantic",
+          "task": "commit_subject",
+          "count": 30,
+          "files@5": {
+            "hits": 4,
+            "total": 30
+          },
+          "files_recall@5": 0.20813,
+          "any_files@5": {
+            "hits": 9,
+            "total": 30
+          },
+          "exact_files@5": {
+            "hits": 0,
+            "total": 30
+          },
+          "functions@5": {
+            "hits": 1,
+            "total": 22
+          },
+          "functions_recall@5": 0.11174,
+          "any_functions@5": {
+            "hits": 6,
+            "total": 22
+          },
+          "exact_functions@5": {
+            "hits": 0,
+            "total": 22
+          },
+          "function_sites@5": {
+            "hits": 1,
+            "total": 22
+          },
+          "function_sites_recall@5": 0.11174,
+          "any_function_sites@5": {
+            "hits": 6,
+            "total": 22
+          },
+          "exact_function_sites@5": {
+            "hits": 0,
+            "total": 22
+          },
+          "latency_ms": 4.96828,
+          "truncated_queries": 22
+        }
+      ],
+      "scope": "First-parent commit subjects and modified production Java files. Changed pre-existing methods are proxies. No independent labels or agent outcomes."
+    },
+    {
+      "repository": "https://github.com/FudanSELab/train-ticket",
+      "use": "replication on another repository previously used for service extraction",
+      "revision": "313886e99befb94be6cd45f085c98e0019f59829",
+      "count": 30,
+      "after_epoch": 0,
+      "parents_with_parse_errors": 1,
+      "heads_with_parse_errors": 2,
+      "k": 5,
+      "more_gold_files_than_k": 24,
+      "more_gold_functions_than_k": 25,
+      "more_gold_function_sites_than_k": 25,
+      "review_candidates": {
+        "eligible": 109,
+        "unchanged": 39,
+        "unavailable": 0
+      },
+      "retrieval": [
+        {
+          "system": "auto",
+          "task": "commit_subject",
+          "count": 30,
+          "files@5": {
+            "hits": 3,
+            "total": 30
+          },
+          "files_recall@5": 0.13158,
+          "any_files@5": {
+            "hits": 10,
+            "total": 30
+          },
+          "exact_files@5": {
+            "hits": 0,
+            "total": 30
+          },
+          "functions@5": {
+            "hits": 0,
+            "total": 28
+          },
+          "functions_recall@5": 0.01435,
+          "any_functions@5": {
+            "hits": 4,
+            "total": 28
+          },
+          "exact_functions@5": {
+            "hits": 0,
+            "total": 28
+          },
+          "function_sites@5": {
+            "hits": 0,
+            "total": 28
+          },
+          "function_sites_recall@5": 0.01435,
+          "any_function_sites@5": {
+            "hits": 4,
+            "total": 28
+          },
+          "exact_function_sites@5": {
+            "hits": 0,
+            "total": 28
+          },
+          "latency_ms": 40.07684,
+          "truncated_queries": 30
+        },
+        {
+          "system": "auto-functions",
+          "task": "commit_subject",
+          "count": 30,
+          "files@5": {
+            "hits": 2,
+            "total": 30
+          },
+          "files_recall@5": 0.12805,
+          "any_files@5": {
+            "hits": 10,
+            "total": 30
+          },
+          "exact_files@5": {
+            "hits": 0,
+            "total": 30
+          },
+          "functions@5": {
+            "hits": 0,
+            "total": 28
+          },
+          "functions_recall@5": 0.02881,
+          "any_functions@5": {
+            "hits": 6,
+            "total": 28
+          },
+          "exact_functions@5": {
+            "hits": 0,
+            "total": 28
+          },
+          "function_sites@5": {
+            "hits": 0,
+            "total": 28
+          },
+          "function_sites_recall@5": 0.02881,
+          "any_function_sites@5": {
+            "hits": 6,
+            "total": 28
+          },
+          "exact_function_sites@5": {
+            "hits": 0,
+            "total": 28
+          },
+          "latency_ms": 42.64089,
+          "truncated_queries": 30
+        },
+        {
+          "system": "bm25",
+          "task": "commit_subject",
+          "count": 30,
+          "files@5": {
+            "hits": 1,
+            "total": 30
+          },
+          "files_recall@5": 0.08406,
+          "any_files@5": {
+            "hits": 9,
+            "total": 30
+          },
+          "exact_files@5": {
+            "hits": 0,
+            "total": 30
+          },
+          "functions@5": {
+            "hits": 0,
+            "total": 28
+          },
+          "functions_recall@5": 0.01531,
+          "any_functions@5": {
+            "hits": 2,
+            "total": 28
+          },
+          "exact_functions@5": {
+            "hits": 0,
+            "total": 28
+          },
+          "function_sites@5": {
+            "hits": 0,
+            "total": 28
+          },
+          "function_sites_recall@5": 0.01531,
+          "any_function_sites@5": {
+            "hits": 2,
+            "total": 28
+          },
+          "exact_function_sites@5": {
+            "hits": 0,
+            "total": 28
+          },
+          "latency_ms": 10.97957,
+          "truncated_queries": 27
+        },
+        {
+          "system": "guided",
+          "task": "commit_subject",
+          "count": 30,
+          "files@5": {
+            "hits": 0,
+            "total": 30
+          },
+          "files_recall@5": 0.01086,
+          "any_files@5": {
+            "hits": 2,
+            "total": 30
+          },
+          "exact_files@5": {
+            "hits": 0,
+            "total": 30
+          },
+          "functions@5": {
+            "hits": 0,
+            "total": 28
+          },
+          "functions_recall@5": 0.0102,
+          "any_functions@5": {
+            "hits": 1,
+            "total": 28
+          },
+          "exact_functions@5": {
+            "hits": 0,
+            "total": 28
+          },
+          "function_sites@5": {
+            "hits": 0,
+            "total": 28
+          },
+          "function_sites_recall@5": 0.0102,
+          "any_function_sites@5": {
+            "hits": 1,
+            "total": 28
+          },
+          "exact_function_sites@5": {
+            "hits": 0,
+            "total": 28
+          },
+          "latency_ms": 2.57337,
+          "truncated_queries": 25
+        },
+        {
+          "system": "hybrid",
+          "task": "commit_subject",
+          "count": 30,
+          "files@5": {
+            "hits": 3,
+            "total": 30
+          },
+          "files_recall@5": 0.1302,
+          "any_files@5": {
+            "hits": 8,
+            "total": 30
+          },
+          "exact_files@5": {
+            "hits": 0,
+            "total": 30
+          },
+          "functions@5": {
+            "hits": 0,
+            "total": 28
+          },
+          "functions_recall@5": 0.01384,
+          "any_functions@5": {
+            "hits": 4,
+            "total": 28
+          },
+          "exact_functions@5": {
+            "hits": 0,
+            "total": 28
+          },
+          "function_sites@5": {
+            "hits": 0,
+            "total": 28
+          },
+          "function_sites_recall@5": 0.01384,
+          "any_function_sites@5": {
+            "hits": 4,
+            "total": 28
+          },
+          "exact_function_sites@5": {
+            "hits": 0,
+            "total": 28
+          },
+          "latency_ms": 35.56183,
+          "truncated_queries": 30
+        },
+        {
+          "system": "rerank",
+          "task": "commit_subject",
+          "count": 30,
+          "files@5": {
+            "hits": 2,
+            "total": 30
+          },
+          "files_recall@5": 0.11909,
+          "any_files@5": {
+            "hits": 8,
+            "total": 30
+          },
+          "exact_files@5": {
+            "hits": 0,
+            "total": 30
+          },
+          "functions@5": {
+            "hits": 0,
+            "total": 28
+          },
+          "functions_recall@5": 0.01206,
+          "any_functions@5": {
+            "hits": 4,
+            "total": 28
+          },
+          "exact_functions@5": {
+            "hits": 0,
+            "total": 28
+          },
+          "function_sites@5": {
+            "hits": 0,
+            "total": 28
+          },
+          "function_sites_recall@5": 0.01206,
+          "any_function_sites@5": {
+            "hits": 4,
+            "total": 28
+          },
+          "exact_function_sites@5": {
+            "hits": 0,
+            "total": 28
+          },
+          "latency_ms": 35.80539,
+          "truncated_queries": 30
+        },
+        {
+          "system": "semantic",
+          "task": "commit_subject",
+          "count": 30,
+          "files@5": {
+            "hits": 1,
+            "total": 30
+          },
+          "files_recall@5": 0.07959,
+          "any_files@5": {
+            "hits": 9,
+            "total": 30
+          },
+          "exact_files@5": {
+            "hits": 0,
+            "total": 30
+          },
+          "functions@5": {
+            "hits": 0,
+            "total": 28
+          },
+          "functions_recall@5": 0.01097,
+          "any_functions@5": {
+            "hits": 5,
+            "total": 28
+          },
+          "exact_functions@5": {
+            "hits": 0,
+            "total": 28
+          },
+          "function_sites@5": {
+            "hits": 0,
+            "total": 28
+          },
+          "function_sites_recall@5": 0.01097,
+          "any_function_sites@5": {
+            "hits": 5,
+            "total": 28
+          },
+          "exact_function_sites@5": {
+            "hits": 0,
+            "total": 28
+          },
+          "latency_ms": 26.08324,
+          "truncated_queries": 30
+        }
+      ],
+      "scope": "First-parent commit subjects and modified production Java files. Changed pre-existing methods are proxies. No independent labels or agent outcomes."
+    }
+  ],
+  "snapshot_parity": {
+    "repository": "https://github.com/spring-petclinic/spring-petclinic-microservices",
+    "method": "Seed an independent Git/code index from its first parent. Compare against a clean Git/code index of the same revision. Ignore timestamps and generation IDs.",
+    "tables": [
+      "files",
+      "edges",
+      "bindings",
+      "regions",
+      "occurrences",
+      "words",
+      "flows",
+      "history",
+      "changes_at_head",
+      "excerpts",
+      "file_stats",
+      "revisions",
+      "spring_settings",
+      "spring_specs"
+    ],
+    "lookup": {
+      "task": "auto",
+      "kind": [
+        "all",
+        "functions"
+      ],
+      "queries": [
+        "GET /owners/{id}",
+        "service:customers-service",
+        "PetResource",
+        "customer write"
+      ]
+    },
+    "runs": [
+      {
+        "parent": "17339b57a3ee6da6aec5eb784b3e2f71c42b5c2f",
+        "head": "0c39b29a45925503fabdffa810e25ca330b21f17",
+        "method": "clonefile",
+        "incremental": 16,
+        "removed": 5,
+        "fresh": 153,
+        "identical_tables": 14,
+        "identical_queries": 8,
+        "identical_candidates": 0,
+        "base_unchanged": true
+      },
+      {
+        "parent": "aefaf7fa9eb0ab911a24c346ca0e4dc5837251c7",
+        "head": "dc9ca15a71189bc4be6c02518d7180232c0555b7",
+        "method": "clonefile",
+        "incremental": 26,
+        "removed": 22,
+        "fresh": 123,
+        "identical_tables": 14,
+        "identical_queries": 8,
+        "identical_candidates": 6,
+        "base_unchanged": true
+      },
+      {
+        "parent": "f2c142215eba561136940be914046a49b5914674",
+        "head": "79b527a35d2141f619386bb94a9e18355aab7880",
+        "method": "clonefile",
+        "incremental": 29,
+        "removed": 0,
+        "fresh": 121,
+        "identical_tables": 14,
+        "identical_queries": 8,
+        "identical_candidates": 28,
+        "base_unchanged": true
+      },
+      {
+        "parent": "e0c449ae75c75a6ebad5ae743f4fb2e470679950",
+        "head": "15f8b2c95a1b91a4225ea2705475fee08dae3f0e",
+        "method": "clonefile",
+        "incremental": 11,
+        "removed": 4,
+        "fresh": 98,
+        "identical_tables": 14,
+        "identical_queries": 8,
+        "identical_candidates": 5,
+        "base_unchanged": true
+      },
+      {
+        "parent": "1860fffc083d351da5a1bdf308402246c8c98269",
+        "head": "2d639421af42268ac13c56807e0aae49b455b559",
+        "method": "clonefile",
+        "incremental": 5,
+        "removed": 0,
+        "fresh": 101,
+        "identical_tables": 14,
+        "identical_queries": 8,
+        "identical_candidates": 4,
+        "base_unchanged": true
+      }
+    ]
+  },
+  "scip_fixture": {
+    "imports": {
+      "imported": 2,
+      "reused": 0,
+      "removed": 0,
+      "new_occurrences": 26
+    },
+    "reused": 2,
+    "callers": [
+      [
+        "orders/src/main/java/demo/Client.java",
+        4
+      ],
+      [
+        "shop/src/main/java/cart/Handler.java",
+        5
+      ]
+    ],
+    "scoped_callers": 1,
+    "dto_sites": [
+      [
+        "orders/src/main/java/demo/Api.java",
+        3,
+        "definition"
+      ],
+      [
+        "orders/src/main/java/demo/Api.java",
+        4,
+        "reference"
+      ],
+      [
+        "orders/src/main/java/demo/Client.java",
+        3,
+        "reference"
+      ],
+      [
+        "shop/src/main/java/cart/Handler.java",
+        4,
+        "reference"
+      ]
+    ],
+    "scoped_dto_sites": 3,
+    "alternate_version_exact": 0,
+    "alternate_version_candidates": 4
+  },
+  "synthetic_incidents": {
+    "total": 58,
+    "positive": 23,
+    "located": 23,
+    "classified": 23,
+    "negative": 35,
+    "correct_abstentions": 35,
+    "correct_diagnoses": 23,
+    "primary_predictions": 23,
+    "precision": 1.0,
+    "recall": 1.0,
+    "quiet_false_alarms": {
+      "hits": 0,
+      "total": 24
+    },
+    "failures": []
+  },
+  "release_benchmark": {
+    "measured": {
+      "files_ms": 96.21,
+      "after_write_ms": 124.86,
+      "memory_mib": 41.8,
+      "impact_p95_ms": 13.028,
+      "pages_ms": 61.57,
+      "compact_bytes": 5922
+    },
+    "targets": {
+      "files_ms": 500,
+      "after_write_ms": 300,
+      "memory_mib": 250,
+      "impact_p95_ms": 20,
+      "pages_ms": 150,
+      "compact_bytes": 6000
+    },
+    "ci_limits": {
+      "files_ms": 1000,
+      "after_write_ms": 900,
+      "memory_mib": 250,
+      "impact_p95_ms": 200,
+      "pages_ms": 750,
+      "compact_bytes": 6000
+    }
+  }
+}

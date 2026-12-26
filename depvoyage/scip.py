@@ -2,7 +2,7 @@
 
 import json
 from functools import lru_cache
-from depvoyage.json_util import read_artifact
+from depvoyage.json_util import read_artifact, unique
 
 
 @lru_cache(maxsize=1)
@@ -66,8 +66,13 @@ def index_type():
 
 
 def read(path):
+    return decode(path, read_artifact(path))
+
+
+def decode(path, data):
+    """Decode the bytes already checked against a CI manifest."""
     if path.suffix != ".scip":
-        return json.loads(read_artifact(path))
+        return json.loads(data, object_pairs_hook=unique)
     try:
         from google.protobuf.json_format import MessageToDict
     except ImportError as exc:
@@ -75,7 +80,7 @@ def read(path):
     from google.protobuf.message import DecodeError
 
     try:
-        index = index_type().FromString(read_artifact(path))
+        index = index_type().FromString(data)
     except DecodeError as exc:
         raise ValueError("Invalid SCIP protobuf") from exc
     if not index.documents:

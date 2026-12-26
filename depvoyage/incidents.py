@@ -8,8 +8,10 @@ from datetime import datetime
 from pathlib import Path
 
 from depvoyage import root_cause
+from depvoyage.correlation import http_key, http_link
 from depvoyage.extractors import endpoint
 from depvoyage.import_traces import strings
+from depvoyage.service_context import Identities
 
 
 HTTP_METHODS = frozenset("GET HEAD POST PUT DELETE PATCH OPTIONS TRACE CONNECT".split())
@@ -362,22 +364,12 @@ def diagnose_incident(db, trace, environment, window=60):
             truncated = True
             break
     links = []
-    for url in sorted({r["url"] for r in facts if "url" in r}):
-        matches = db.execute(
-            """SELECT path,line,digest,src,rel FROM edges JOIN files USING(path)
-                                WHERE dst=? AND rel GLOB 'calls_*' ORDER BY path,line,src,rel LIMIT 11""",
-            ("url:" + url,),
-        ).fetchall()
-        truncated |= len(matches) > 10
-        links.append(
-            dict(
-                url=url,
-                status="endpoint_match" if matches else "runtime_only",
-                callers=[
-                    dict(path=p, line=l, digest=d, source=s, relation=r) for p, l, d, s, r in matches[:10]
-                ],
-            )
-        )
+    keys = sorted({http_key(r) for r in facts if "url" in r})
+    identities = Identities(db) if keys else None
+    for url, method, service in keys:
+        link, limited = http_link(db, url, method, service, identities)
+        truncated |= limited
+        links.append(link)
     sites = sorted(spans[s] for s in candidates)
     return dict(
         analysis=root_cause.explain(db, facts, sites, links, missing, truncated),

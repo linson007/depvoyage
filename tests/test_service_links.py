@@ -225,6 +225,22 @@ class Owners {
         end = "java:owners/src/main/java/Owners.java.Owners.read"
         self.assertEqual([e["line"] for e in self.path(start, end)], [5, 3])
         self.assertFalse(self.path(start, end.replace("read", "add")))
+        with_setter = source.replace(
+            "void run()", "void setBase(String base){ this.base=base; }\n void run()"
+        )
+        self.write("shop/Client.java", with_setter)
+        self.refresh()
+        client = self.path(start, end)[0]
+        self.assertTrue(client["conditional"])
+        self.assertEqual(client["default_line"], 3)
+        for different in (
+            with_setter.replace("void setBase", "Client"),
+            with_setter.replace("void run()", "void run(String base)"),
+            with_setter.replace("this.base=base;", 'this.base=base; this.base="other";'),
+        ):
+            self.write("shop/Client.java", different)
+            self.refresh()
+            self.assertFalse(self.path(start, end))
         self.write("shop/Client.java", source.replace("void run()", "void run(String base)"))
         self.refresh()
         self.assertFalse(self.path(start, end))

@@ -23,7 +23,7 @@ GRAPH_PROMPT = """
 You can also use {"action":"graph","query":"symbol or endpoint words"} to follow one hop of
 dependencies, or {"action":"bm25","query":"keywords"} for lexical search."""
 GRAPH_ARMS = ("native", "combined", "native+graphify", "native+repowise")
-ARMS = ("guided", "literal", "bm25", "semantic", "hybrid", *GRAPH_ARMS)
+ARMS = ("guided", "auto", "literal", "bm25", "semantic", "hybrid", "rerank", *GRAPH_ARMS)
 
 
 def locate(db, action, arm, files, providers=None):
@@ -35,9 +35,13 @@ def locate(db, action, arm, files, providers=None):
         path, digest = files[number - 1]
         result = graph.run(db, "file_at", path=path, revision_id=digest, line=action["line"], count=12)
         return {"file": number, "lines": [s[:180] for s in result["untrusted_lines"]]}
-    if tool == "guided" and arm == "guided":
+    if tool == arm and arm in ("guided", "auto"):
         pointers = graph.run(
-            db, "locate_code", query=action["query"], limit=12, task=action.get("task", "coding")
+            db,
+            "locate_code",
+            query=action["query"],
+            limit=12,
+            task="auto" if arm == "auto" else action.get("task", "coding"),
         )["matches"]
     elif tool == "graph" and arm in GRAPH_ARMS:
         answer = graph.run(db, "explore_dependencies", query=action["query"], mode=arm, depth=1)
@@ -45,7 +49,7 @@ def locate(db, action, arm, files, providers=None):
     elif (
         tool == "literal"
         or (tool == "bm25" and arm in GRAPH_ARMS)
-        or (tool == arm and arm in ("bm25", "semantic", "hybrid"))
+        or (tool == arm and arm in ("bm25", "semantic", "hybrid", "rerank"))
     ):
         pointers = graph.run(db, "search_code", query=action["query"], strategy=tool, limit=12)["matches"]
     else:
@@ -72,6 +76,8 @@ def trial(db, case, arm, endpoint, model, turns, first_lookup=False):
     prompt = PROMPT
     if arm in GRAPH_ARMS:
         prompt += GRAPH_PROMPT
+    elif arm == "auto":
+        prompt += '\nStart with {"action":"auto","query":"question"} for cited locations. Preserve any HTTP verb and path, topic:name, symbol or stack frame.'
     elif arm == "guided":
         prompt += '\nStart with {"action":"guided","query":"question","task":"coding"} for cited locations. Keep HTTP verbs and paths together. Use task review for consumers, incident for service:name or discovery for conceptual searches.'
     elif arm != "literal":
@@ -91,7 +97,7 @@ def trial(db, case, arm, endpoint, model, turns, first_lookup=False):
             raise ValueError("The initial lookup must be a substring of the question")
         action = {
             "action": "graph" if arm in GRAPH_ARMS else arm,
-            "query": case["query"] if arm == "guided" else case["hint"],
+            "query": case["query"] if arm in ("guided", "auto") else case["hint"],
         }
         payload["history"].append({"action": action, "result": locate(db, action, arm, files, providers)})
         actions.append(action["action"])
@@ -157,7 +163,7 @@ def replay(db, cases, arms, endpoint, model, turns, seed, first_lookup=False):
         if ("combined" in arms or "native+" + name in arms) and not available.get(name, {}).get("active"):
             raise ValueError("Missing active " + name + " evidence")
     if (
-        set(arms) & {"semantic", "hybrid"}
+        set(arms) & {"semantic", "hybrid", "rerank"}
         and not db.execute(
             "SELECT 1 FROM chunks JOIN files USING(path) WHERE vector IS NOT NULL LIMIT 1"
         ).fetchone()

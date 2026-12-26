@@ -53,6 +53,54 @@ class ChangeReview(unittest.TestCase):
         self.assertEqual(json.loads(self.cli("review", "--json"))["changes"], [])
         self.assertIn("warehouse", self.cli("review", "--staged", "--explain"))
 
+    def test_move_matches_staged_local_and_compact(self):
+        destination = self.api.with_name("routes.py")
+        self.api.rename(destination)
+        subprocess.run(["git", "-C", self.api.parent, "add", "-A"], check=True)
+        expected = [
+            dict(
+                route="route:POST /v1/orders/cancel", before="orders/api.py", after="orders/routes.py", line=1
+            )
+        ]
+        for flags in ([], ["--staged"]):
+            result = json.loads(self.cli("review", *flags, "--json"))
+            self.assertEqual(result["route_moves"], expected)
+            self.assertFalse([c for c in result["changes"] if c["relation"] == "handles"])
+        self.assertIn("Moved", self.cli("review", "--explain"))
+        workspace = web.Workspace(self.home, demo=False)
+        workspace.run("refresh", self.db.stem)
+        workspace.run("refresh", self.db.stem)
+        with closing(sqlite3.connect(self.db)) as db:
+            args = dict(paths=["orders/api.py", "orders/routes.py"], analysis_mode="compare")
+            response = engine.dispatch(db, request(1, "review_change", **args), compact=True)
+            indexed = json.loads(response["result"]["content"][0]["text"])
+            self.assertEqual(indexed["route_moves"], expected)
+            self.assertFalse([c for c in indexed["changes"] if c["relation"] == "handles"])
+            self.assertFalse([c for c in indexed["removed_contracts"] if c["relation"] == "handles"])
+            graph.restrict(db, ["orders"])
+            hidden = graph.run(db, "review_change", **args)
+            self.assertFalse(hidden["route_moves"])
+            self.assertIn("baseline_unavailable", hidden["gaps"])
+
+    def test_moved_route_negative_controls(self):
+        for replacement in ("other service", "duplicate", "different method"):
+            with self.subTest(replacement=replacement):
+                path = self.root / "shipping" if replacement == "other service" else self.api.parent
+                source = self.api.read_text()
+                body = source.replace("app.post", "app.get") if replacement == "different method" else source
+                self.api.unlink()
+                (path / "new.py").write_text(body)
+                if replacement == "duplicate":
+                    (path / "duplicate.py").write_text(body)
+                try:
+                    result = json.loads(self.cli("review", "--json"))
+                    self.assertEqual(result["route_moves"], [])
+                    self.assertIn("removed_route", {c["category"] for c in result["changes"]})
+                finally:
+                    self.api.write_text(source)
+                    (path / "new.py").unlink()
+                    (path / "duplicate.py").unlink(missing_ok=True)
+
     def test_working_file(self):
         self.api.write_text("pass\n")
         (self.api.parent / "new.py").write_text("def read(): pass\n")

@@ -146,6 +146,8 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     await route("tools");
     await page.waitForSelector("[data-copy]");
     assert.match(await page.locator("[data-copy]").first().getAttribute("data-copy"), /--compact/);
+    assert.match(await page.locator("#view").textContent(), /Compact mode offers 12 common tools/);
+    assert.match(await page.locator("#view details").filter({hasText:"Compact tools"}).textContent(), /locate_code/);
     await route("files");
     assert.equal(await page.inputValue("#files [name=folder]"), "shipping/");
     await click('#view [data-page="files"]');
@@ -455,6 +457,16 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     await page.locator(".catalog-count").getByText("1 source", {exact:true}).waitFor();
     await topic.locator("summary").click();
     assert.deepEqual(await topic.locator(".catalog-evidence [data-file]").allTextContents(), ["shipping/listener.py:1"]);
+    await click("[data-catalog-reset]");
+    await page.locator('#catalog-filter [name=role]').selectOption("Observed consumer");
+    const observedTopic=page.locator(".catalog-operation").filter({hasText:"commerce/shipment.dispatched"});
+    await observedTopic.locator("summary").click();
+    assert.deepEqual(await observedTopic.locator(".catalog-evidence-role").allTextContents(), ["Observed consumer"]);
+    await observedTopic.locator('[data-file="partners/rules.depvoyage.jsonl"]').click();
+    await page.locator(".file-review mark").filter({hasText:/observed_consume/}).waitFor();
+    assert.doesNotMatch(await page.locator(".file-review mark").innerText(), /observed_publish/);
+    await click("#close");
+    assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
     await page.setViewportSize({width:1350,height:890});
     await route("traces");
     await page.getByText(/Investigate a recorded request using imported telemetry/).waitFor();
@@ -467,16 +479,29 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     await page.getByRole("heading", {name: "Likely failure"}).waitFor();
     await page.getByText("warehouse · timeout", {exact: true}).waitFor();
     assert.match(await page.locator(".trace-finding").innerText(), /What to check next\s+Compare caller deadlines/);
+    await page.getByText("Caller unverified", {exact: true}).waitFor();
+    await page.getByText("POST https://wms.example/release", {exact: true}).waitFor();
     const events = page.locator(".trace-events li");
     assert.match(await events.nth(1).innerText(), /HTTP 504/);
     assert.match(await events.nth(2).innerText(), /Log.*timeout/s);
     assert.match(await events.nth(3).innerText(), /Kubernetes warning.*Nearby context.*BackOff/s);
     const times = await events.locator("time").evaluateAll(items => items.map(item => item.dateTime));
     assert.deepEqual(times, [...times].sort());
-    if (process.env.INCIDENT_PREVIEW) await page.screenshot({path: process.env.INCIDENT_PREVIEW + "-desktop.png", fullPage: true});
+    if (process.env.INCIDENT_PREVIEW) {
+      await captureDashboard(process.env.INCIDENT_PREVIEW + "-desktop.png", await page.evaluate(() => document.body.scrollHeight));
+    }
     await page.setViewportSize({width: 390, height: 840});
     assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
-    if (process.env.INCIDENT_PREVIEW) await page.screenshot({path: process.env.INCIDENT_PREVIEW + "-mobile.png", fullPage: true});
+    const uncertainCaller = page.getByText("Caller unverified", {exact: true});
+    await uncertainCaller.scrollIntoViewIfNeeded();
+    assert(await uncertainCaller.evaluate(el => {
+      const rect = el.getBoundingClientRect();
+      return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight;
+    }));
+    if (process.env.INCIDENT_PREVIEW) {
+      await page.screenshot({path: process.env.INCIDENT_PREVIEW + "-caller-mobile.png"});
+      await captureDashboard(process.env.INCIDENT_PREVIEW + "-mobile.png", await page.evaluate(() => document.body.scrollHeight));
+    }
     await page.setViewportSize({width: 1350, height: 890});
     await click('#results [data-file="warehouse/release.py"]');
     await page.locator(".file-review mark").getByText(/requests.post/).waitFor();

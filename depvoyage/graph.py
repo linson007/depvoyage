@@ -23,7 +23,7 @@ from depvoyage.planning import (
     provider_evidence,
     provider_status,
 )
-from depvoyage.relations import PROVENANCE, REVERSE
+from depvoyage.relations import OBSERVATIONS, PROVENANCE, REVERSE
 from depvoyage.semantic import discover
 from depvoyage.review_service import check_policy, explain_dependency, suggest_tests, simulate_proposal
 
@@ -89,9 +89,28 @@ def fact(db, row, revisions):
     revision = revisions[prefix]
     if revision and prefix != "@runtime/":
         result["commit"] = revision
-    if rel in ("mentions", "constraint", "observed_call", "requires", "blocks", "supports"):
+    if path.endswith(".java") and (
+        rel.startswith("calls_") or rel in ("publishes", "http_client", "webclient_calls")
+    ):
+        for role, n in db.execute(
+            """SELECT role,line FROM bindings WHERE path=? AND node=? AND symbol=?
+               AND role IN ('java_choice','java_forwarded','java_default')""",
+            (path, src, str(line)),
+        ):
+            if role == "java_choice":
+                result["conditional"] = True
+            elif role == "java_default":
+                result.update(conditional=True, default_line=n)
+            else:
+                result["argument_line"] = n
+    if rel in ("spring_handler", "http_handler", "http_client"):
+        from depvoyage.spring_links import proof
+
+        if sites := proof(db, path, dst if rel == "http_client" else src, rel):
+            result["configuration"] = sites
+    if rel in OBSERVATIONS or rel in ("mentions", "constraint", "requires", "blocks", "supports"):
         result.update(get_evidence(db, path, line, digest))
-    if rel in ("observed_call", "declared_call"):
+    if rel in OBSERVATIONS or rel == "declared_call":
         raw = result.get("untrusted_excerpt")
         if raw is None:
             raw = get_evidence(db, path, line, digest)["untrusted_excerpt"]
@@ -102,7 +121,7 @@ def fact(db, row, revisions):
             manifest = {}
         if manifest.get("method"):
             result["method"] = manifest["method"]
-        if rel == "observed_call":
+        if rel in OBSERVATIONS:
             result.update(observed_at=manifest["observed_at"], environment=manifest["environment"])
     return result
 
@@ -720,13 +739,16 @@ TOOLS = [
     ),
     tool(
         locate_code,
-        "Start a coding question here. Find one-hop evidence for HTTP paths and topic:name, use task review for consumers, incident for service:name or discovery for semantic fallback.",
+        "Use task auto for frames, paths, symbols, GET /path, topic:name, table:database/name, service:name or prose. Review finds consumers. Choose kind functions for separate method locations.",
         {
             "query": STRING,
             "mode": MODE,
             "limit": TOP_K,
-            "task": {"type": "string", "enum": ["coding", "review", "incident", "discovery"]},
-            "kind": {"type": "string", "enum": ["all", "implementations", "consumers", "publishers"]},
+            "task": {"type": "string", "enum": ["coding", "review", "incident", "discovery", "auto"]},
+            "kind": {
+                "type": "string",
+                "enum": ["all", "implementations", "consumers", "publishers", "functions"],
+            },
         },
         ["query"],
     ),
@@ -738,12 +760,12 @@ TOOLS = [
     ),
     tool(
         search_code,
-        "Find source pointers in the opt-in code index. Scoped BM25 uses visible text with overlap fallback.",
+        "Search retained code. Auto tries exact identifiers and locally reranks prose when available.",
         {
             "query": STRING,
             "strategy": {
                 "type": "string",
-                "enum": ["literal", "regex", "bm25", "semantic", "hybrid", "rerank"],
+                "enum": ["literal", "regex", "bm25", "semantic", "hybrid", "rerank", "auto"],
             },
             "limit": TOP_K,
         },
@@ -762,7 +784,7 @@ TOOLS = [
     ),
     tool(
         find_symbol,
-        "Look up named source regions and candidate graph IDs.",
+        "Look up a name or Class#method and candidate graph IDs.",
         {"symbol": STRING, "limit": TOP_K},
         ["symbol"],
     ),
@@ -778,7 +800,7 @@ TOOLS = [
     ),
     tool(
         reconcile,
-        "Compare directed pairs and unique HTTP templates. Supply environment and max_age_seconds together for freshness. Optional as_of requires a time zone. All visible evidence is retained.",
+        "Compare HTTP, topic and table dependencies by operation. Supply environment and max_age_seconds together for freshness. Optional as_of requires a time zone. All visible environments are included.",
         {
             "node": STRING,
             "mode": MODE,
@@ -856,21 +878,21 @@ for entry in TOOLS:
     if "offset" in properties or "after" in properties:
         properties["expected_generation"] = STRING
 
-COMPACT = frozenset(
-    {
-        "review_change",
-        "index_status",
-        "workspace_report",
-        "list_files",
-        "list_symbols",
-        "search_code",
-        "file_at",
-        "expand_node",
-        "impact_summary",
-        "investigate_change",
-        "diagnose_incident",
-    }
-)
+COMPACT_DESCRIPTIONS = {
+    "review_change": "Review indexed paths or a requirement.",
+    "index_status": "Check freshness, coverage and revisions.",
+    "workspace_report": "Inspect health, folders and architecture.",
+    "list_files": "Find files by path, folder or status.",
+    "list_symbols": "Find declarations by name or path.",
+    "locate_code": "Use task auto for frames, Class#method, routes, topics or prose. Kind functions ranks methods.",
+    "search_code": "Search retained source by text or meaning.",
+    "file_at": "Read untrusted lines at a digest or commit.",
+    "expand_node": "Follow effects or causes from an exact ID.",
+    "impact_summary": "Check visible callers, tests and warnings.",
+    "investigate_change": "Trace a change within a token budget.",
+    "diagnose_incident": "Check likely causes against scoped evidence.",
+}
+COMPACT = frozenset(COMPACT_DESCRIPTIONS)
 FUNCTIONS = {
     fn.__name__: fn
     for fn in (
@@ -948,8 +970,23 @@ def restrict(db, prefixes):
             "spring_settings",
             "spring_specs",
         ):
+            predicate = visible
+            if table == "edges":
+                # A mounted URL can reveal a prefix from another checkout.
+                # Require the controller/client and every source of its inferred name.
+                predicate += """ AND (rel NOT IN ('spring_handler','http_handler','http_client') OR NOT EXISTS (
+                    SELECT 1 FROM main.bindings p WHERE p.role=CASE WHEN rel='spring_handler'
+                        THEN 'spring_proof' ELSE 'spring_client_proof' END
+                    AND p.path=main.edges.path AND p.node=CASE WHEN rel='http_client' THEN dst ELSE src END
+                    AND NOT EXISTS (SELECT 1 FROM files f WHERE f.path=p.symbol)))"""
+            elif table == "bindings":
+                predicate += """ AND (role NOT IN ('spring_proof','spring_client_proof','spring_lookup','spring_url_lookup')
+                    OR EXISTS (SELECT 1 FROM edges e WHERE e.path=main.bindings.path
+                    AND (e.src=main.bindings.node OR e.dst=main.bindings.node)
+                    AND ((role IN ('spring_proof','spring_lookup') AND e.rel='spring_handler')
+                        OR (role IN ('spring_client_proof','spring_url_lookup') AND e.rel IN ('http_handler','http_client')))))"""
             db.execute(f"""CREATE TEMP VIEW {table} AS SELECT * FROM main.{table}
-                           WHERE {visible}""")
+                           WHERE {predicate}""")
 
         db.execute("""CREATE TEMP VIEW revisions AS SELECT * FROM main.revisions WHERE
             prefix IN (SELECT substr(prefix,1,instr(prefix,'/')) FROM permitted)

@@ -85,6 +85,7 @@ function reviewExtras(report) {
   const label = {before:"Before change · HEAD",proposed:"Proposed change · working files",compare:"Compare changes"};
   return (report.analysis_mode ? `<h3>${label[report.analysis_mode]}</h3>${note(report.scope_note)}
     ${report.analysis_mode==="compare" ? `<div class="review-findings">${section("Before",report.before)}${section("After",report.impact)}</div>` : ""}
+    ${(report.route_moves||[]).map(m=>`<p>${badge("Moved route")} ${esc(m.route)} · ${esc(m.before)} → ${esc(m.after)}:${m.line}</p>`).join("")}
     ${report.changes.map(c=>`<p>${badge(pretty(c.category))} ${esc(c.target)} · ${esc(c.path)}:${c.line}</p>`).join("")}` : "") +
     (report.warning_actions||[]).map(w=>`<p>${badge(pretty(w.code))} ${esc(w.action)}</p>`).join("") +
     (report.related_policies||[]).map(p=>`<p>${badge(pretty(p.applicability||"unverified"))} ${esc(p.capability)} · ${esc(p.relation)} · ${esc(p.endpoint)}
@@ -108,6 +109,7 @@ function reviewRecord(report) {
       "Component paths":groups.map(g=>g.root),
       "Owners":[...r.changed_owners,...groups.flatMap(g=>g.owners)],
       "Tests":sides.flatMap(side=>(side.tests?.candidates||[]).map(t=>t.path)),
+      "Moved routes":(report.route_moves||[]).map(m=>[m.route,m.before,m.after,m.line].join(" · ")),
       "Contracts":(report.changes||[]).map(c=>[c.category,c.target,c.path,c.line].join(" · ")),
       "Removed contracts":(report.removed_contracts||[]).map(c=>c.target),
       "Policies":(report.related_policies||[]).map(p=>[p.endpoint,p.relation,p.capability,p.applicability,p.digest].join(" · ")),

@@ -1,5 +1,14 @@
 # Project updates
 
+## v1.1.5 · Agent lookup and service evidence · 26 December 2026
+
+- Use [automatic lookup](architecture/CONTEXT.md#automatic-lookup) for frames, paths, topics, routes and prose. Look up `Class#method` and use `--kind functions` to rank multiple methods per file. Compact stdio includes `locate_code` as its twelfth tool. Existing default retrieval strategies remain available.
+- Refresh [Java compiler exports](architecture/CONTEXT.md#refresh-compiler-exports-with-git) with Git snapshots. Follow selected Spring configuration, client and Java argument paths with citations. Compare [Kafka observations and declarations](architecture/CONTEXT.md#reconcile-kafka-traffic) with source and filter topic roles in the dashboard.
+- Use explicit service mappings for HTTP clients, topics and tables. [Compare reads and writes](architecture/CONTEXT.md#reconcile-database-access) separately with optional `--sql-database` observations.
+- Working, staged and indexed comparisons recognize [unique same-service route moves](architecture/SMALL_TEAM.md#review-git-edits) alongside pinned review. Folder-scoped requests still exclude saved private comparisons.
+- [Review changed Git lines](architecture/CONTEXT.md#filter-review-suggestions-in-shadow-mode) while keeping indirect impacts visible. Check HTTP verbs, ambiguous templates and deployed revisions in incident findings. Replay [historical changes and quiet controls](architecture/SHADOW.md).
+- Refresh indexes with their original options, reload matching optional exports and republish replicas. Upgrade shared components together. Restart clients for the compact profile update. Index format 35 remains unchanged.
+
 ## v1.1.4 · Review guides and searchable MCP arguments · 26 December 2026
 
 - [Choose a review workflow](README.md#choose-a-review-workflow), [compare saved drafts](architecture/SMALL_TEAM.md#compare-saved-reviews) or [review in VS Code](editors/vscode/README.md). The site now includes the editor guide and [agent setup prompt](setup.md).
@@ -289,5 +298,6 @@ Java projects can [group related source sets](architecture/PUBLIC_BENCHMARK.md#j
 | Git path coverage and optional Cucumber hints | v1.1.1 | Reindex both Git revisions with matching options. Use retained source for Cucumber hints. |
 | Generation checks across remote PR batches and guided investigations | v1.1.2 | Upgrade clients and servers together. Restart an interrupted review on a new snapshot. |
 | Configurable PR gates, saved draft comparisons and VS Code commands | v1.1.3 | Keep the default gate or list every required check. Reload the dashboard. Run the extension from source. |
+| Automatic agent lookup, service reconciliation and Git-bound SCIP refresh | v1.1.5 | Refresh indexes with the original options and matching exports. Republish shared replicas and restart MCP clients. |
 
 See the [upgrade commands](README.md#upgrade-depvoyage) and [Enterprise backup instructions](architecture/ENTERPRISE.md#back-up-and-upgrade).

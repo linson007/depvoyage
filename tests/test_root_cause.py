@@ -62,6 +62,105 @@ class RootCauseTests(unittest.TestCase):
             self.assertIsNone(result["primary_site"])
             self.assertFalse(result["findings"][0]["support"])
 
+    def test_same_url_and_different_methods(self):
+        self.index(
+            BASE,
+            dict(WMS, method="POST", http_status=504, revision="b" * 40),
+            dict(WMS, span="3" * 16, method="GET", error=False),
+        )
+        self.db.execute("INSERT INTO revisions(prefix,head) VALUES('app/',?)", ("a" * 40,))
+        result = self.report()
+        get, post = result["reconciliation"]
+        self.assertEqual((get["method"], get["callers"]), ("GET", []))
+        self.assertEqual((post["method"], post["status"]), ("POST", "endpoint_match"))
+        finding = result["analysis"]["findings"][0]
+        self.assertEqual(finding["reconciliation"], 1)
+        self.assertEqual(finding["sources"][0]["deployment"], "mismatch")
+        self.assertNotIn("changed_from", finding["sources"][0])
+        self.assertIn("deployed revision", finding["next_check"])
+
+    def test_same_url_and_method_keep_the_emitting_service(self):
+        (self.root / "depvoyage.services.json").write_text(
+            json.dumps(
+                {
+                    "services": [
+                        {"name": "warehouse", "path": "app"},
+                        {"name": "billing", "path": "other"},
+                    ]
+                }
+            )
+        )
+        call = 'requests.post("https://wms.example/release")'
+        (self.root / "other").mkdir()
+        (self.root / "other/run.py").write_text(call)
+        (self.root / "app/test_run.py").write_text(call)
+        (self.root / "loose.py").write_text(call)
+        self.index(
+            BASE,
+            dict(WMS, method="POST", http_status=504),
+            dict(WMS, method="POST", span="3" * 16, service="billing", error=False),
+        )
+        result = self.report()
+        links = {r["service"]: r for r in result["reconciliation"]}
+        self.assertEqual(set(links), {"warehouse", "billing"})
+        for name, path in (("warehouse", "app/release.py"), ("billing", "other/run.py")):
+            row = links[name]
+            self.assertEqual(row["caller_identity"], "visible_mapping")
+            self.assertEqual([c["path"] for c in row["callers"]], [path])
+            self.assertEqual(row["callers"][0]["service_site"]["path"], "depvoyage.services.json")
+        failure = result["analysis"]["findings"][0]
+        self.assertEqual(result["reconciliation"][failure["reconciliation"]]["service"], "warehouse")
+        self.assertEqual([f["path"] for f in failure["sources"]], ["app/release.py"])
+        graph.restrict(self.db, ["ops", "app"])
+        scoped = self.report()
+        self.assertNotIn("other/run.py", str(scoped))
+        self.assertNotIn("test_run.py", str(scoped))
+        self.assertNotIn("depvoyage.services.json", str(scoped))
+        self.assertTrue(all(r["caller_identity"] == "unverified" for r in scoped["reconciliation"]))
+
+    def test_other_service_literal_cannot_override_mapped_template(self):
+        (self.root / "app/depvoyage.services.json").write_text(
+            json.dumps({"services": [{"name": "warehouse", "path": "."}]})
+        )
+        (self.root / "app/release.py").write_text('requests.post("https://wms.example/{action}")')
+        (self.root / "ops/unassigned.py").write_text('requests.post("https://wms.example/release")')
+        (self.root / "app/test_release.py").write_text('requests.post("https://wms.example/release")')
+        self.index(BASE, dict(WMS, method="POST", http_status=504))
+        row = self.report()["reconciliation"][0]
+        self.assertEqual(row["status"], "template_match")
+        self.assertEqual(row["callers"][0]["path"], "app/release.py")
+        graph.restrict(self.db, ["ops"])
+        scoped = self.report()["reconciliation"][0]
+        self.assertEqual(scoped["caller_identity"], "unverified")
+        self.assertEqual(scoped["callers"][0]["path"], "ops/unassigned.py")
+
+    def test_unique_template_and_conflicts(self):
+        client = self.root / "app/template.py"
+        client.write_text('requests.post("https://wms.example/items/{id}/release")\n')
+        url = "https://wms.example/items/34/release"
+        event = dict(WMS, url=url, method="POST", http_status=504)
+        self.index(BASE, event)
+        link = self.report()["reconciliation"][0]
+        self.assertEqual((link["status"], link["template"]), ("template_match", "/items/{}/release"))
+        self.assertEqual(link["callers"][0]["path"], "app/template.py")
+        for miss in (
+            dict(WMS, url=url),
+            dict(event, method="GET"),
+            dict(event, url=url.replace("example/", "example:8080/")),
+            dict(event, url=url.replace("34", "34/extra")),
+        ):
+            self.index(BASE, miss)
+            self.assertEqual(self.report()["reconciliation"][0]["status"], "runtime_only")
+        client.write_text(client.read_text() + 'requests.post("https://wms.example/items/34/{op}")\n')
+        self.index(BASE, event)
+        link = self.report()["reconciliation"][0]
+        self.assertEqual((link["status"], link["callers"]), ("ambiguous_template", []))
+        client.write_text(client.read_text() + f'requests.post("{url}")\n')
+        self.index(BASE, event)
+        self.assertEqual(self.report()["reconciliation"][0]["callers"][0]["line"], 3)
+        graph.restrict(self.db, ["ops"])
+        self.assertEqual(self.report()["reconciliation"][0]["status"], "runtime_only")
+
     def test_uncertainty(self):
         failure = dict(WMS, failure="dns_failure")
         for rows, status in [

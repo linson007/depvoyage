@@ -204,7 +204,7 @@ function edges(items) {
     ${e.digest ? fileActions(e) : ""}${more(e)}</details>`).join("") || empty();
 }
 function graph(items, large = false, total = items.length) {
-  const core = items.filter(e=>/^(handles|consumes|publishes|calls_)/.test(e.relation));
+  const core = items.filter(e=>/^(handles|consumes|publishes|calls_|(observed|declared)_(publish|consume))/.test(e.relation));
   const selected = (!large && core.length ? core : items).slice(0,large ? 20 : 10);
   if (!selected.length) return note("No connections in this selection. Check Files for parse errors or clear the filters.");
   const nodes = new Map(),
@@ -221,7 +221,7 @@ function graph(items, large = false, total = items.length) {
   for (let i = 0; i < 5; i++)
     for (const [src,dst,rel] of lines) {
       // Place handlers after routes without reversing the indexed arrows.
-      const [a,b] = ["handles","consumes","mentions"].includes(rel) ? [dst,src] : [src,dst];
+      const [a,b] = ["handles","consumes","declared_consume","observed_consume","mentions"].includes(rel) ? [dst,src] : [src,dst];
       if (a !== b) b.rank = Math.min(5, Math.max(b.rank, a.rank + 1));
     }
   const columns = [
@@ -360,7 +360,7 @@ function overview(result, service) {
     ["files", "Unresolved targets", s.unresolved_targets],
   ];
   const kinds = [["HTTP",["handles","defines_operation"]],["gRPC",["declares_rpc","grpc_calls"]],
-    ["Messaging",["publishes","consumes"]],["GraphQL",["resolves_field","uses_operation"]],
+    ["Messaging",["publishes","consumes","declared_publish","declared_consume","observed_publish","observed_consume"]],["GraphQL",["resolves_field","uses_operation"]],
     ["Tables",["defines_table","reads_table","writes_table"]],["Packages",["depends_on"]],
     ["Schemas",["declares_field","declares_avro"]]];
   const contracts = kinds.map(([label,rels])=>[label,rels.reduce((sum,k)=>sum+(c[k]||0),0)])
@@ -607,7 +607,7 @@ function tools() {
       "<p>Copy this configuration into your coding agent. The stdio server starts when the agent connects. This grants read access to the whole selected index. Keep private paths out of shared settings. Check the executable and database paths on the client machine, then run index_status after connecting.</p>" +
         raw({ mcpServers: { depvoyage: info.mcp } }) +
         '<button id="copy">Copy configuration</button>' +
-        `<p>Compact mode offers 11 common tools with the same index access. Use a gateway for folder grants.</p>
+        `<p>Compact mode offers ${info.compact.length} common tools with the same index access. Use a gateway for folder grants.</p>
         <details><summary>Compact tools</summary><p>${esc(info.compact.join(", "))}</p></details>
         <button data-copy="${esc(JSON.stringify({mcpServers:{depvoyage:{...info.mcp,args:[...info.mcp.args,"--compact"]}}}, null, 2))}">Copy compact configuration</button>`,
     )
@@ -760,8 +760,10 @@ function incidentResult(trace, environment, r) {
     retries + forks + `<details><summary>Span relationships · ${spans.length}</summary><ul>${tree}</ul></details><h3>Recorded evidence</h3><p>Events are ordered by time. Nearby context comes from the same service and environment within 60 seconds of the service’s trace interval.</p>
     <ol class="trace-events">${timeline}</ol><h3>Possible callers in source</h3>` +
     (callerLinks.length ? "<p>These indexed call sites match URLs in the evidence. Verify the deployed revision and caller before attributing the failure.</p>" +
-      callerLinks.map(link => `<div class="list"><code>${esc(link.url)}</code>
+      callerLinks.map(link => `<div class="list"><strong>${esc(link.service)}</strong> ${badge(link.caller_identity === "visible_mapping" ? "Service mapping found" : "Caller unverified")}<p><code>${esc(link.method || "Unknown method")} ${esc(link.url)}</code></p>
+        ${link.template ? `<p>Matched template <code>${esc(link.template)}</code></p>` : ""}
         <ul>${link.callers.map(f => `<li>${source(f)} · ${esc(f.context?.function || f.source)}
+          ${f.service_site ? `<p>Service mapping ${source(f.service_site)}</p>` : ""}
           ${(f.context?.definitions || []).map(([name,line])=>fileButton(f,"Definition · "+name+":"+line,line)).join(" ")}
           ${(f.context?.controls || []).map(([line,branch])=>fileButton(f,"Branch · "+branch+":"+line,line)).join(" ")}</li>`).join("")}</ul></div>`).join("") :
       "<p>No indexed call sites matched the URLs in the evidence.</p>") + (preview ? "" : exportPanel(r)+(key in info.repos ? jump("compare","Compare deployed revisions") : "")) + more(r));
@@ -1232,6 +1234,8 @@ function reviewPage(data, offset, line) {
       (line > 1 ? fileButton(f, "← Earlier lines", Math.max(1, line - 24)) : "") +
       (source.untrusted_lines.length > 24 ? fileButton(f, "Later lines →", line + 24) : "") + "</div>" +
       (source.clipped ? "<p>Long lines clipped at 400 characters.</p>" : "") :
+      data.manifest_excerpt ? numberedLines([data.manifest_excerpt],line,line) +
+        "<p>Indexed manifest citation · one untrusted line, limited to 400 characters.</p>" :
       "<p>Source was not retained for this file.</p>"}
     ${data.symbols.items.length ? "<h3>Declarations</h3>"+symbolRows(data.symbols)+(data.symbols.next_offset != null ? `<button data-symbols="${esc(f.path)}">Browse all declarations in this file →</button>` : "") : ""}
     ${data.companions.length ? "<h3>Often changed together · up to 5</h3>"+data.companions.map(c => fileButton(c,c.path+" · "+c.commits+" commits")).join(" ") : ""}
@@ -1450,7 +1454,7 @@ function freshnessPage(data) {
 const catalogSections = {
   exposed: ["Exposed APIs", "Browse route handlers, OpenAPI operations and GraphQL fields."],
   outbound: ["Outbound calls", "Browse destinations called by indexed code, including other services in this workspace."],
-  topics: ["Message topics", "Expand a topic to see its publishers and consumers."],
+  topics: ["Message topics", "Expand a topic to see publishers and consumers. Filter by role to check declared and observed traffic."],
   rpc: ["gRPC", "Browse protobuf RPCs, handlers and callers."],
   schemas: ["Schemas", "Browse indexed OpenAPI, Avro and protobuf fields by schema."],
 };
