@@ -69,6 +69,7 @@ class Stage:
         # Anonymous, private spill file. Never deserialize executable objects from disk.
         self.spool = stack.enter_context(TemporaryFile(mode="w+t", encoding="utf8", dir=job.home))
         self.dirty = set()
+        self.deployment_scopes = set()
         self.changed = 0
         self.touched = set()
 
@@ -242,8 +243,15 @@ class Stage:
             if pool:
                 pool.shutdown(cancel_futures=True)
 
+    def track_deployments(self, bindings):
+        for role, node in bindings:
+            if role in ("deploy_selector", "deploy_workload"):
+                self.deployment_scopes.add(node.rsplit("/", 2)[0])
+
     def invalidate(self, db, path):
-        roles = (r for (r,) in db.execute("SELECT role FROM bindings WHERE path=?", (path,)))
+        previous = db.execute("SELECT role,node FROM bindings WHERE path=?", (path,)).fetchall()
+        self.track_deployments(previous)
+        roles = (role for role, _ in previous)
         relations = (r for (r,) in db.execute("SELECT rel FROM edges WHERE path=?", (path,)))
         self.dirty.update(families(roles, relations))
 
@@ -267,6 +275,7 @@ class Stage:
             parsed = engine.ParsedFile(*fields)
             self.invalidate(db, path)
             engine.store_parsed(db, path, digest, parsed)
+            self.track_deployments((p[1], p[2]) for p in parsed.ports)
             self.dirty.update(families((p[1] for p in parsed.ports), (e[1] for e in parsed.edges)))
             job.advance()
         for row in self.checkouts.values():

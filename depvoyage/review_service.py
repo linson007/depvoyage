@@ -7,6 +7,7 @@ import sqlite3
 from typing import Any
 
 from depvoyage import change_evidence, evidence
+from depvoyage.review_guidance import applicability, commands, guidance, mapping_suggestions
 from depvoyage.relations import ADDED, REMOVED
 
 
@@ -138,7 +139,12 @@ def suggest_tests(db, paths):
     from depvoyage import change_report
 
     result = change_report.build(db, paths)
-    return dict(tests=result["impact"].get("tests", {}), gaps=result["gaps"], executed=False)
+    return dict(
+        tests=result["impact"].get("tests", {}),
+        gaps=result["gaps"],
+        test_commands=list(commands(db, paths)),
+        executed=False,
+    )
 
 
 def check_policy(db, requirement, conditions=()):
@@ -192,7 +198,23 @@ def simulate_proposal(
         gaps.append("more_consumers")
     details = {}
     if operation == "upgrade_library":
-        details["declarations"] = graph.run(db, "package_usage", package=node)
+        declarations = graph.run(db, "package_usage", package=node)
+        details["declarations"] = declarations
+        details["version_comparison"] = [
+            dict(
+                path=row["path"],
+                line=row["line"],
+                declared=row["version"],
+                comparison="unspecified"
+                if not row["version"]
+                else "same_text"
+                if row["version"] == replacement
+                else "different_text",
+            )
+            for row in declarations["usage"]
+        ]
+        if declarations["next_offset"] is not None:
+            gaps.append("more_declarations")
     if operation == "change_return":
         details["type_checks"] = graph.run(db, "simulate_change", node=node, new_type=replacement)
     if operation == "remove_column":
@@ -207,6 +229,28 @@ def simulate_proposal(
             or replacement == node
         ):
             raise ValueError("Choose a different topic: replacement.")
+        # Match exact visible consumer identities. A second subscription does not prove delivery.
+        listeners = db.execute(
+            """
+            SELECT DISTINCT e.path,e.line,f.digest,e.src,EXISTS(
+                SELECT 1 FROM edges AS other WHERE other.rel='consumes'
+                  AND other.src=e.src AND other.path=e.path AND other.dst=?
+            ) FROM edges AS e JOIN files AS f ON e.path=f.path
+            WHERE e.rel='consumes' AND e.dst=? ORDER BY e.path,e.line,e.src LIMIT 101""",
+            (replacement, node),
+        ).fetchall()
+        details["subscriptions"] = [
+            dict(
+                path=path,
+                line=line,
+                digest=digest,
+                consumer=src,
+                status="both_topics" if matched else "replacement_not_seen",
+            )
+            for path, line, digest, src, matched in listeners[:100]
+        ]
+        if len(listeners) > 100:
+            gaps.append("more_subscriptions")
         details["old_topic"] = graph.run(db, "references", node=node)
         details["new_topic"] = graph.run(db, "references", node=replacement)
         if db.execute("SELECT 1 FROM edges WHERE dst=?", (replacement,)).fetchone():
@@ -225,7 +269,7 @@ def simulate_proposal(
     )
 
 
-def mapped_policies(db, paths):
+def mapped_policies(db, paths, conditions=()):
     """Find explicit links from selected contracts to capabilities. No fuzzy policy enforcement."""
     if not paths:
         return []
@@ -239,48 +283,31 @@ def mapped_policies(db, paths):
             line=line,
             digest=digest,
             quality="Declared",
+            **applicability(body, conditions),
         )
-        for capability, endpoint, relation, path, line, digest in db.execute(
+        for capability, endpoint, relation, path, line, digest, body in db.execute(
             f"""
         WITH RECURSIVE related(node) AS (
           SELECT dst FROM edges WHERE path IN ({marks}) AND rel IN ('handles','publishes','defines_operation')
           UNION SELECT src FROM edges WHERE path IN ({marks}) AND rel='implements'
+          UNION SELECT dst FROM edges WHERE path IN ({marks}) AND rel IN ('blocks','supports','alias')
           UNION SELECT src FROM edges JOIN related ON dst=node WHERE rel IN ('implements','alias')
           LIMIT 501)
-        SELECT DISTINCT dst,src,rel,path,line,digest FROM edges JOIN files USING(path)
+        SELECT DISTINCT dst,src,rel,path,line,digest,body FROM edges JOIN files USING(path) LEFT JOIN excerpts USING(path,line)
         WHERE rel IN ('blocks','supports') AND dst IN related ORDER BY path,line LIMIT 51""",
-            [*paths, *paths],
+            [*paths, *paths, *paths],
         )
     ]
 
 
-def commands(db, paths):
-    """Only advertise a fixed runner for a retained, parseable npm test declaration."""
-    from depvoyage.dashboard_search import retained_source
-
-    seen = set()
-    for path in paths:
-        folder = path.rpartition("/")[0]
-        while True:
-            candidate = (folder + "/" if folder else "") + "package.json"
-            if candidate in seen:
-                break
-            seen.add(candidate)
-            if db.execute("SELECT 1 FROM files WHERE path=? AND error IS NULL", (candidate,)).fetchone():
-                if db.execute("SELECT 1 FROM chunks WHERE path=?", (candidate,)).fetchone():
-                    try:
-                        manifest = json.loads(retained_source(db, candidate))
-                        script = manifest.get("scripts", {}).get("test")
-                        if isinstance(script, str) and script.strip():
-                            yield dict(
-                                directory=folder or ".",
-                                path=candidate,
-                                command="npm test",
-                                quality="Declared",
-                            )
-                    except (ValueError, AttributeError, TypeError):
-                        pass
-                break
-            if not folder:
-                break
-            folder = folder.rpartition("/")[0]
+def enrich(db: sqlite3.Connection, report: dict[str, Any], conditions: tuple[str, ...] = ()) -> None:
+    paths = report["paths"]
+    mappings = mapped_policies(db, paths, conditions)
+    report["related_policies"] = mappings[:50]
+    if len(mappings) > 50:
+        report["gaps"].append("policy_limit")
+    suggestions = mapping_suggestions(db, paths)
+    report["mapping_suggestions"] = suggestions[:20]
+    report["mapping_suggestions_truncated"] = len(suggestions) > 20
+    report["test_commands"] = list(commands(db, paths))
+    report["warning_actions"] = guidance(report["gaps"])

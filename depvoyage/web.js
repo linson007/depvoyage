@@ -1882,7 +1882,11 @@ async function render(id = "home", filter = "", offset = 0, detail = false, work
   if ($("#compare-inventory")) $("#compare-inventory").onchange = e=>compareInventory(e.target);
   if ($("#path")) for (const input of $("#path").querySelectorAll("input")) input.setAttribute("list","endpoints");
   if ($("#load-facets")) $("#load-facets").onclick=()=>render("files",{...currentFilter,details:"all"},offset).catch(fail);
-  if ($("#project-advice")) $("[name=project-type]").onchange=e=>$("#project-advice").textContent=projectAdvice[e.target.value] || "Choose the guidance that fits this change.";
+  if ($("#project-advice")) $("[name=project-type]").onchange=e=>{
+    if (e.target.value) projectProfiles.set(key,e.target.value);
+    else projectProfiles.delete(key);
+    $("#project-advice").innerHTML=projectGuidance(e.target.value);
+  };
   wireHistory();
   if (pathFields) {
     for (const [name,value] of pathFields) $("#path").elements.namedItem(name).value = value;

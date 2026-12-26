@@ -465,7 +465,10 @@ def resolve_changes(db, folder_selection, old_metadata, stage, changed, profile,
             if stage is None or family in stage.dirty:
                 if job:
                     job.update("Resolving " + family + " links")
-                resolve(db)
+                if stage is not None and family == "deployment":
+                    resolve(db, stage.deployment_scopes)
+                else:
+                    resolve(db)
 
 
 def source_suffix(path):

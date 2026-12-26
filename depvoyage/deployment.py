@@ -145,8 +145,20 @@ def read(path, source, ports):
     return edges
 
 
-def resolve(db):
-    db.execute("DELETE FROM edges WHERE rel='selects_workload'")
+def resolve(db, scopes=None):
+    """A selector can only join workloads in its repository and namespace."""
+    if scopes is None or len(scopes) > 32:
+        resolve_scope(db)
+    else:
+        for scope in sorted(scopes):
+            resolve_scope(db, scope)
+
+
+def resolve_scope(db, scope=None):
+    params = () if scope is None else (scope + "/", scope + "0")
+    db.execute(
+        "DELETE FROM edges WHERE rel='selects_workload'" + (" AND src>=? AND src<?" if params else ""), params
+    )
     services = []
     locations = {}
     workloads = defaultdict(set)
@@ -154,6 +166,8 @@ def resolve(db):
     seen = set()
     for path, role, symbol, node, line in db.execute(
         "SELECT path,role,symbol,node,line FROM bindings WHERE role GLOB 'deploy_*' AND role!='deploy_host'"
+        + (" AND node>=? AND node<?" if params else ""),
+        params,
     ):
         scope = node.rsplit("/", 2)[0]
         if node in seen:

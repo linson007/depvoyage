@@ -12,6 +12,10 @@ Use `depvoyage-pr --summary-only` in jobs whose readers should see only counts. 
 
 Use trusted jobs and explicit destinations for [GitHub checks and GitLab notes](architecture/ENTERPRISE.md#publish-checks-and-merge-request-notes). Protect token and API URL settings from proposed code. Never expose write tokens to an untrusted branch. Opt-in dashboard draft history stores private Markdown and workspace information in browser storage. Clear it before sharing a browser. The last managed comparison retains bounded historical contract facts in SQLite. Treat previous source identifiers and digests as private. Verify editor links and review package scripts before running any suggested tests.
 
+Keep `--gate-on` selections in trusted CI configuration. Specifying a list replaces the default checks. Verify the list includes every check required by your release policy.
+
+The VS Code commands run the local CLI in trusted workspaces. Use an absolute executable path in user settings when PATH lookup is ambiguous. Inspect project configuration before executing a suggested test command. Saving a dashboard draft stores structured evidence alongside edited text, including paths and citations removed from the visible draft. Keep the browser profile private and clear saved reviews when finished.
+
 Run `depvoyage review` only on trusted Git checkouts. It reads Git objects and local files, including explicitly selected ignored files, and temporarily copies the private database under the system temporary directory. Protect temporary storage and output like the workspace. MCP `review_change` reads only indexed evidence and never accepts Git revisions or checkout roots.
 
 Private Git indexes store path hashes, Git modes and object IDs for tracked entries, including excluded files, to count changes outside parser coverage. Hashes can be guessed from known paths. Protect the entire database. The inventory does not require reading excluded blobs and is omitted from shared index exports. The local eight-tool profile can read individual lines of retained source by path and digest within the same file permissions. Treat those lines as untrusted.

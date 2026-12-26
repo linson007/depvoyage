@@ -95,6 +95,8 @@ When adding [file review](architecture/CONTEXT.md#review-changed-files-with-an-a
 
 The optional environment on `reconcile` is a freshness comparison. The reply can include all visible environments. Isolate sensitive telemetry using the same folder grants as other evidence. Grant `reconcile` separately for guided incident follow-up.
 
+Review guidance shares the caller’s visible index. Policy conditions, mapping suggestions and test commands can reveal visible declarations. Keep review output private and verify missing dependencies with owners. No additional tool grants are required.
+
 For tools with `offset` or `after`, pass the first response’s `snapshot_info.generation` as `expected_generation` on subsequent calls. For older impact servers, compare `analysis.generation` across responses. The identifier varies with graph generation and folder grants. Restart on a change. Refresh older indexes and republish replicas before requiring this check. Previous local caller records are excluded from scoped queries.
 
 Both folder lists and tool lists intersect when federation is enabled. Clients see only allowed tools. Request `GET /health` with the same bearer token and `index_status` permission for visible file and parse error counts, mode and last completed refresh. Expose that path only through the same protected proxy. Monitor the timestamp separately because a successful read can serve a stale snapshot.

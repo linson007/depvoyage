@@ -164,7 +164,16 @@ It prints a report and posts nothing unless you pass `--post owner/repository#nu
 
 The report covers what static analysis can see. An empty report does not mean a change is safe.
 
-With `--gate`, the command exits 2 for an unknown starting point, incomplete traversal, stale repositories in the impact set, changed files with parse errors, parse errors anywhere in the visible graph queried for impact or missing owners. A broken subscriber can lose its only edge. This wider parse check can also hold on unrelated failures. Unresolved calls, compiler diagnostics and aggregate count limitations remain advisory here. Without the flag, the same gaps appear in the report.
+By default, with `--gate` the command exits 2 for an unknown starting point, incomplete traversal, stale repositories in the impact set, changed files with parse errors, parse errors anywhere in the visible graph queried for impact or missing owners. A broken subscriber can lose its only edge. This wider parse check can also hold on unrelated failures. Unresolved calls, compiler diagnostics and aggregate count limitations remain advisory here. Without the flag, the same gaps appear in the report.
+
+To replace the default gate, specify every required check on the trusted CI command line. This example keeps all four defaults and adds compiler gaps.
+
+```sh
+depvoyage-pr base.sqlite head.sqlite --graph graph.sqlite --summary-only --gate \
+  --gate-on coverage --gate-on changes --gate-on graph --gate-on owners --gate-on compiler
+```
+
+`coverage` checks traversal and snapshot flags, `changes` checks changed-file parse failures, `graph` checks visible parse failures and `owners` checks missing owners. The optional `unresolved` and `compiler` checks cover all visible unresolved calls and compiler gaps. A narrower list can allow a merge with incomplete evidence. Keep the list in trusted CI configuration. A custom list requires `--gate` and determines the exit decision, GitHub Check conclusion, summary and JUnit cases. An operating error still exits 2. Posting remains opt-in.
 
 For two private `--git` snapshots, `path_coverage` counts changed Git paths, reviewed paths and omissions. Renames count as removal and addition. A reviewed path appears in the indexed comparison. Files that failed to parse in the proposed snapshot remain outside this count. JUnit includes the counts in the suite output even when all checks pass. A changed unsupported file, excluded path or mode-only edit can be omitted. Reports expose omission counts without the skipped names. The optional PR gate holds on `unreviewed_paths` or, for Git comparisons missing a usable inventory, `unverified_paths`. Filesystem-only comparisons label Git coverage unverified without an additional hold.
 
@@ -201,7 +210,7 @@ depvoyage-pr base.sqlite head.sqlite --graph graph.sqlite --job-summary --gate
 depvoyage-pr base.sqlite head.sqlite --graph graph.sqlite --junit review.xml --gate
 ```
 
-All three commands print counts and fixed guidance. The second appends a table to the file named by `GITHUB_STEP_SUMMARY` in GitHub Actions. The third writes JUnit XML for CI readers such as a GitLab test report. Collect the report even on a failed job. It includes four checks for incomplete analysis, changed files with parse failures, visible graph parse failures and services missing owners. XML failures reflect these checks even without `--gate`. Only the gate changes the advisory exit status. An operational failure can also exit 2 and may leave no new report. Use fresh output paths for every job.
+All three commands print counts and fixed guidance. The second appends a table to the file named by `GITHUB_STEP_SUMMARY` in GitHub Actions. The third writes JUnit XML for CI readers such as a GitLab test report. Collect the report even on a failed job. By default it includes four checks for incomplete analysis, changed files with parse failures, visible graph parse failures and services missing owners. XML failures reflect these checks even without `--gate`. Only the gate changes the advisory exit status. An operational failure can also exit 2 and may leave no new report. Use fresh output paths for every job.
 
 The summary contains no source citations, paths or team names. Keep explicit `--output` and `--json` artifacts private. `--post` sends the detailed comment and cannot be combined with `--summary-only`. For a read-only job omit `--post`, the GitHub token and comment permissions. An empty flag list covers only the available evidence.
 

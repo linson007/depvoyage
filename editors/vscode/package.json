@@ -1,0 +1,33 @@
+{
+  "name": "depvoyage",
+  "displayName": "DepVoyage",
+  "description": "Review the active file or staged changes using the local DepVoyage CLI.",
+  "version": "0.1.0",
+  "publisher": "depvoyage",
+  "license": "MIT",
+  "repository": {"type":"git","url":"https://github.com/linson007/depvoyage.git"},
+  "engines": {"vscode": "^1.85.0"},
+  "main": "./extension.js",
+  "categories": ["Other"],
+  "capabilities": {
+    "untrustedWorkspaces": {"supported": false},
+    "virtualWorkspaces": {"supported": false}
+  },
+  "contributes": {
+    "commands": [
+      {"command":"depvoyage.reviewFile","title":"DepVoyage: Review Active File"},
+      {"command":"depvoyage.reviewStaged","title":"DepVoyage: Review Staged Changes"}
+    ],
+    "configuration": {
+      "title":"DepVoyage",
+      "properties":{
+        "depvoyage.executable":{
+          "type":"string",
+          "default":"depvoyage",
+          "scope":"machine",
+          "description":"Absolute path to the installed DepVoyage executable or depvoyage on PATH."
+        }
+      }
+    }
+  }
+}

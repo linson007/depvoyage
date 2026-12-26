@@ -1,5 +1,12 @@
 # Project updates
 
+## v1.1.3 · Review guidance, saved comparisons and editor commands · 26 December 2026
+
+- [Review a change](architecture/SMALL_TEAM.md#draft-a-team-review) with condition checks, expiry dates, capability mapping suggestions and warning follow-ups. Inspect fixed npm, pytest and tox commands before running them.
+- Choose a project type for a relevant shortcut and checklist. Compare any two of the five saved drafts. Open local files in Cursor or VS Code and try the [VS Code extension](https://github.com/linson007/depvoyage/tree/main/editors/vscode) from source.
+- [Choose PR gate checks](architecture/ENTERPRISE.md#report-on-pull-requests) explicitly. Existing gate defaults are unchanged. [Event and library simulations](architecture/CONTEXT.md#proposal-limits) compare visible subscriptions and declared versions.
+- Large Files views can page folder searches directly. Managed Kubernetes refreshes limit selector updates to affected repository namespaces. Existing indexes remain readable without a migration.
+
 ## v1.1.2 · Consistent review pages · 26 December 2026
 
 - [Remote PR reports](architecture/ENTERPRISE.md#report-on-pull-requests) send the first snapshot generation on later pages and contract batches. They stop on conflicting generations or invalid offsets. Private review drafts explain how to continue a large result.

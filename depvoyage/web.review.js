@@ -192,7 +192,7 @@ function wireDraftEditor(markdown, entries = []) {
       "Dependency upgrade":"Inspect the lockfile and release notes, then run affected builds and integration tests.",
       "Data pipeline":"Check schema compatibility, retries, backfills and downstream consumers.",
     };
-    editor.insertAdjacentHTML("beforebegin",`<div class="row">${choices("preset","Verification checklist",Object.keys(presets),{})}
+    editor.insertAdjacentHTML("beforebegin",`<div class="row">${choices("preset","Verification checklist",Object.keys(presets),{preset:projectProfiles.get(key)})}
       <button id="append-check">Append verification</button></div>
       <div class="row"><input id="owner-question" aria-label="Question for owners" placeholder="Question for owners"><button id="append-question">Append question</button></div>`);
     $("#append-check").onclick=()=>{
@@ -299,7 +299,7 @@ function showTeamDraft({report, markdown, choices}) {
     ${preview ? `<pre>${esc(markdown)}</pre>` : `<p>Check citations and remove private details before sharing.</p>
     <textarea id="markdown" aria-label="Markdown draft" rows="12"></textarea>`}</details></div>`;
   if (!preview) wireDraftEditor(markdown, choices);
-  if (!preview) saveDraft({generation:r.analysis.generation, paths:report.paths,mode:report.analysis_mode || "indexed",services:r.groups.map(g=>g.service)});
+  if (!preview) saveDraft(reviewRecord(report));
   $("#openReviewDraft").onclick = () => {
     const draft = $("#team-markdown");
     draft.open = true;

@@ -75,7 +75,7 @@ jobs:
       - run: python -m unittest -v scripts.test_automation
       - run: python -m scripts.check_docs
       - run: python -m pip install ruff==0.17.8 mypy==2.5.0
-      - run: mypy --follow-imports=skip depvoyage/packages.py depvoyage/json_util.py depvoyage/releases.py depvoyage/git_sources.py depvoyage/assessment.py depvoyage/relations.py depvoyage/impact.py depvoyage/change_report.py depvoyage/pr_report.py depvoyage/review.py depvoyage/ci_publish.py depvoyage/evidence.py depvoyage/review_service.py
+      - run: mypy --follow-imports=skip depvoyage/packages.py depvoyage/json_util.py depvoyage/releases.py depvoyage/git_sources.py depvoyage/assessment.py depvoyage/relations.py depvoyage/impact.py depvoyage/change_report.py depvoyage/pr_report.py depvoyage/review.py depvoyage/ci_publish.py depvoyage/evidence.py depvoyage/review_service.py depvoyage/review_guidance.py depvoyage/ci_report.py
       - run: ruff check --select E9,F depvoyage tests benchmarks
       - run: ruff format --check depvoyage/packages.py tests/test_subq.py benchmarks/benchmark_abstention.py depvoyage/web.py depvoyage/http_links.py tests/test_gap_review.py benchmarks/benchmark_fresh_sites.py
       - run: >-
@@ -86,6 +86,7 @@ jobs:
           tests/test_hub.py tests/test_team_workflow.py benchmarks/benchmark_review.py
           scripts/dashboard_demo.py scripts/check_dist.py
       - run: ruff format --check depvoyage benchmarks/benchmark_release.py benchmarks/benchmark_study.py tests/test_release_review.py
+      - run: node --test editors/vscode/extension.test.js
       - run: node --check depvoyage/web.tasks.js
       - run: node --check depvoyage/web.js
       - run: node --check depvoyage/web.review.js

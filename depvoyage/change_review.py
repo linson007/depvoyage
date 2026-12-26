@@ -68,11 +68,7 @@ def review_change(db, paths=None, requirement=None, conditions=(), remove=None, 
     )
     if result["analysis_mode"] == "compare":
         review_service.compare_saved(db, result)
-    mappings = review_service.mapped_policies(db, paths)
-    result["related_policies"] = mappings[:50]
-    if len(mappings) > 50:
-        result["gaps"].append("policy_limit")
-    result["test_commands"] = list(review_service.commands(db, paths))
+    review_service.enrich(db, result, tuple(conditions))
     if plan:
         if plan["truncated"] or len(plan["evidence"]) > 50:
             result["gaps"].append("mapping_evidence_truncated")
@@ -104,11 +100,12 @@ def review_change(db, paths=None, requirement=None, conditions=(), remove=None, 
 
 
 def next_steps(report):
+    report["warning_actions"] = review_service.guidance(report["gaps"])
     steps = []
     if report.get("removed_contracts") or report.get("changes"):
         steps.append("Check removed or modified contracts against prior callers and verify possible moves.")
     if report["gaps"]:
-        steps.append("Resolve coverage and policy flags before relying on these results.")
+        steps.extend(row["action"] for row in report["warning_actions"])
     if report["impact"]["groups"]:
         steps.append("Verify the cited caller lines and confirm compatibility with the affected owners.")
     else:
@@ -315,7 +312,11 @@ def local(source, root, args):
 
         base = files()
         previous = {p: review.facts(db, p) for p in base}
-        prior_policies = review_service.mapped_policies(db, sorted(base)) if args.mode == "compare" else []
+        prior_policies = (
+            review_service.mapped_policies(db, sorted(base), args.conditions or ())
+            if args.mode == "compare"
+            else []
+        )
         before = (
             graph.run(db, "impact_summary", paths=sorted(base), limit=200)
             if base and args.mode == "compare"
@@ -436,11 +437,15 @@ def render(result, explain):
         lines.extend(f"- {label} · {code(value)}" for value in values)
     for item in result["related_policies"]:
         lines.append(
-            f"- REVIEW · {code(item['capability'])} · check conditions at {code(item['path'])} line {item['line']}"
+            f"- REVIEW · {code(item['capability'])} · {code(item['applicability'])} · missing conditions {names(item.get('missing_conditions', []))} · check conditions at {code(item['path'])} line {item['line']}"
+        )
+    for item in result["mapping_suggestions"]:
+        lines.append(
+            f"- Verify a capability mapping for {code(item['target'])} at {code(item['path'])} line {item['line']}."
         )
     for item in result["test_commands"]:
         lines.append(
-            f"- Review the declared script in {code(item['path'])} before running {code(item['command'])}."
+            f"- Inspect the test configuration in {code(item['path'])} before running {code(item['command'])} in {code(item['directory'])}."
         )
     if result["analysis_mode"] == "compare":
         lines.extend(["", "## Contract changes", ""])

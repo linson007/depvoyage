@@ -124,6 +124,54 @@ class WorkspaceTests(unittest.TestCase):
             self.workspace.run("refresh", self.key)
             self.assertNotEqual(digests()["api/library/a.py"], before["api/library/a.py"])
 
+    def test_deployment_refresh_scopes_include_previous_namespace(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest("Requires optional YAML parser")
+        self.assertTrue(yaml)
+        service = """apiVersion: v1
+kind: Service
+metadata: {name: billing}
+spec: {selector: {app: bill}}
+"""
+        deployment = """apiVersion: apps/v1
+kind: Deployment
+metadata: {name: processor}
+spec:
+  template:
+    metadata: {labels: {app: bill}}
+"""
+        for repo in ("api", "batch"):
+            folder = self.root / repo / "k8s"
+            folder.mkdir()
+            (folder / "service.yaml").write_text(service)
+            (folder / "deployment.yaml").write_text(deployment)
+        self.workspace.run("refresh", self.key)
+        query = "SELECT * FROM edges WHERE rel='selects_workload' ORDER BY path"
+        path = self.root / "api/k8s/service.yaml"
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(len(list(db.execute(query))), 2)
+            for value in (
+                service.replace("name: billing", "name: billing, namespace: another"),
+                service,
+                None,
+            ):
+                if value:
+                    path.write_text(value)
+                else:
+                    path.unlink()
+                with patch.object(
+                    engine.deployment, "resolve_scope", wraps=engine.deployment.resolve_scope
+                ) as resolve:
+                    self.workspace.run("refresh", self.key, args={"repos": ["api"]})
+                touched = {c.args[1] for c in resolve.call_args_list}
+                self.assertIn("k8s:api/default", touched)
+                self.assertNotIn("k8s:batch/default", touched)
+                with closing(sqlite3.connect(":memory:")) as fresh:
+                    engine.index(fresh, self.root)
+                    self.assertEqual(list(db.execute(query)), list(fresh.execute(query)))
+
     def test_refresh_deletion_invalidates_remote_join_only(self):
         with closing(sqlite3.connect(self.path)) as db:
             query = "SELECT path,src,rel,dst,line FROM edges ORDER BY 1,2,3,4,5"

@@ -277,6 +277,8 @@ def code(value, limit=120):
 def markdown(report, rows=40, repository_url=None) -> str:
     services = report["services"]
     lines = [MARKER, "## Dependency impact", "", ci_report.path_summary(report), ""]
+    if report.get("gate_checks"):
+        lines.extend(["Selected gate checks · " + ", ".join(report["gate_checks"]), ""])
     if services:
         teams = f"{len(report['teams'])} known team{'s' * (len(report['teams']) != 1)}"
         lines.append(
@@ -392,6 +394,12 @@ def run():
         help="Exit 2 when results are incomplete or lack an owner",
     )
     parser.add_argument(
+        "--gate-on",
+        choices=ci_report.OPTIONS,
+        action="append",
+        help="With --gate, replace the default checks. Repeat to include more checks.",
+    )
+    parser.add_argument(
         "--post",
         metavar="OWNER/REPO#NUMBER",
         help="Create or update one GitHub comment",
@@ -399,7 +407,7 @@ def run():
     parser.add_argument(
         "--job-summary", action="store_true", help="Append counts only to GITHUB_STEP_SUMMARY"
     )
-    parser.add_argument("--junit", type=Path, help="Write count-only JUnit XML for the four gate checks")
+    parser.add_argument("--junit", type=Path, help="Write count-only JUnit XML for the selected gate checks")
     parser.add_argument(
         "--summary-only",
         action="store_true",
@@ -411,6 +419,8 @@ def run():
     parser.add_argument("--gitlab-mr", metavar="PROJECT!IID", help="Update a count-only GitLab note")
     parser.add_argument("--repository-url", help="Link private Markdown findings to this GitHub repository")
     args = parser.parse_args()
+    if args.gate_on and not args.gate:
+        parser.error("--gate-on requires --gate")
     if args.cucumber_repo and not args.json:
         parser.error("--cucumber-repo requires --json for private step hints")
     if args.summary_only and args.post:
@@ -453,6 +463,8 @@ def run():
             from depvoyage import cucumber
 
             report["cucumber"] = cucumber.compare(args.cucumber_repo, base, head, report)
+    if args.gate_on:
+        report["gate_checks"] = list(dict.fromkeys(args.gate_on))
     body = markdown(report, repository_url=args.repository_url)
     if args.json:
         args.json.write_text(json.dumps(report, indent=2) + "\n")

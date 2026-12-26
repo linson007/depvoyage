@@ -81,6 +81,36 @@ class CIReport(unittest.TestCase):
                 ci_report.held({**report, name: 1 if name == "graph_parse_errors" else ["private"]})
             )
 
+    def test_selected_checks_drive_all_gate_outputs(self):
+        junit = self.root / "selected.xml"
+        details = self.root / "selected.json"
+        code, text = self.run_cli(
+            "--summary-only",
+            "--gate",
+            "--gate-on",
+            "owners",
+            "--gate-on",
+            "owners",
+            "--junit",
+            junit,
+            "--json",
+            details,
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("Outside the selected gate", text)
+        self.assertEqual(ET.fromstring(junit.read_text()).get("tests"), "1")
+        self.assertEqual(json.loads(details.read_text())["gate_checks"], ["owners"])
+        self.assertEqual(self.run_cli("--summary-only", "--gate", "--gate-on", "changes")[0], 2)
+        self.assertNotIn("private-name", text)
+        for name, field in (("compiler", "compiler_gaps"), ("unresolved", "unresolved_calls")):
+            report = json.loads(details.read_text())
+            report[field] = 1
+            report["gate_checks"] = [name]
+            self.assertTrue(ci_report.held(report))
+            self.assertEqual(ET.fromstring(ci_report.junit(report)).get("failures"), "1")
+        with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
+            self.run_cli("--gate-on", "changes")
+
     def test_output_validation(self):
         alias = self.root / "link.xml"
         os.link(self.base, alias)

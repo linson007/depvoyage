@@ -172,6 +172,9 @@ class ReleaseReview(unittest.TestCase):
             self.assertIn(gap, report["gaps"])
             if action == "rename_event":
                 self.assertEqual(report["impact"]["totals"]["services"], 2)
+                self.assertEqual(
+                    [r["status"] for r in report["details"]["subscriptions"]], ["replacement_not_seen"] * 2
+                )
             if action in {"upgrade_library", "remove_column"}:
                 self.assertEqual(report["status"], "unknown")
         self.assertIn(
@@ -186,7 +189,15 @@ class ReleaseReview(unittest.TestCase):
                 "INSERT INTO files VALUES(?,?,NULL)", ((f"src/Ä{i}.py", str(i)) for i in range(5001))
             )
             self.db.execute("INSERT INTO history VALUES('src/Ä10.py','a',1700000000,NULL)")
-        for filters in [{}, {"query": "ä10"}, {"sort": "path", "query": "src/"}]:
+        for filters in [
+            {},
+            {"query": "ä10"},
+            {"sort": "path", "query": "src/"},
+            {"folder": "src/", "query": "ä1"},
+            {"folder": "."},
+            {"folder": "src*"},
+            {"folder": "orders", "sort": "path"},
+        ]:
 
             def query(**opts):
                 return dashboard_browse.browse(self.db, web.LINKS, "files", dict(filters, **opts))

@@ -37,7 +37,11 @@ In MCP use `analysis_mode` with `before` for current indexed dependencies, `prop
 
 Evidence quality uses **Compiler-resolved**, **Declared**, **Observed**, **Inferred**, **Unresolved** and **Stale**. Verify original provenance, unresolved targets, telemetry age and prior citations independently. `citations` and `own_citations` distinguish displayed and omitted edges. A complete search with no matches can still miss dynamic callers.
 
+For a path review, inspect `related_policies` for missing conditions and UTC expiry dates. A rule marked `conditions_met` still needs a matching business requirement and reachable endpoint for a decision. Verify `mapping_suggestions` against the cited contract before recording a capability. Use `warning_actions` to follow up on coverage flags. `suggest_tests` and `review_change` can return fixed runner commands from retained manifests. Review each manifest before running tests.
+
 ### Proposal limits
+
+For event renames, `details.subscriptions` reports up to 100 visible old subscriptions and checks the same file and consumer for a subscription to the replacement. Verify dynamic listeners and payloads separately. For upgrades, `details.version_comparison` compares literal version strings on the first declarations page. A text difference says nothing about version range satisfaction, installed versions or compatibility.
 
 ```sh
 depvoyage simulate_proposal rename_event topic:order.cancelled --replacement topic:order.closed --workspace shop

@@ -220,9 +220,23 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     await page.selectOption("#team-markdown [name=preset]","HTTP API");
     await click("#append-check");
     assert.match(await page.inputValue("#markdown"),/response compatibility/);
+    for (const text of ["Earlier <img src=x>","Middle save"]) {
+      await page.fill("#markdown",text);
+      await click("#keep-draft");
+    }
     await page.fill("#markdown", "A reviewed draft");
     await click("#keep-draft");
     await page.locator("#save-state").getByText("Saved in this browser.").waitFor();
+    await click("#history > summary");
+    await page.selectOption("[name=from-review]","2");
+    await click("#diff-history");
+    assert.match(await page.textContent("#history-diff"),/Earlier <img src=x>/);
+    assert.match(await page.textContent("#history-diff"),/Citations/);
+    assert.equal(await page.locator("#history-diff img").count(),0);
+    await page.selectOption("[name=from-review]","0");
+    await click("#diff-history");
+    assert.match(await page.textContent("#history-diff"),/two different/);
+    await click("#history > summary");
     const download = async (button) => {
       const [file] = await Promise.all([page.waitForEvent("download"), click(button)]);
       return fs.readFileSync(await file.path());
@@ -610,6 +624,10 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     await page.fill("#files [name=query]", "long.py");
     await click("#files button");
     await click('.file-row[data-file="examples/long.py"]');
+    for (const scheme of ["vscode","cursor"]) {
+      const link = page.locator(`.file-review a[href^="${scheme}://file"]`).first();
+      assert.match(await link.getAttribute("href"),/examples\/long\.py:1$/);
+    }
     await click(".source-pages [data-line='25']");
     await page.locator(".file-review mark").getByText(/25 +def helper_24/).waitFor();
     await click(".source-pages [data-line='1']");

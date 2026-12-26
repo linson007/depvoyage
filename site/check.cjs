@@ -338,6 +338,7 @@ async function checkDemo(page) {
     await click("#close");
     await demo.locator("[name=project-type]").selectOption("Frontend");
     assert.match(await demo.locator("#project-advice").innerText(),/component usage/);
+    assert.equal(await demo.locator("#project-advice [data-page]").getAttribute("data-page"),"api");
     await route("runtime");
     await click("#runtime-check button");
     await demo.locator("#results").getByText("unseen",{exact:true}).first().waitFor();
@@ -435,6 +436,13 @@ async function checkDemo(page) {
     await demo.getByText(/Totals use the current index/).waitFor();
     assert.match(await demo.locator(".review-guidance").innerText(), /Commerce sample/);
     assert.deepEqual(await demo.locator("#team-review-output .review-counts strong").allTextContents(), ["2", "2", "1", "0"]);
+    await demo.locator("#team-review-output").getByText(/Confirm before_dispatch, paid/).first().waitFor();
+    const mapping = demo.locator("#team-review-output summary").filter({hasText:"Check capability mapping · topic:order.cancelled"});
+    await mapping.click();
+    await demo.locator("#team-review-output pre").getByText(/capability:REPLACE_ME/).first().waitFor();
+    await mapping.click();
+    // Saved reviews contain private evidence. Editor links depend on local paths and handlers.
+    assert.equal(await demo.locator('#history, a[href^="cursor:"], a[href^="vscode:"]').count(),0);
     // Regeneration and undo require a private editable draft.
     assert.equal(await demo.locator("#applyDraft, #undoDraft").count(), 0);
     // Prior contracts require a private refresh. Commerce represents a single snapshot.

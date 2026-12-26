@@ -489,7 +489,8 @@ def connections(db, files, filters, offset, links):
 def quick_files(db, filters, offset, cache):
     """Page the common path search. Defer global facets and risk sorting until requested."""
     query = filters.get("query", "").casefold()
-    key = (query, filters.get("sort"), offset)
+    folder = filters.get("folder", "").rstrip("/")
+    key = (query, folder, filters.get("sort"), offset)
     if cache.get("quick_key") == key:
         return deepcopy(cache["quick_page"])
     catalog = Catalog(db)
@@ -498,10 +499,16 @@ def quick_files(db, filters, offset, cache):
     where = " FROM files WHERE path NOT GLOB '@*'"
     count = db.execute("SELECT count(*)" + where).fetchone()[0]
     params = []
+    if folder == ".":
+        where += " AND instr(path,'/')=0"
+    elif folder:
+        # A literal prefix range also handles folders containing glob characters.
+        where += " AND path>=? AND path<?"
+        params.extend((folder + "/", folder + "0"))
     if query:
         where += " AND path_matches(path,?)"
         params.append(query)
-    total = db.execute("SELECT count(*)" + where, params).fetchone()[0] if query else count
+    total = db.execute("SELECT count(*)" + where, params).fetchone()[0] if folder or query else count
     order = "path" if filters.get("sort") == "path" else "code_path(path) DESC,path"
     rows = tuple(
         db.execute(
@@ -566,7 +573,7 @@ def browse(db, links, view, filters=None, offset=0, section="", changed=(), *, c
         view == "files"
         and not section
         and not changed
-        and set(filters) <= {"query", "sort"}
+        and set(filters) <= {"query", "sort", "folder"}
         and filters.get("sort") in (None, "", "path", "code")
         and "inventory" not in cache
         and db.execute("SELECT 1 FROM files LIMIT 1 OFFSET 5000").fetchone()

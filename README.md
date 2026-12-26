@@ -239,7 +239,9 @@ Start with `before` to inspect existing callers on the Git base, `proposed` to i
 
 Review compares supported working files, including untracked files outside Git ignores, against HEAD. Use `--staged` for the Git index, or repeat `--file orders/api.py` with exact workspace paths to select files explicitly. The temporary comparison uses the saved workspace for everything else. Check [scope and limits](architecture/SMALL_TEAM.md#review-git-edits) before sharing. The last command prints an optional project prompt. Choose `codex`, `claude`, `cursor` or `copilot`. It writes no settings.
 
-For [pull request impact](architecture/ENTERPRISE.md#report-on-pull-requests), run `depvoyage-pr base.sqlite head.sqlite --graph graph.sqlite`. The local command reuses one traversal per contract batch across pages. Remote reviews pin the graph generation across pages and batches when the gateway returns a snapshot token. Restart on a mismatch. Use `--summary-only` for count-only logs, `--job-summary` for GitHub Actions and `--junit review.xml` for a CI test report. Include `--gate` to exit 2 on review flags.
+Review `warning_actions`, missing policy conditions and suggested capability mappings. Inspect declared npm, pytest and tox settings before running a suggested command. [Team review](architecture/SMALL_TEAM.md#draft-a-team-review) compares any two saved drafts. For a trusted local folder, try the [VS Code extension](https://github.com/linson007/depvoyage/tree/main/editors/vscode) from the checkout.
+
+For [pull request impact](architecture/ENTERPRISE.md#report-on-pull-requests), run `depvoyage-pr base.sqlite head.sqlite --graph graph.sqlite`. The local command reuses one traversal per contract batch across pages. Remote reviews pin the graph generation across pages and batches when the gateway returns a snapshot token. Restart on a mismatch. Use `--summary-only` for count-only logs, `--job-summary` for GitHub Actions and `--junit review.xml` for a CI test report. Include `--gate` to exit 2 on the default review flags. To replace those checks, repeat `--gate-on` for each check to enforce. For example, `--gate --gate-on coverage --gate-on changes` holds on coverage and changed-file parse errors only.
 
 Refresh both `--git` indexes with matching options before a PR comparison. Check the reviewed and omitted path counts. The optional gate now holds Git reviews when a tracked change is missing from the indexed comparison or when the Git inventory cannot be verified.
 
@@ -626,7 +628,7 @@ The table covers the full source registry. The [generated MCP reference](https:/
 | `list_symbols` | optional query, path, offset and limit | Named declarations with source locations and candidate IDs for expand_node |
 | `list_files` | optional query, folder, status, offset and limit | Visible paths, test labels and method locations, service owners, source availability, digests and diagnostics |
 | `explain_dependency` | node, end, optional depth | Trace one bounded chain of dependency evidence |
-| `suggest_tests` | paths | Find candidate tests without executing them |
+| `suggest_tests` | paths | Find candidate tests and declared test commands without executing them |
 | `check_policy` | requirement, optional conditions | Evaluate visible native declarations |
 | `simulate_proposal` | operation, node, optional replacement | Inspect [current exposure and simulation limits](architecture/CONTEXT.md#proposal-limits) |
 | `review_change` | paths or requirement, optional conditions, remove and analysis_mode | One indexed review with [owners, callers, suggested tests and policy checks](architecture/CONTEXT.md#review-changed-files-with-an-agent) |

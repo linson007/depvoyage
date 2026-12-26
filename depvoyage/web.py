@@ -353,8 +353,7 @@ class Workspace:
         if not manifest:
             from depvoyage import review_service
 
-            report["test_commands"] = list(review_service.commands(db, report["paths"]))
-            report["related_policies"] = review_service.mapped_policies(db, report["paths"])[:50]
+            review_service.enrich(db, report)
         choices = []
         markdown = change_report.markdown(report, provenance=args.get("provenance"), choices=choices)
         return {"report": report, "markdown": markdown, "choices": choices}
