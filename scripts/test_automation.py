@@ -14,6 +14,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class AutomationTests(unittest.TestCase):
+    def test_new_series_starts_at_zero(self):
+        self.assertEqual(release.version(1), release.SERIES + ".0")
+        self.assertEqual(release.version(2), release.SERIES + ".1")
+
     def test_review(self):
         with self.assertRaises(SystemExit):
             check(["depvoyage/web.js", "tests/test_graph.py"])

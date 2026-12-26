@@ -54,6 +54,10 @@ def is_test(path, annotated=()):
     return path.endswith(CODE) and bool(TEST_NAME.search(path)) and not path.endswith("/__init__.py")
 
 
+def exclude_from_package(path, annotated=()):
+    return is_test(path, annotated) or bool(re.search(r"(?:^|/)(?:tests?|__tests__|testdata)/", path))
+
+
 def is_support(path):
     return path.endswith(".java") and "/src/main/" not in "/" + path and bool(JAVA_TEST_DIR.search(path))
 

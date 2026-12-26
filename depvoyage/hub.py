@@ -27,7 +27,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
-from depvoyage import context, engine, java_context, services
+from depvoyage import change_evidence, context, engine, java_context, services
 from depvoyage.gateway import check_file
 from depvoyage.impact import SOURCE_DEPENDS, TARGET_DEPENDS, adjacent
 from depvoyage.json_util import unique
@@ -907,9 +907,13 @@ def sync(store, path, environment=None, source=False):
             waiting = store.awaiting(environment) if environment else store.status()["pending"]
             report["rejected"] = rejected
             report["pending"] = len(waiting)
+            token = metadata.get("generation")
+            if names or waiting != json.loads(metadata.get("hub_pending", "{}")) or not token:
+                token = change_evidence.generation()
             db.executemany(
                 "INSERT OR REPLACE INTO metadata VALUES(?,?)",
                 {
+                    "generation": token,
                     "hub_sequence": str(sequence),
                     "hub_manifest": json.dumps(manifest),
                     "hub_synced_at": now(),

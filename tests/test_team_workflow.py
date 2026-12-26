@@ -325,6 +325,7 @@ class TeamWorkflow(unittest.TestCase):
         rebuilt = impact()
         for result in (rebuilt, after):
             self.assertTrue(result["analysis"].pop("indexed_at"))
+            self.assertTrue(result["analysis"].pop("generation"))
         self.assertEqual(rebuilt, after)
 
     def test_dashboard_cli_and_mcp_agree(self):

@@ -22,7 +22,8 @@ from benchmarks.benchmark_regressions import trace
 from depvoyage import engine
 from depvoyage.extractors import supported
 from depvoyage.git_sources import git
-from depvoyage.impact import TESTS, path_nodes, traverse
+from depvoyage.impact import path_nodes, traverse
+from depvoyage.test_selection import exclude_from_package
 from depvoyage.services import Catalog
 
 FIX = re.compile(r"\b(?:fix(?:e[sd])?|bug|hotfix|revert(?:s|ed)?|regression|incident)\b", re.IGNORECASE)
@@ -41,7 +42,7 @@ def commits(repo, after, limit):
 
 
 def source(names):
-    return [n for n in names if supported(n) and not TESTS.search(n) and not n.endswith((".md", ".json"))]
+    return [n for n in names if supported(n) and not exclude_from_package(n) and not n.endswith((".md", ".json"))]
 
 
 def mine(repo, after, limit=2000, count=25):
@@ -125,9 +126,9 @@ def cochange(repo, after, count=12, limit=4000):
                 ).stdout  # fmt: skip
                 text = {line.partition(":")[2] for line in found.split("\n") if line} - {seed}
                 guesses = {f"calls_{d}": related(db, seed, d) for d in (1, 2, 3)}
-                guesses["text"] = {p for p in text if p in present and not TESTS.search(p)}
+                guesses["text"] = {p for p in text if p in present and not exclude_from_package(p)}
                 for name, guess in guesses.items():
-                    guess = {p for p in guess if not TESTS.search(p)}
+                    guess = {p for p in guess if not exclude_from_package(p)}
                     totals[name]["suggested"] += len(guess)
                     totals[name]["matched"] += len(guess & gold)
     for row in totals.values():

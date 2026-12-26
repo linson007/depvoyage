@@ -16,6 +16,8 @@ For a new local change-review client, append `--compact` to the init or connect 
 
 When asked to review files, call `index_status`, then `list_files` if available. Pass exact indexed paths to `impact_summary` using `path` for one file or `paths` for up to 100 files when supported. Inspect `analysis.indexed_at`, `analysis.working_tree`, `analysis.enabled_compilers` and `analysis.warnings` when available. Report unknown paths, incomplete results, visible parse errors even outside reached services, compiler gaps and unresolved calls. A complete traversal only covers indexed relationships. For an unchecked working tree, report that limitation and refresh an authorized managed workspace after edits. Verify citations with `file_at` using the returned digest as `revision_id`. Distinguish suggested tests from tests actually run.
 
+When reviewing modified or deleted files, check `removed_contracts` and `analysis.warnings`. Previous callers are historical leads. Verify them against the earlier revision. Compare `analysis.generation` across impact pages and repeat the review if it changes. For missing generations report unverified consistency.
+
 ## Choose the index scope
 
 For one checkout, use the client command below. For a requested multi-repository workspace, run from the parent directory. Check `depvoyage init --help` for the folder options before using them. Without a saved selection or filter, `--yes` includes all supported files, including loose documents.

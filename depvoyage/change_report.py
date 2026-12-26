@@ -96,6 +96,7 @@ def build(db, paths, expect=None, *, root=None) -> ReviewReport:
         if any(r["status"] != "matched" for r in publication["repositories"]):
             gaps.append("check_publications")
     report = ReviewReport(
+        removed_contracts=impact.get("removed_contracts", []),
         product="Enterprise" if publication else "Team",
         advisory=True,
         paths=sorted(set(paths)),
@@ -270,6 +271,21 @@ def markdown(report: ReviewReport, *, provenance=False) -> str:
     def citations(rows):
         return [f"- {code(str(r['path']) + ':' + str(r['line']))} · {code(r['relation'])}" for r in rows]
 
+    lines += [
+        "",
+        "Current snapshot only for live totals. Previous evidence is limited. Compare revisions to check removals.",
+    ]
+    if report.get("removed_contracts"):
+        lines += ["", "## Previously indexed contracts missing from these files", ""]
+        for item in report["removed_contracts"]:
+            lines.append(
+                f"- {code(item['target'])} at {code(item['path'] + ':' + str(item['line']))} · prior index {code(item['indexed_at'])}"
+            )
+            for caller in item["callers"]:
+                lines.append(
+                    f"  - Previous caller {code(caller['service'])} · {code(caller['path'] + ':' + str(caller['line']))} · {names(caller['owners'])}"
+                )
+        lines.append("Check for moves and verify previous callers separately.")
     lines += ["", "## Evidence within changed services", ""]
     lines += citations(impact["own_service_evidence"]) or ["No local citations found."]
     lines += ["", f"## Other affected services ({totals['services']})", ""]

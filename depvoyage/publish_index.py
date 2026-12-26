@@ -8,7 +8,7 @@ from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from depvoyage import context, engine
+from depvoyage import change_evidence, context, engine
 
 TABLES = (
     "revisions",
@@ -46,6 +46,7 @@ def inspect(db):
     if not roots or "" in roots or metadata.get("mode") != "git" or "replica" in metadata:
         raise Quarantined("Expected a multi-checkout Git index")
     searchable = metadata.pop("source_search", "0") == "1"
+    metadata.pop("generation", None)
     stamp = metadata.pop("refreshed_at")
     metadata["extractors"] = metadata["extractors"].replace(":code", "")
     return roots, metadata, searchable, stamp
@@ -168,6 +169,7 @@ def merge(out, shards, previous=None, strict=False, report=None):
             extractors=expected["extractors"] + (":code" if searchable else ""),
             source_search=str(int(searchable)),
             refreshed_at=min(entry["refreshed_at"] for entry in history.values()),
+            generation=change_evidence.generation(),
             shards=json.dumps(history, sort_keys=True),
             replica=MARKER,
         ).items(),

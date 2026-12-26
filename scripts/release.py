@@ -6,11 +6,11 @@ import re
 import subprocess
 from pathlib import Path
 
-# The last main commit before automatic publication. Start a new series by
+# The last main commit before this series. Start a new series by
 # setting the anchor to the previous main tip and changing the patch baseline.
-ANCHOR = "f4f189b689ba08d15cfb135b547eec9c510f6a1f"
-SERIES = "0.10"
-PATCH = 0
+ANCHOR = "17bf892ec0994db82d884a76dc848a7bd9d44db3"
+SERIES = "0.11"
+FIRST_PATCH = 0
 
 
 def git(*args):
@@ -25,7 +25,7 @@ def history():
 
 
 def version(number):
-    return f"{SERIES}.{PATCH + number}"
+    return f"{SERIES}.{FIRST_PATCH + number - 1}"
 
 
 def plan(commits, before):
@@ -83,6 +83,8 @@ def main():
     elif args.stamp or args.next:
         stamp(len(commits) + int(args.next))
     else:
+        if not commits:
+            raise SystemExit("No commit in this series yet. Use --next to prepare its first release.")
         print(version(len(commits)))
 
 

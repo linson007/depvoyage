@@ -5,13 +5,20 @@ import re
 from collections import defaultdict
 from typing import Any
 
+from depvoyage import change_evidence
 from depvoyage.assessment import ImpactOptions, ImpactResult, assess
 from depvoyage.relations import PROVENANCE, PROVIDER, SOURCE_DEPENDS, TARGET_DEPENDS
 from depvoyage.services import Catalog
-from depvoyage.test_selection import is_support, is_test, java_tests, recommendations, test_info
+from depvoyage.test_selection import (
+    exclude_from_package,
+    is_support,
+    is_test,
+    java_tests,
+    recommendations,
+    test_info,
+)
 
 LANGUAGES = ("java", "kotlin", "typescript", "javascript", "go", "python")
-TESTS = re.compile(r"(?:^|/)(?:tests?|__tests__|testdata)/|\.(?:test|spec)\.[a-z]+$|_test\.(?:go|py)$")
 EDGE_LIMIT = 100000
 SEEDS = 20000
 
@@ -56,8 +63,9 @@ def packages(db, paths, catalog):
     for node, manifest in db.execute("SELECT src,path FROM edges WHERE rel='provided_by'"):
         published.setdefault(manifest.rpartition("/")[0], set()).add(node)
     found = set()
+    annotated = java_tests(db)
     for path in paths:
-        if not path.endswith((".md", ".txt")) and not TESTS.search(path):
+        if not path.endswith((".md", ".txt")) and not exclude_from_package(path, annotated):
             found.update(published.get(catalog.module(path).rstrip("/"), ()))
     return found
 
@@ -158,27 +166,28 @@ def summarize(
                     origin.add(path)
     home = {catalog.root(path) for path in origin}
     affected: dict[str, dict[str, Any]] = {}
+    owners_by_path = {}
     for (path, line, src, rel, dst), level in rows.items():
         if rel in PROVIDER or rel in TARGET_DEPENDS or path.startswith("@"):
             continue
         root = catalog.root(path)
         entry = affected.get(root)
         if entry is None:
-            owners, source = catalog.owners(path)
             entry = affected[root] = {
                 "service": catalog.service(path),
                 "root": root,
-                "owners": set(owners),
-                "owner_source": source,
+                "owners": set(),
+                "owner_source": None,
                 "hops": level,
                 "files": set(),
                 "relations": set(),
                 "facts": [],
             }
-        elif path not in entry["files"]:
+        if path not in entry["files"]:
             owners, source = catalog.owners(path)
             entry["owners"].update(owners)
             entry["owner_source"] = entry["owner_source"] or source
+            owners_by_path[path] = owners
         entry["hops"] = min(entry["hops"], level)
         entry["files"].add(path)
         entry["relations"].add(rel)
@@ -215,8 +224,14 @@ def summarize(
     if group_by == "team":
         by_team = defaultdict(list)
         for entry in external:
-            for owner in entry["owners"] or {"(no owner found)"}:
-                by_team[owner].append(entry)
+            subsets = defaultdict(list)
+            for fact in entry["facts"]:
+                for owner in owners_by_path[fact[1]] or ["(no owner found)"]:
+                    subsets[owner].append(fact)
+            for owner, facts in subsets.items():
+                by_team[owner].append(
+                    dict(entry, facts=facts, hops=min(f[0] for f in facts), files={f[1] for f in facts})
+                )
         ordered_teams = sorted(by_team.items(), key=lambda kv: (-len(kv[1]), kv[0]))
         groups = [
             {
@@ -259,7 +274,7 @@ def summarize(
         unresolved[catalog.root(path)] += unresolved_count
     metadata = dict(
         db.execute(
-            "SELECT key,value FROM metadata WHERE key IN ('hub_pending','hub_rejected','shards','refreshed_at','compilers')"
+            "SELECT key,value FROM metadata WHERE key IN ('hub_pending','hub_rejected','shards','refreshed_at','compilers','generation')"
         )
     )
     stale = stale_repositories(metadata)
@@ -293,7 +308,11 @@ def summarize(
     if suggest and origin:
         result["tests"] = recommendations(db, catalog, origin, rows)
     analysis = assess(
-        result, metadata.get("refreshed_at"), json.loads(metadata.get("compilers", "[]")), compiler_gaps
+        result,
+        metadata.get("refreshed_at"),
+        json.loads(metadata.get("compilers", "[]")),
+        compiler_gaps,
+        change_evidence.visible_generation(db, metadata.get("generation")),
     )
     return ImpactResult(**result, analysis=analysis)
 
@@ -333,6 +352,7 @@ def impact_summary(
         catalog = Catalog(db)
         result["changed_services"] = sorted({catalog.service(p) for p in visible})
         result["changed_owners"] = sorted({owner for p in visible for owner in catalog.owners(p)[0]})
+        append_removals(db, result, requested)
         return result
     if node or nodes is not None:
         if nodes == []:
@@ -368,7 +388,10 @@ def impact_summary(
                     "Several folders use this service name. Choose a path or declare the services."
                 )
             known = bool(origin)
-        return from_paths(db, origin if known else [], depth, group_by, offset, limit, suggest=bool(path))
+        result = from_paths(db, origin if known else [], depth, group_by, offset, limit, suggest=bool(path))
+        if path:
+            append_removals(db, result, [path])
+        return result
     result = summarize(db, seeds, depth, group_by, offset, limit, detail=detail)
     if unknown and known:
         result["search_incomplete"].append("unknown_start")
@@ -383,11 +406,26 @@ def from_paths(db, paths, depth=8, group_by="service", offset=0, limit=50, *, su
     return coverage(result, bool(paths), len(seeds), len(candidates) - len(seeds))
 
 
+def append_removals(db, result: ImpactResult, paths):
+    items = change_evidence.read(db, paths)
+    if items:
+        result["removed_contracts"] = items[:20]
+        analysis = result["analysis"]
+        analysis["warnings"].append("removed_contract")
+        if len(items) > 20 or any(item["truncated"] for item in items):
+            analysis["warnings"].append("prior_evidence_truncated")
+        analysis["evidence"] = "limited"
+
+
 def sync_coverage(result: ImpactResult) -> None:
     result["complete"] = not result["search_incomplete"]
     analysis = result["analysis"]
     result["analysis"] = assess(
-        result, analysis["indexed_at"], analysis["enabled_compilers"], analysis["compiler_gaps"]
+        result,
+        analysis["indexed_at"],
+        analysis["enabled_compilers"],
+        analysis["compiler_gaps"],
+        analysis["generation"],
     )
 
 

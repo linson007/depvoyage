@@ -70,6 +70,7 @@ class Stage:
         self.spool = stack.enter_context(TemporaryFile(mode="w+t", encoding="utf8", dir=job.home))
         self.dirty = set()
         self.changed = 0
+        self.touched = set()
 
     def prepare(self, db, root, skip, only, progress, metadata, version):
         job = self.job
@@ -172,6 +173,7 @@ class Stage:
         if progress:
             progress.begin_batch(job.counts)
         self.parse(root, groups, progress)
+        self.touched.update(self.old)
         if progress:
             progress.finish()
         job.update("Waiting for writer")
@@ -230,6 +232,7 @@ class Stage:
                 if result is not None:
                     self.spool.write(json.dumps((path, *result)) + "\n")
                     self.changed += 1
+                    self.touched.add(path)
                 if repo is not None:
                     job.counts[repo][0] += 1
                     if progress:

@@ -6,7 +6,7 @@ from collections import deque
 from datetime import datetime, timezone
 from itertools import chain
 
-from depvoyage import investigation, py_links, regions
+from depvoyage import change_evidence, investigation, py_links, regions
 from depvoyage.context import file_at, find_symbol, locate_code, reconcile, references, search_code
 from depvoyage.flow import inspect_flow
 from depvoyage.impact import impact_summary, list_files, list_services, package_usage, stale_repositories
@@ -307,6 +307,7 @@ def index_status(db):
     return {
         "skipped": skipped_inputs(db),
         "coverage": COVERAGE,
+        "generation": change_evidence.visible_generation(db, metadata.get("generation")),
         "last_completed_refresh": metadata.get("refreshed_at"),
         "mode": metadata.get("mode", "unknown"),
         "source_search": metadata.get("source_search") == "1",

@@ -1187,7 +1187,7 @@ function impactBody(r, reviewedFile = null) {
   return `${badge(counted(r.totals.own_service_files,"local file"))} ${badge(counted(r.totals.services,"other service"))} ${badge(counted(r.totals.teams,"team"))}
     ${issues.length ? note(issues.join(" · "), "warn") : ""}
     <p>Visible candidates only. Missing links can hide dependencies.</p>
-    ${links(r.own_service_evidence)}
+    ${previousContracts(r)}${links(r.own_service_evidence)}
     ${groups || "<p>No other services found on this page.</p>"}
     ${onlySelf ? "" : testList(r.tests)}`;
 }

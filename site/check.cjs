@@ -405,6 +405,9 @@ async function checkDemo(page) {
     assert.equal(await summary.evaluate(h => h === document.activeElement), true);
     await demo.getByRole("heading", {name:"Who to involve", exact:true}).waitFor();
     await demo.locator(".review-findings").getByText(/^shop\/warehouse · CODEOWNERS/).waitFor();
+    await demo.getByText(/Totals use the current index/).waitFor();
+    // Prior contracts require a private refresh. Commerce represents a single snapshot.
+    assert.equal(await demo.locator(".previous-contracts").count(), 0);
     // The sample offers precomputed file sets. Live Git status and indexed-file search require a private workspace.
     assert.equal(await demo.locator("#saveReview, #markdown, #review-git-files, #review-file-search, #loadNotes, #draft [name=manifest]").count(), 0);
     assert.ok(await demo.locator("body").evaluate(b => b.scrollWidth <= b.clientWidth + 1));

@@ -191,6 +191,19 @@ function wireDraftEditor(markdown) {
   };
 }
 
+function previousContracts(r) {
+  if (!r.removed_contracts?.length) return "";
+  return `<section class="notice warn previous-contracts"><h3>Check previous callers</h3>
+    <p>These contracts disappeared from the selected files. Check for moves before assuming a removal.
+    Previous callers are excluded from current totals unless still linked.</p>
+    ${r.removed_contracts.map(item => `<div class="list"><strong>${esc(item.target)}</strong>
+      <p>Previously in <code>${esc(item.path)}:${item.line}</code> · ${esc(item.indexed_at)}</p>
+      ${item.callers.length ? `<ul>${item.callers.map(site =>
+        `<li>${esc(site.service)} · <code>${esc(site.path)}:${site.line}</code> · ${owners(site)}</li>`).join("")}</ul>` :
+        "<p>No linked caller was recorded. Check the earlier revision.</p>"}</div>`).join("")}
+    ${r.analysis.warnings.includes("prior_evidence_truncated") ? "<p>Previous evidence is truncated.</p>" : ""}</section>`;
+}
+
 function showTeamDraft({report, markdown}) {
   const r = report.impact;
   const known = report.paths.filter(path => !r.unknown_paths.includes(path));
@@ -205,7 +218,7 @@ function showTeamDraft({report, markdown}) {
     missing_owners: "Some affected services have no recorded owner.",
     more_services: "Showing up to 200 affected services. Use Impact analysis for the rest.",
   };
-  const gaps = report.gaps.filter(gap => gap !== "unknown_start" && gap !== "working_tree_changed").map(gap => gapLabels[gap] || gap.replaceAll("_", " "));
+  const gaps = report.gaps.filter(gap => !["unknown_start","working_tree_changed","removed_contract","prior_evidence_truncated"].includes(gap)).map(gap => gapLabels[gap] || gap.replaceAll("_", " "));
   const compiler = compilerWarning(r);
   if (compiler && !report.gaps.includes("compiler_gaps")) gaps.push(compiler);
   const unknown = r.unknown_paths.length ? `<p>Missing from this index and omitted from the analysis</p>
@@ -231,7 +244,7 @@ function showTeamDraft({report, markdown}) {
   $("#results").innerHTML = `<div id="team-review-output">${panel("Change review summary", `
     <p><strong>${esc(r.changed_services.join(", ") || "Unknown service")}</strong> · ${esc(r.changed_owners.join(", ") || "No owner recorded")}
     · ${counted(known.length, "indexed file")}</p>
-    <p id="previousReview" class="notice warn" hidden></p>${coverage}
+    <p id="previousReview" class="notice warn" hidden></p>${coverage}${previousContracts(r)}
     ${snapshot ? `<p>Index updated ${esc(snapshot.indexed)} · selected files checked when the draft was built. Other files may have changed.</p>` : ""}
     <details><summary>Index coverage and exclusions</summary>
       <p>Compilers · ${esc(info.status.native.enabled_compilers.join(", ") || "None enabled")}</p>
@@ -244,7 +257,7 @@ function showTeamDraft({report, markdown}) {
     <div>${testList(r.tests || {candidates: []})}</div></div>
     <details class="review-scope"><summary>Reviewed files and same-service evidence</summary>
     <ul>${known.map(path => `<li>${fileButton({path}, path)}</li>`).join("")}${links(r.own_service_evidence)}</ul>
-    </details><p>Based on the current index. Missing links can hide dependencies.</p>`, actions)}
+    </details><p>Totals use the current index. Compare revisions to check for removed contracts.</p>`, actions)}
     <details id="team-markdown" class="panel"><summary>Markdown draft</summary>
     ${preview ? `<pre>${esc(markdown)}</pre>` : `<p>Check citations and remove private details before sharing.</p>
     <textarea id="markdown" aria-label="Markdown draft" rows="12"></textarea>`}</details></div>`;
@@ -348,7 +361,7 @@ function setupTeamReview() {
     try {
       const result = await api("change_review", {paths: files, provenance:$("#snapshot-details")?.checked});
       if (!current()) return;
-      if (result.report.impact.unknown_paths.length === result.report.paths.length) {
+      if (!result.report.removed_contracts?.length && result.report.impact.unknown_paths.length === result.report.paths.length) {
         error.textContent = "No files matched this index. Refresh the workspace or choose indexed files.";
         const first = $("#review-git-files input:checked");
         if (first) first.focus();

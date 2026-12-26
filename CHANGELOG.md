@@ -1,5 +1,11 @@
 # Project updates
 
+## v0.11.0 · Previous callers and consistent review pages · 26 December 2026
+
+- [Team review](architecture/SMALL_TEAM.md#draft-a-team-review) distinguishes previous callers of missing routes and event publications from current dependents. File impact and MCP expose the same private evidence. Refresh the managed workspace before editing to establish the initial snapshot.
+- Team grouping now counts and cites each team's files. Test-only changes no longer imply package publication solely because a test name uses a different supported convention.
+- [Remote PR reviews](architecture/ENTERPRISE.md#report-on-pull-requests) reject mixed graph generations. Multi-request reviews against older servers report `unverified_snapshot` and hold with `--gate`. Upgrade and restart readers, refresh indexes, republish replicas and synchronize query hosts. No index format change.
+
 ## v0.10.18 · Review coverage and freshness · 26 December 2026
 
 - [Team review](architecture/SMALL_TEAM.md) checks selected files in the managed CLI and dashboard. Drafts identify unchecked working trees. Impact results separate traversal from evidence gaps. **CI change** — [depvoyage-pr --gate](architecture/ENTERPRISE.md#report-on-pull-requests) now holds on parse failures anywhere in the visible graph queried for impact.

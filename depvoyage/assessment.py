@@ -7,6 +7,7 @@ from typing import Any, Literal, TypedDict
 
 
 class Assessment(TypedDict):
+    generation: str | None
     traversal_complete: bool
     evidence: Literal["limited", "visible_index_only"]
     indexed_at: str | None
@@ -30,6 +31,7 @@ class ImpactFacts(TypedDict):
 
 
 class ImpactOptions(ImpactFacts, total=False):
+    removed_contracts: list[dict[str, Any]]
     tests: dict[str, Any]
     status: str
     seeds: int
@@ -50,6 +52,7 @@ class ReviewOptions(TypedDict, total=False):
 
 
 class ReviewReport(ReviewOptions):
+    removed_contracts: list[dict[str, Any]]
     product: str
     advisory: bool
     paths: list[str]
@@ -59,7 +62,13 @@ class ReviewReport(ReviewOptions):
     skipped: dict[str, Any] | None
 
 
-def assess(result: Mapping[str, Any], indexed: str | None, compilers: list[str], gaps: int) -> Assessment:
+def assess(
+    result: Mapping[str, Any],
+    indexed: str | None,
+    compilers: list[str],
+    gaps: int,
+    generation: str | None = None,
+) -> Assessment:
     warnings = list(result["search_incomplete"])
     if result["parse_errors"]["in_scope"]:
         warnings.append("parse_errors")
@@ -70,6 +79,7 @@ def assess(result: Mapping[str, Any], indexed: str | None, compilers: list[str],
     if gaps:
         warnings.append("compiler_gaps")
     return {
+        "generation": generation,
         "traversal_complete": result["complete"],
         "evidence": "limited" if warnings else "visible_index_only",
         "indexed_at": indexed,

@@ -712,6 +712,15 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     await page.locator("#refresh-review").waitFor({state:"detached"});
     assert.match(await page.inputValue("#markdown"), /feature\/orders/);
     assert.doesNotMatch(await page.inputValue("#markdown"), /WARNING · modified/);
+    fs.writeFileSync(path.join(active, "main.py"), "def order(): pass\n");
+    await buildDraft();
+    await click("#refresh-review");
+    await page.locator(".previous-contracts").getByText(/GET \/active-api/).waitFor();
+    assert.match(await page.inputValue("#markdown"), /Previously indexed contracts/);
+    fs.writeFileSync(path.join(active, "main.py"), '@app.get("/active-api")\ndef order(): pass\n');
+    await buildDraft();
+    await click("#refresh-review");
+    await page.locator(".previous-contracts").waitFor({state:"detached"});
     await route("api");
     await page.locator('#catalog-filter [name=scope]').selectOption({label: "api"});
     await page.locator(".catalog-operation summary").getByText("/active-api", {exact:true}).waitFor();

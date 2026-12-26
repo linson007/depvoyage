@@ -13,7 +13,8 @@ from urllib.parse import urlsplit
 
 from depvoyage import graph, review
 from depvoyage.assessment import parse_warning
-from depvoyage.impact import TESTS, path_nodes, traverse
+from depvoyage.impact import path_nodes, traverse
+from depvoyage.test_selection import exclude_from_package, java_tests
 from depvoyage.publish_index import reader
 from depvoyage.services import Catalog
 
@@ -50,7 +51,8 @@ def contracts(db, changed):
         )
     }
     # The shared graph knows which published symbols each changed file defines.
-    files = {"file:" + path for path in changed if not TESTS.search(path)}
+    annotated = java_tests(db)
+    files = {"file:" + path for path in changed if not exclude_from_package(path, annotated)}
     return {node for node in seen if node.startswith(CONTRACTS) or node in providers} | files, reasons
 
 
@@ -117,6 +119,8 @@ def dependents(run, nodes, own):
         nodes = nodes[:MAX_NODES]
     errors = unresolved = 0
     snapshots = set()
+    generations = set()
+    requests = 0
     compiler_gaps = 0
     memberships = {}
     # The remote endpoint may run an older registry. Avoid requiring file
@@ -131,7 +135,11 @@ def dependents(run, nodes, own):
                 notes.add("unknown_start")
             compiler_gaps = max(compiler_gaps, page.get("analysis", {}).get("compiler_gaps", 0))
             snapshots.add(page.get("analysis", {}).get("indexed_at"))
-            if len(snapshots) > 1:
+            requests += 1
+            generations.add(page.get("analysis", {}).get("generation"))
+            if requests > 1 and getattr(run, "remote", False) and None in generations:
+                notes.add("unverified_snapshot")
+            if len(snapshots) > 1 or len(generations) > 1:
                 raise ValueError("Impact snapshot changed during review. Retry.")
             errors = max(errors, sum(page["parse_errors"].values()))
             unresolved = max(unresolved, page["unresolved_calls"]["total"])

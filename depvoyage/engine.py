@@ -17,6 +17,7 @@ from typing import NamedTuple, Optional
 
 from depvoyage import (
     __version__,
+    change_evidence,
     context,
     deployment,
     git_sources,
@@ -363,6 +364,7 @@ def index(
             ):
                 db.execute(f"DELETE FROM {table}")
             db.execute("INSERT OR REPLACE INTO metadata VALUES('extractors',?)", (version,))
+        previous_contracts = change_evidence.capture(db, stage, old_metadata, folder_selection, version)
         context.configure(db, code)
         if git_mode or not fast:
             db.execute("DELETE FROM file_stats")
@@ -406,6 +408,7 @@ def index(
                 )
 
         resolve_changes(db, folder_selection, old_metadata, stage, changed or removed, profile, job)
+        change_evidence.save(db, previous_contracts)
         model_key = semantic.REVISION if embeddings else "disabled"
         if db.execute("SELECT value FROM metadata WHERE key='model'").fetchone() != (model_key,):
             db.execute("UPDATE chunks SET vector=NULL WHERE vector IS NOT NULL")
@@ -416,6 +419,7 @@ def index(
             if code:
                 context.embed(db)
         metadata = {
+            "generation": change_evidence.generation(),
             "refreshed_at": datetime.now(timezone.utc).isoformat(),
             "mode": "git" if git_mode else "filesystem",
             "filesystem_base": "" if git_mode else base_version,

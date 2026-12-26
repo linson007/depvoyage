@@ -109,6 +109,7 @@ def release_sample(data):
 def snapshot(home):
     workspace = Workspace(home)
     with closing(sqlite3.connect(home / "demo.sqlite")) as db, db:
+        db.execute("UPDATE metadata SET value='commerce-sample' WHERE key='generation'")
         db.execute("UPDATE metadata SET value='2026-09-21T14:15:00Z' WHERE key='refreshed_at'")
 
     def read(action, **args):
