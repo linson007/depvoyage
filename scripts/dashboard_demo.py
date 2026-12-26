@@ -82,6 +82,7 @@ def release_sample(data):
         **snapshot, sync_status="current", max_sync_age_seconds=3600, repositories=publications
     )
     for change in data["changes"]:
+        change["draft"].pop("choices", None)  # Draft editing is private.
         report = change["draft"]["report"]
         shared = dict(
             report,

@@ -19,7 +19,7 @@ const network = `<section class="network" aria-label="Interactive order cancella
     <button class="stepnode api" data-caption="The order API publishes a cancellation event. Two subscribers act on it." aria-pressed="false">${cube} Orders API</button>
     <button class="stepnode event" data-caption="Both subscribers receive order.cancelled. A partial quantity changes what each must handle." aria-pressed="false">${wave} order.cancelled</button>
     <button class="stepnode wms" data-caption="The declared warehouse policy allows only whole reservations. A partial release needs a policy change." aria-pressed="true">${cube} Warehouse</button>
-    <button class="stepnode carrier" data-caption="Shipping calls the carrier. No matching declaration confirms support for partial cancellations." aria-pressed="false">${cube} Carrier</button>
+    <button class="stepnode carrier" data-caption="Shipping calls the carrier. No matching declaration confirms support for partial cancellations." aria-pressed="false">${cube} Shipping</button>
     <span class="state blocked">Policy constraint</span><span class="state unknown">Open question</span>
   </div>
   <div class="caption" aria-live="polite">The declared warehouse policy allows only whole reservations. A partial release needs a policy change.</div>

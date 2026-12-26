@@ -758,8 +758,10 @@ nav button { margin: 2px 0; padding-block: 8px; }
 .review-findings ul, .review-scope ul, .review-coverage ul { margin-block: 6px 0; padding-left: 20px; }
 #team-review-output :is(.review-findings, .review-scope) button.link, #review-file-matches button { text-align: left; max-width: 100%; overflow-wrap: anywhere; }
 #team-review-output h2:focus { outline: none; }
-#team-markdown .draft-choices label { display: block; margin-block: 6px; }
-#team-markdown .draft-choices input { width: auto; }
+.review-guidance { margin: 14px 0; padding-left: 12px; border-left: 3px solid var(--accent); }
+.review-guidance p { margin: 3px 0 0; }
+.draft-choices label { display: block; margin-block: 6px; }
+.draft-choices input { width: auto; }
 .review-coverage p { color: inherit; }
 .review-counts {
   display: grid;
@@ -781,6 +783,7 @@ nav button { margin: 2px 0; padding-block: 8px; }
 @media (max-width: 650px) {
   .review-findings { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .review-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 12px; }
+  .review-counts div { padding-inline: 12px; }
   .review-counts div:nth-child(3) { border: none; }
   .migration { grid-template-columns: minmax(0, 1fr); }
 }

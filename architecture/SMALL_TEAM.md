@@ -107,7 +107,9 @@ Changing the file selection marks the displayed draft as covering the previous s
 
 Look for the handler in Orders and caller citations in Cart and Support. Verify field use in source before requesting a migration. Suggested tests are candidates. Run them separately. Inspect unknown paths, missing owners and unresolved calls even if traversal finished. The review only covers the selected index. A checkout omitted at setup can be invisible. Keep drafts private until you have checked the audience.
 
-Expand **Choose citations and tests**, deselect irrelevant entries and choose **Regenerate from selection**. Coverage warnings stay in the draft. Inspect the result before sharing. If your organization operates a shared portal, [compare the release baseline locally](ENTERPRISE.md#compare-a-local-change-with-the-shared-graph).
+Check the four counts at the top of the summary. Local citations show a sample of evidence within the changed services. When no other service appears, **Reviewed files and same-service evidence** opens automatically. Check whether other checkouts were omitted. Review flags count distinct issues reported by the analysis, including unknown paths and removed contracts.
+
+Expand **Choose citations and tests**, deselect irrelevant entries and choose **Regenerate from selection**. Coverage warnings and previous contracts stay in the draft. **Undo regeneration** restores the previous draft and its selection once. Leaving the review loses this history. Inspect the result before sharing. If your organization operates a shared portal, [compare the release baseline locally](ENTERPRISE.md#compare-a-local-change-with-the-shared-graph).
 
 ## Choose how teammates read the graph
 

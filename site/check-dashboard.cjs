@@ -201,6 +201,8 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     assert.equal(await summary.evaluate(h => h === document.activeElement), true);
     await page.locator(".review-findings").getByText(/^shop\/shipping · CODEOWNERS/).waitFor();
     await page.locator(".review-findings").getByText("Subscribes to order.cancelled", {exact:true}).first().waitFor();
+    assert.match(await page.locator(".review-guidance").innerText(), /working tree unchecked/);
+    assert.match(await page.locator(".review-counts").innerText(), /Local citations/);
     if (process.env.REVIEW_SHOTS) await page.screenshot({path:"/tmp/depvoyage-team-review-desktop.png"});
     await click("#openReviewDraft");
     assert.equal(await page.locator("#markdown").evaluate(field => field === document.activeElement), true);
@@ -210,6 +212,11 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     await click("#applyDraft");
     assert.doesNotMatch(await page.inputValue("#markdown"), /warehouse\/release.py/);
     assert.match(await page.inputValue("#markdown"), /test_cancel/);
+    assert.match(await page.innerText("#draft-omitted"), /1 item omitted/);
+    await click("#undoDraft");
+    assert.match(await page.inputValue("#markdown"), /warehouse\/release.py/);
+    assert.ok(await page.isDisabled("#undoDraft"));
+    assert.equal(await page.locator("[data-cite]:not(:checked)").count(), 0);
     await page.selectOption("#team-markdown [name=preset]","HTTP API");
     await click("#append-check");
     assert.match(await page.inputValue("#markdown"),/response compatibility/);
@@ -707,6 +714,7 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     await buildDraft();
     await page.locator(".review-coverage").getByText("modified", {exact:true}).waitFor();
     assert.match(await page.inputValue("#markdown"), /WARNING · modified/);
+    assert.match(await page.innerText(".review-guidance"), /depvoyage review --explain/);
     await page.check("#snapshot-details");
     await click("#refresh-review");
     await page.locator("#refresh-review").waitFor({state:"detached"});
@@ -717,6 +725,7 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     await click("#refresh-review");
     await page.locator(".previous-contracts").getByText(/GET \/active-api/).waitFor();
     assert.match(await page.inputValue("#markdown"), /Previously indexed contracts/);
+    assert.equal(await page.locator(".draft-choices label").filter({hasText:"GET /active-api"}).count(), 0);
     fs.writeFileSync(path.join(active, "main.py"), '@app.get("/active-api")\ndef order(): pass\n');
     await buildDraft();
     await click("#refresh-review");

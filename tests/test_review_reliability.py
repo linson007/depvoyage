@@ -38,6 +38,25 @@ class Reliability(unittest.TestCase):
         engine.index(db, root)
         return db, root
 
+    def test_draft_choices_only_select_current_citations_and_tests(self):
+        db, _ = self.build({"orders/pub.py": PUBLISH, "cart/sub.py": SUBSCRIBE})
+        report = change_report.build(db, ["orders/pub.py", "missing.py"])
+        report["removed_contracts"] = [
+            dict(target="topic:old", path="orders/pub.py", line=1, indexed_at="old", callers=[])
+        ]
+        report["impact"]["tests"]["candidates"] = [dict(path="orders/test.py", reason="Example")]
+        entries = []
+        draft = change_report.markdown(report, choices=entries)
+        self.assertEqual(draft, change_report.markdown(report))
+        self.assertEqual({e["kind"] for e in entries}, {"test", "citation"})
+        excluded = {e["line"] for e in entries}
+        kept = "\n".join(text for i, text in enumerate(draft.split("\n")) if i not in excluded)
+        self.assertIn("topic:old", kept)
+        self.assertIn("missing.py", kept)
+        self.assertIn("unknown_start", kept)
+        self.assertNotIn("cart/sub.py", kept)
+        self.assertNotIn("orders/test.py", kept)
+
     def test_invisible_and_unparsed_subscribers(self):
         db, root = self.build({"orders/pub.py": PUBLISH, "cart/sub.py": SUBSCRIBE})
         paths = ["orders/pub.py"]

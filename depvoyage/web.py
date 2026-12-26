@@ -320,8 +320,9 @@ class Workspace:
             raise ValueError("Open a synchronized graph to check repository revisions.")
         root = Path(self.repos[key]) if key in self.repos else None
         report = change_report.build(db, args["paths"], manifest, root=root)
-        markdown = change_report.markdown(report, provenance=args.get("provenance"))
-        return {"report": report, "markdown": markdown}
+        choices = []
+        markdown = change_report.markdown(report, provenance=args.get("provenance"), choices=choices)
+        return {"report": report, "markdown": markdown, "choices": choices}
 
     @contextmanager
     def read_snapshot(self, path, action):

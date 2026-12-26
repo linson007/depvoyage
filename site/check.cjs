@@ -193,6 +193,15 @@ const { chromium } = require("playwright-core"),
     await page.waitForURL("**/enterprise.html");
     assert.equal(await page.locator("h1").textContent(), "One service graph for many teams");
     await page.goto(base);
+    assert.equal((await page.innerText(".carrier")).trim(), "Shipping");
+    if (process.env.DEMO_SHOTS) {
+      const viewport = page.viewportSize();
+      for (const width of [1280, 320]) {
+        await page.setViewportSize({width, height:800});
+        await page.locator(".network").screenshot({path:`/tmp/depvoyage-subscribers-${width}.png`});
+      }
+      await page.setViewportSize(viewport);
+    }
     await page.click(".carrier");
     assert.match(await page.textContent(".caption"), /Shipping/);
     for (const [button, mode, count] of [
@@ -407,6 +416,10 @@ async function checkDemo(page) {
     await demo.getByRole("heading", {name:"Who to involve", exact:true}).waitFor();
     await demo.locator(".review-findings").getByText(/^shop\/warehouse · CODEOWNERS/).waitFor();
     await demo.getByText(/Totals use the current index/).waitFor();
+    assert.match(await demo.locator(".review-guidance").innerText(), /Commerce sample/);
+    assert.deepEqual(await demo.locator("#team-review-output .review-counts strong").allTextContents(), ["2", "2", "1", "0"]);
+    // Regeneration and undo require a private editable draft.
+    assert.equal(await demo.locator("#applyDraft, #undoDraft").count(), 0);
     // Prior contracts require a private refresh. Commerce represents a single snapshot.
     assert.equal(await demo.locator(".previous-contracts").count(), 0);
     // The sample offers precomputed file sets. Live Git status and indexed-file search require a private workspace.
@@ -421,6 +434,7 @@ async function checkDemo(page) {
     await demo.locator("#team-review-output > .panel > p").getByText("warehouse", {exact:true}).waitFor();
     const paths = demo.getByLabel("Sample changed files", {exact:true});
     assert.equal(await paths.inputValue(), "warehouse/release.py");
+    assert.ok(await demo.locator(".review-scope").evaluate(el => el.open));
     await paths.selectOption({label:"orders/api.py + shipping/listener.py"});
     await demo.locator("#previousReview").getByText(/File selection changed/).waitFor();
     await click("#draft button");

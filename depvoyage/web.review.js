@@ -120,7 +120,7 @@ function wireTracker(report) {
   };
 }
 
-function showEnterpriseDraft({report, markdown}) {
+function showEnterpriseDraft({report, markdown, choices}) {
   const r = report.impact, p = report.publication;
   const metrics = [[report.paths.length,"Paths"], [r.totals.services,"Other services"],
     [r.totals.teams,"Teams"], [r.tests?.candidates.length || 0,"Suggested tests"]];
@@ -138,7 +138,7 @@ function showEnterpriseDraft({report, markdown}) {
     panel("Markdown draft", (preview ? "<pre>" + esc(markdown) + "</pre>" :
       '<p>Check the audience before sharing. Edits stay here until you download the draft.</p><textarea id="markdown" aria-label="Markdown draft" rows="12"></textarea>'),
       preview ? "" : '<button id="saveReview">Download Markdown</button>');
-  if (!preview) wireDraftEditor(markdown);
+  if (!preview) wireDraftEditor(markdown, choices);
   if (p) $("#issuesOnly").onchange = e => {
     for (const row of document.querySelectorAll('[data-issue="false"]')) row.hidden = e.target.checked;
   };
@@ -146,19 +146,36 @@ function showEnterpriseDraft({report, markdown}) {
   $(".review-counts").scrollIntoView({block:"nearest"});
 }
 
-function wireDraftEditor(markdown) {
+function wireDraftEditor(markdown, entries = []) {
   const lines = markdown.split("\n");
-  const citations = lines.flatMap((text, index) => /^- (?:\[ \] )?`/.test(text)
-    ? [`<label><input type="checkbox" data-cite="${index}" checked> ${esc(text.slice(2))}</label>`] : []);
+  const citations = entries.map(({line, kind}) =>
+    `<label><input type="checkbox" data-cite="${line}" checked> ${kind === "test" ? "Test" : "Source"} · ${esc(lines[line].slice(2))}</label>`);
   const editor = $("#markdown");
   if (citations.length) {
     editor.insertAdjacentHTML("beforebegin", `<details class="draft-choices">
       <summary>Choose citations and tests</summary>${citations.join("")}
-      <button id="applyDraft">Regenerate from selection</button></details>`);
-    let previous = markdown;
+      <button id="applyDraft">Regenerate from selection</button>
+      <button id="undoDraft" disabled>Undo regeneration</button>
+      <p role="status" id="draft-omitted"></p></details>`);
+    let previous = markdown, saved, omissions = new Set();
+    const restore = $("#undoDraft"), feedback = $("#draft-omitted");
+    const boxes = [...document.querySelectorAll("[data-cite]")];
+    restore.onclick = () => {
+      if (editor.value !== previous && !confirm("Replace manual edits with the previous draft?")) return;
+      editor.value = saved.value;
+      previous = saved.previous;
+      omissions = saved.omissions;
+      for (const box of boxes) box.checked = !omissions.has(Number(box.dataset.cite));
+      restore.disabled = true;
+      feedback.textContent = "Previous draft restored.";
+    };
     $("#applyDraft").onclick = () => {
       if (editor.value !== previous && !confirm("Replace manual edits with the selected evidence?")) return;
-      const omitted = new Set([...document.querySelectorAll("[data-cite]:not(:checked)")].map(el => Number(el.dataset.cite)));
+      const omitted = new Set(boxes.filter(box => !box.checked).map(box => Number(box.dataset.cite)));
+      saved = {value:editor.value, previous, omissions};
+      omissions = omitted;
+      restore.disabled = false;
+      feedback.textContent = counted(omitted.size, "item") + " omitted. Check the revised draft.";
       previous = lines.filter((line,i) => !omitted.has(i)).join("\n") +
         (omitted.size ? "\n\nSome citations or test suggestions were omitted by the reviewer." : "");
       editor.value = previous;
@@ -204,7 +221,7 @@ function previousContracts(r) {
     ${r.analysis.warnings.includes("prior_evidence_truncated") ? "<p>Previous evidence is truncated.</p>" : ""}</section>`;
 }
 
-function showTeamDraft({report, markdown}) {
+function showTeamDraft({report, markdown, choices}) {
   const r = report.impact;
   const known = report.paths.filter(path => !r.unknown_paths.includes(path));
   const gapLabels = {
@@ -227,6 +244,18 @@ function showTeamDraft({report, markdown}) {
   const snapshot = report.snapshot;
   const stale = snapshot?.files.filter(f=>f.state!=="unchanged") || [];
   if (stale.length) gaps.unshift("The index differs from the working tree or could not be verified. Citations refer to indexed content.");
+  const metrics = [[r.totals.services, "Other services"], [r.own_service_evidence.length,"Local citations"],
+    [r.tests?.candidates.length || 0,"Suggested tests"], [report.gaps.length,"Review flags"]];
+  const source = preview ? "Commerce sample · fixed snapshot" :
+    !snapshot ? "Indexed files · working tree unchecked" : stale.length ? "Working files differ or could not be checked" :
+    snapshot.files.length ? "Selected files match the index at draft time" : "No working files verified";
+  const next = stale.length ? "Before reindexing, compare your Git edits with HEAD using depvoyage review --explain." :
+    unknown ? "Check the missing paths and workspace selection before relying on this review." :
+    r.removed_contracts?.length ? "Check previous callers against the earlier revision." :
+    gaps.length ? "Resolve the coverage issues below before sharing." :
+    r.groups.length ? "Verify the cited callers with their owners, then run the relevant tests." :
+    r.own_service_evidence.length ? "Check the local citations below and confirm other repositories are in scope." :
+    "Confirm repository coverage and look for unlinked callers before drawing conclusions.";
   const coverage = unknown || gaps.length ? `<section class="notice warn review-coverage">
     <h3>Check coverage before sharing</h3>${unknown}
     ${stale.map(f=>`<p>${badge(f.state,"bad")} ${fileButton(f,f.path)}</p>`).join("")}
@@ -244,6 +273,8 @@ function showTeamDraft({report, markdown}) {
   $("#results").innerHTML = `<div id="team-review-output">${panel("Change review summary", `
     <p><strong>${esc(r.changed_services.join(", ") || "Unknown service")}</strong> · ${esc(r.changed_owners.join(", ") || "No owner recorded")}
     · ${counted(known.length, "indexed file")}</p>
+    <div class="review-counts">${metrics.map(([n,label]) => `<div><strong>${n}</strong>${label}</div>`).join("")}</div>
+    <div class="review-guidance"><strong>${source}</strong><p>${next}</p></div>
     <p id="previousReview" class="notice warn" hidden></p>${coverage}${previousContracts(r)}
     ${snapshot ? `<p>Index updated ${esc(snapshot.indexed)} · selected files checked when the draft was built. Other files may have changed.</p>` : ""}
     <details><summary>Index coverage and exclusions</summary>
@@ -255,13 +286,13 @@ function showTeamDraft({report, markdown}) {
     ${groups ? '<p>Ask the owners of these potentially affected services to review the cited dependencies.</p>' + groups :
       '<p>No other services found in this index. Check known callers and related repositories.</p>'}</div>
     <div>${testList(r.tests || {candidates: []})}</div></div>
-    <details class="review-scope"><summary>Reviewed files and same-service evidence</summary>
+    <details class="review-scope" ${r.groups.length ? "" : "open"}><summary>Reviewed files and same-service evidence</summary>
     <ul>${known.map(path => `<li>${fileButton({path}, path)}</li>`).join("")}${links(r.own_service_evidence)}</ul>
     </details><p>Totals use the current index. Compare revisions to check for removed contracts.</p>`, actions)}
     <details id="team-markdown" class="panel"><summary>Markdown draft</summary>
     ${preview ? `<pre>${esc(markdown)}</pre>` : `<p>Check citations and remove private details before sharing.</p>
     <textarea id="markdown" aria-label="Markdown draft" rows="12"></textarea>`}</details></div>`;
-  if (!preview) wireDraftEditor(markdown);
+  if (!preview) wireDraftEditor(markdown, choices);
   $("#openReviewDraft").onclick = () => {
     const draft = $("#team-markdown");
     draft.open = true;

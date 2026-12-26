@@ -1,5 +1,11 @@
 # Project updates
 
+## v0.13.0 · Review summaries and draft editing · 26 December 2026
+
+- [Team review](architecture/SMALL_TEAM.md#draft-a-team-review) shows scope, counts and a suggested next check. When no other service is found it expands the evidence within changed services. Commerce demonstrates this with the Shipping and Warehouse subscribers.
+- Private draft editing uses structured citation and test choices. Previous contracts and coverage warnings survive regeneration. Undo the last regeneration before leaving the review.
+- The homepage diagram labels Shipping as the subscriber that contacts the carrier. Restart the dashboard and reload the page after upgrading. No index migration.
+
 ## v0.12.0 · Git and agent reviews · 26 December 2026
 
 - [Review working or staged changes](architecture/SMALL_TEAM.md#review-git-edits) with `depvoyage review`. Compare contract candidates and callers without replacing the saved workspace.

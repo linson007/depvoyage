@@ -169,7 +169,7 @@ def names(values):
     return ", ".join(map(code, values)) or "none found"
 
 
-def markdown(report: ReviewReport, *, provenance=False, scope_note=None) -> str:
+def markdown(report: ReviewReport, *, provenance=False, scope_note=None, choices=None) -> str:
     impact = report["impact"]
     totals = impact["totals"]
     lines = [
@@ -270,8 +270,16 @@ def markdown(report: ReviewReport, *, provenance=False, scope_note=None) -> str:
                 + " |"
             )
 
+    def optional(text, kind):
+        # Only structured evidence and tests may be removed from a draft.
+        if choices is not None:
+            choices.append({"line": len(lines), "kind": kind})
+        lines.append(text)
+
     def citations(rows):
-        return [f"- {code(str(r['path']) + ':' + str(r['line']))} · {code(r['relation'])}" for r in rows]
+        for row in rows:
+            location = str(row["path"]) + ":" + str(row["line"])
+            optional(f"- {code(location)} · {code(row['relation'])}", "citation")
 
     lines += [
         "",
@@ -289,11 +297,14 @@ def markdown(report: ReviewReport, *, provenance=False, scope_note=None) -> str:
                 )
         lines.append("Check for moves and verify previous callers separately.")
     lines += ["", "## Evidence within changed services", ""]
-    lines += citations(impact["own_service_evidence"]) or ["No local citations found."]
+    citations(impact["own_service_evidence"])
+    if not impact["own_service_evidence"]:
+        lines.append("No local citations found.")
     lines += ["", f"## Other affected services ({totals['services']})", ""]
     for group in impact["groups"]:
         lines += [f"### {code(group['service'])}", "", f"Owners: {names(group['owners'])}", ""]
-        lines += citations(group["evidence"]) + [""]
+        citations(group["evidence"])
+        lines.append("")
     if not impact["groups"]:
         lines.append("No other visible service found.")
     if impact["next_offset"] is not None:
@@ -303,7 +314,7 @@ def markdown(report: ReviewReport, *, provenance=False, scope_note=None) -> str:
     lines += ["", "## Suggested tests", "", "No tests were run.", ""]
     tests = impact.get("tests", {})
     for test in tests.get("candidates", []):
-        lines.append(f"- [ ] {code(test['path'])} · {code(test['reason'])}")
+        optional(f"- [ ] {code(test['path'])} · {code(test['reason'])}", "test")
     if not tests.get("candidates"):
         lines.append("No candidates found. Confirm coverage with the owners.")
     if tests.get("truncated"):
