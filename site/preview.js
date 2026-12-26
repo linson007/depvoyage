@@ -2,7 +2,7 @@
 window.commercePreview = (() => {
   const data = window.commerceData;
   const pages = ["home", "health", "symbols", "architecture", "files", "services",
-    "links", "review", "impact", "api", "traces", "search"];
+    "links", "review", "impact", "api", "traces", "runtime", "search"];
   const enterprise = document.body.hasAttribute("data-enterprise");
   if (enterprise) pages.push("freshness");
   const narrow = matchMedia("(max-width: 600px)");
@@ -166,6 +166,7 @@ window.commercePreview = (() => {
         const cycle = focused?.dependencies.filter(dep=>dep.mutual) || [];
         return {...report, items, cycle, total: items.length};
       }
+      case "reconcile": return data.runtime;
       case "diagnose_incident":
         return data.incidents[data.summary.traces.findIndex(t =>
           t.trace === args.trace && t.environment === args.environment)];
@@ -242,6 +243,7 @@ window.commercePreview = (() => {
       review.textContent = "Review orders/api.py";
       title.querySelector("h1").after(review);
     }
+    if (id==="runtime") for (const input of document.querySelectorAll("#runtime-check input")) input.readOnly=true;
     if (id === "review") {
       const field = document.querySelector("#draft textarea");
       const select = choices("paths", enterprise ? "Sample change" : "Sample changed files",

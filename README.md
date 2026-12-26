@@ -8,7 +8,7 @@ DepVoyage gives coding agents a way to trace dependencies across repositories an
 
 Start with a change that crosses repositories. Verify the caller at its cited line, identify the owner and run the suggested tests. Partner decisions require maintained capability mappings and policy declarations. When a proposal has no mapping, review the suggested source files and confirm any draft route mapping with its owner. The planner never writes a rule.
 
-**v1.0.0** stabilizes the local review workflow and MCP inputs. Start with [a first review](#run-a-first-review) or read the [compatibility and rollback guide](architecture/READINESS.md#compatibility-in-1x). Shared deployments remain a controlled pilot.
+**v1.1.0** compares dependencies across changes, shows evidence limits and adds a focused [eight-tool review profile](architecture/CONTEXT.md#review-changed-files-with-an-agent). Start with [a first review](#run-a-first-review) or read the [compatibility and rollback guide](architecture/READINESS.md#compatibility-in-1x). Shared deployments remain a controlled pilot.
 
 ## Choose a deployment
 
@@ -228,9 +228,14 @@ Run these in a trusted, initialized Git workspace with at least one commit per a
 ```sh
 depvoyage review --explain
 depvoyage review --staged --json
+depvoyage review --file orders/api.py --mode before
+depvoyage review --file orders/api.py --mode proposed
+depvoyage review --file orders/api.py --mode compare
 depvoyage review --repo orders --base main --requirement "Allow partial order cancellation" --conditions paid
 depvoyage connect --instructions codex
 ```
+
+Start with `before` to inspect existing callers on the Git base, `proposed` to inspect the selected edits or `compare` (default) for both. The advisory summary lists candidate teams, tests, review flags and policy decisions. Inspect `snapshot_info` in JSON and verify sampled evidence. Related rules require checking their conditions. Only explicit requirements trigger policy evaluation.
 
 Review compares supported working files, including untracked files outside Git ignores, against HEAD. Use `--staged` for the Git index, or repeat `--file orders/api.py` with exact workspace paths to select files explicitly. The temporary comparison uses the saved workspace for everything else. Check [scope and limits](architecture/SMALL_TEAM.md#review-git-edits) before sharing. The last command prints an optional project prompt. Choose `codex`, `claude`, `cursor` or `copilot`. It writes no settings.
 
@@ -305,6 +310,8 @@ depvoyage list_symbols --workspace shop --query cancel
 depvoyage serve --workspace shop --compact
 ```
 
+For eight review tools use `depvoyage connect --workspace shop --review-tools --print`. Existing full and compact clients keep their tools. For paged queries supporting `expected_generation`, pass the first response's `snapshot_info.generation` on subsequent pages. Restart the query if it changes.
+
 The last command starts an MCP stdio server. For a new local review client, run `depvoyage init --yes --client codex --compact` from the intended workspace, or inspect `depvoyage connect --workspace shop --compact --print`. Existing client entries are preserved. Omit `--compact` for the full registry. Use **Integrations → Copy compact configuration** for the same 11-tool interface in a local agent. Compact mode limits tool discovery and calls. It preserves full access to the selected local index. Use the [gateway](GATEWAY.md) for scoped team access.
 
 ## Explore services and packages
@@ -339,6 +346,8 @@ The browser opens a private loopback link. Keep the terminal running. If the bro
 [![Local DepVoyage dashboard showing the Commerce order cancellation route, message topic, two consumers and their external calls](architecture/dashboard.png)](architecture/dashboard.png)
 
 Select the screenshot to view it at full size. The **Overview** shows up to ten links from the first 200 matches, preferring HTTP and messaging evidence. Choose a service to focus on its evidence. Use **Explore graph** to keep that filter. **Dependency graph** pages through 200 links at a time and draws up to 20 per page. Filter by relationship, node types or evidence file context. Arrows follow the stored relationship, which can differ from runtime traffic direction. Select a node and choose **Use as start**, then select another node and choose **Use as end** and **Find path**. Use **Ctrl+K** or **⌘K** for **Find anything** across pages, paths, symbols, services, links and local packages. **Ctrl+Shift+F** or **⌘⇧F** opens **Code search** when the browser passes the shortcut through.
+
+From Overview choose **Review changes**, **Explore**, **Investigate** or **Manage**. [Team review](architecture/SMALL_TEAM.md#draft-a-team-review) supports Git comparisons and opt-in browser history. **Runtime evidence** compares a node's caller evidence against environment-specific observations. In large workspaces use **Load all filters** in Files to fetch global facets.
 
 The coverage strip summarizes the indexed snapshot. A missing parser, disabled compiler, stale publication or skipped extension can hide an affected caller. A local refresh timestamp alone cannot verify uncommitted edits. Reindex after edits. Restart the dashboard after upgrading. These views use the existing index format.
 
@@ -390,7 +399,7 @@ Find in files searches the retained snapshot. Refresh the workspace after editin
 
 **Combined result** The agent sees 19 relationships supported by 26 citations. The warehouse rule blocks a partial release. Three carrier endpoints still need confirmation. These are results for the [fictional five-repository lab](architecture/PROVIDERS.md#what-changes-with-each-input).
 
-DepVoyage also runs independently. The native engine indexes local sources in SQLite and exposes 37 read-only MCP tools. No LLM or hosted database is required. For many teams and repositories, see the [shared service graph](architecture/ENTERPRISE.md).
+DepVoyage also runs independently. The native engine indexes local sources in SQLite and exposes 41 read-only MCP tools. No LLM or hosted database is required. For many teams and repositories, see the [shared service graph](architecture/ENTERPRISE.md).
 
 **Status** Stable local review workflow in 1.x. Shared deployments remain a pilot. DepVoyage finds candidate relationships. Review the cited evidence before treating a dependency as real.
 
@@ -610,7 +619,11 @@ The table covers the full source registry. The [generated MCP reference](https:/
 | `workspace_report` | optional section, query, offset and limit | Health, debt, changes, architecture, folders or a Markdown guide for visible files |
 | `list_symbols` | optional query, path, offset and limit | Named declarations with source locations and candidate IDs for expand_node |
 | `list_files` | optional query, folder, status, offset and limit | Visible paths, test labels and method locations, service owners, source availability, digests and diagnostics |
-| `review_change` | paths, optional requirement, conditions and remove | One indexed review with [owners, callers, suggested tests and policy checks](architecture/CONTEXT.md#review-changed-files-with-an-agent) |
+| `explain_dependency` | node, end, optional depth | Trace one bounded chain of dependency evidence |
+| `suggest_tests` | paths | Find candidate tests without executing them |
+| `check_policy` | requirement, optional conditions | Evaluate visible native declarations |
+| `simulate_proposal` | operation, node, optional replacement | Inspect [current exposure and simulation limits](architecture/CONTEXT.md#proposal-limits) |
+| `review_change` | paths or requirement, optional conditions, remove and analysis_mode | One indexed review with [owners, callers, suggested tests and policy checks](architecture/CONTEXT.md#review-changed-files-with-an-agent) |
 | `impact_summary` | node, nodes, path, paths or service, optional depth, group_by, offset, limit and detail (files for nodes grouped by service) | [Total affected services and teams](architecture/ENTERPRISE.md#ask-who-is-affected), with evidence and paging |
 | `list_services` | optional query, offset and limit | Services with their folders, hosts and owners |
 | `package_usage` | package, optional offset and limit | Repositories that depend on a package and the versions they request |

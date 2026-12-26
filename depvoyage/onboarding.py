@@ -119,7 +119,7 @@ def parsers(root, args, selection, progress, trees):
         raise ValueError("Missing parser packages after installation. Check the Python environment.")
 
 
-def server(path, *, compact=False) -> dict:
+def server(path, *, compact=False, review_tools=False) -> dict:
     checkout = Path(__file__).resolve().parents[1]
     launcher = checkout / "engine.py"
     args = (
@@ -129,7 +129,13 @@ def server(path, *, compact=False) -> dict:
     )
     return {
         "command": sys.executable,
-        "args": [*args, "--db", str(path), "serve", *(["--compact"] if compact else [])],
+        "args": [
+            *args,
+            "--db",
+            str(path),
+            "serve",
+            *(["--review-tools"] if review_tools else ["--compact"] if compact else []),
+        ],
     }
 
 
@@ -163,10 +169,11 @@ def configure(root, client, config, *, check_only=False):
     if path.parent.is_symlink() or path.is_symlink() or (path.exists() and not path.is_file()):
         raise ValueError(f"Refusing unsafe configuration path {path}")
     original = path.read_text() if path.exists() else ""
-    alternate = None
+    alternates = []
     if check_only and config.get("args"):
         args = config["args"]
-        alternate = dict(config, args=args[:-1] if args[-1] == "--compact" else args + ["--compact"])
+        base = args[:-1] if args[-1] in ("--compact", "--review-tools") else args
+        alternates = [dict(config, args=base + suffix) for suffix in ([], ["--compact"], ["--review-tools"])]
     if client == "codex":
 
         def entry(settings):
@@ -175,7 +182,7 @@ def configure(root, client, config, *, check_only=False):
             )
 
         addition = entry(config)
-        if original == addition or (alternate and original == entry(alternate)):
+        if original == addition or any(original == entry(alt) for alt in alternates):
             return path
         if original:
             try:
@@ -195,7 +202,7 @@ def configure(root, client, config, *, check_only=False):
     if "depvoyage" in data:
         if data["depvoyage"] != config:
             # Both generated profiles are healthy. Keep existing choices intact.
-            if alternate and data["depvoyage"] == alternate:
+            if data["depvoyage"] in alternates:
                 return path
             raise ValueError(f"Preserved conflicting entry in {path}. Review depvoyage connect --print.")
         return path
@@ -447,7 +454,11 @@ def register(actions):
         cmd = actions.add_parser(name, help=help_text)
         workspace_options(cmd)
         if name in ("init", "connect"):
-            cmd.add_argument(
+            profiles = cmd.add_mutually_exclusive_group()
+            profiles.add_argument(
+                "--review-tools", action="store_true", help="Offer eight focused MCP review tools"
+            )
+            profiles.add_argument(
                 "--compact",
                 action="store_true",
                 help="Use 11 local review tools for new MCP entries. Existing entries are preserved.",
@@ -681,7 +692,9 @@ Obtain permission before refreshing an index or sharing any draft.""")
             print("Skipped refresh:", exc, flush=True)
     if not path.is_file():
         raise ValueError("Index missing. Run depvoyage refresh.")
-    config = server(path, compact=getattr(args, "compact", False))
+    config = server(
+        path, compact=getattr(args, "compact", False), review_tools=getattr(args, "review_tools", False)
+    )
     if args.action == "connect" and args.print:
         print(json.dumps({"mcpServers": {"depvoyage": config}}, indent=2))
         return

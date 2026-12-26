@@ -18,8 +18,13 @@ def source_groups(groups):
             raise ValueError("Group at least two Java source sets under one top-level directory")
         for root in roots:
             parts = root.split("/")
-            if (len(parts) < 3 or parts[-3] != "src" or parts[-1] != "java"
-                    or any(p in ("", ".", "..") for p in parts) or root in mapping):
+            if (
+                len(parts) < 3
+                or parts[-3] != "src"
+                or parts[-1] != "java"
+                or any(p in ("", ".", "..") for p in parts)
+                or root in mapping
+            ):
                 raise ValueError(f"Invalid or repeated Java source set: {root}")
             mapping[root] = min(roots)
     return mapping
@@ -48,7 +53,9 @@ def compile_files(files, *, diagnostics=None, helper=None):
             if not (Path(helper) / "AnalyzeJava.class").exists():
                 subprocess.run(
                     ["javac", "-proc:none", "-classpath", temp, "-d", helper, str(SCRIPT)],
-                    cwd=temp, check=True, timeout=120,
+                    cwd=temp,
+                    check=True,
+                    timeout=120,
                 )
             command = ["java", "-cp", helper, "AnalyzeJava"]
         output = subprocess.run(
@@ -64,12 +71,14 @@ def compile_files(files, *, diagnostics=None, helper=None):
     for record in output.splitlines():
         if record.startswith(b"site\t"):
             _, line, column, reason, name = record.split(b"\t")
-            samples.append({
-                "line": int(line),
-                "column": int(column),
-                "reason": reason.decode(),
-                "name": b64decode(name).decode() or None,
-            })
+            samples.append(
+                {
+                    "line": int(line),
+                    "column": int(column),
+                    "reason": reason.decode(),
+                    "name": b64decode(name).decode() or None,
+                }
+            )
             continue
         if record.startswith(b"gaps\t"):
             _, file, count = record.split(b"\t")

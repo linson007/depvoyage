@@ -46,6 +46,9 @@ def measure(count, rounds):
                 start = time.perf_counter()
                 results.append(list(pr_report.impact_pages(run, nodes, {"detail": "files"})))
                 samples[name].append(1000 * (time.perf_counter() - start))
+            for pages in results:
+                for page in pages:
+                    page["snapshot_info"].pop("analyzed_at")
             if results[0] != results[1] or sum(len(p["groups"]) for p in results[0]) != count:
                 raise RuntimeError("Impact pages differ or lost consumers")
         return dict(

@@ -71,7 +71,11 @@ def read(path, source, ports):
                     if sep:
                         entries.append((name, item))
                 for name, item in entries:
-                    value = scalar(item).partition("=")[2] if isinstance(environment, yaml.SequenceNode) else scalar(item)
+                    value = (
+                        scalar(item).partition("=")[2]
+                        if isinstance(environment, yaml.SequenceNode)
+                        else scalar(item)
+                    )
                     variable(name, value, key, item.start_mark.line + 1)
                 host = scalar(service.get("hostname"))
                 if host == key and NAME.fullmatch(host):
@@ -122,7 +126,10 @@ def read(path, source, ports):
                         env = mapping(entry)
                         if "value" in env and "valueFrom" not in env:
                             variable(
-                                scalar(env.get("name")), scalar(env["value"]), name, env["value"].start_mark.line + 1
+                                scalar(env.get("name")),
+                                scalar(env["value"]),
+                                name,
+                                env["value"].start_mark.line + 1,
                             )
                         if not scalar(env.get("name")).endswith(("_ADDR", "_ADDRESS")) or "valueFrom" in env:
                             continue

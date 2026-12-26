@@ -18,7 +18,31 @@ The SQLite tools implement these workflows in the existing engine. Local queries
 
 ## Review changed files with an agent
 
-After `index_status` and `list_files`, call `review_change` with `{"paths":["orders/api.py"],"requirement":"Allow partial order cancellation","conditions":["paid"]}`. Only paths are required. Add `remove` with a requirement to [preview retiring a contract](PROVIDERS.md#preview-a-contract-removal). Use `impact.groups` for up to 200 services, inspect `gaps`, `policy.checks` and `next_steps`, then verify cited digests. Rules come from visible native declarations. The requirement is evaluated independently of file selection. Missing declarations leave uncertainty. The tool cannot inspect Git edits or run tests. For the same indexed result run `depvoyage review_change orders/api.py --workspace shop`. Use the following individual tools when you need pagination or when the combined review is unavailable.
+After `index_status` and `list_files`, call `review_change` with `{"paths":["orders/api.py"],"requirement":"Allow partial order cancellation","conditions":["paid"]}`. Supply 1–100 paths or a requirement. A requirement alone uses visible mapped contract declarations to suggest paths and marks missing implementation evidence. Add `remove` with a requirement to [preview retiring a contract](PROVIDERS.md#preview-a-contract-removal). Use `impact.groups` for up to 200 services, inspect `gaps`, `policy.checks` and `next_steps`, then verify cited digests. Rules come from visible native declarations. The requirement is evaluated independently of file selection. Missing declarations leave uncertainty. The tool cannot inspect Git edits or run tests. For the same indexed result run `depvoyage review_change orders/api.py --workspace shop`. Use the following individual tools when you need pagination or when the combined review is unavailable.
+
+### Focused review profile
+
+Use `depvoyage connect --workspace shop --review-tools --print` for a new client. The eight tools are `index_status`, `search_code`, `review_change`, `explain_dependency`, `get_evidence`, `suggest_tests`, `check_policy` and `diagnose_incident`. Full discovery remains the default. Tool selection leaves workspace permissions unchanged.
+
+```sh
+depvoyage review_change --workspace shop --requirement "Allow partial order cancellation" --conditions paid --conditions before_dispatch
+depvoyage review_change orders/api.py --workspace shop --analysis_mode compare
+```
+
+In MCP use `analysis_mode` with `before` for current indexed dependencies, `proposed` for indexed exposure and requirement checks or `compare` for changes since the last managed refresh that touched files. Compare uses the prior generation for up to 100 touched files and 2,000 contract facts, reporting up to 200 changes. Check `uncompared_paths`. Standalone and scoped readers have no private baseline. No-op refreshes preserve it. An edit elsewhere replaces it. Prior removed callers have separate retention. Use [Git comparison](SMALL_TEAM.md#review-git-edits) for the exact proposed bytes.
+
+`snapshot_info` records generation, UTC analysis and indexing times, up to 100 visible Git revisions, verification state, limitations and available baseline. Managed checkout commits are hints for filesystem snapshots. Missing revision data is explicit. Tiny `investigate_change` budgets can omit revisions and details. Request `index_status` separately. Pin paged calls with `expected_generation` when listed. For legacy responses check each page and discard mixed generations.
+
+Evidence quality uses **Compiler-resolved**, **Declared**, **Observed**, **Inferred**, **Unresolved** and **Stale**. Verify original provenance, unresolved targets, telemetry age and prior citations independently. `citations` and `own_citations` distinguish displayed and omitted edges. A complete search with no matches can still miss dynamic callers.
+
+### Proposal limits
+
+```sh
+depvoyage simulate_proposal rename_event topic:order.cancelled --replacement topic:order.closed --workspace shop
+depvoyage simulate_proposal remove topic:order.cancelled --workspace shop
+```
+
+Use exact visible graph identifiers. The full registry inspects old and new topics, declared type requirements for `change_return`, manifest ranges for `upgrade_library`, table references for `remove_column` and current component boundaries for `split_service`. Supply the proposed topic, type, version, column or destination in `replacement`. Inspect `gaps`. These are current dependency leads. Payload delivery, executable return compatibility, package resolution, column-level use and the topology after a split remain unverified.
 
 After [installing DepVoyage](../README.md#install-it-yourself), run `depvoyage workspaces list` and verify the root. Start a local MCP client with `depvoyage serve --workspace shop --compact` as its server command, replacing `shop` with your workspace. For a new client, try `depvoyage connect --workspace shop --compact --print`. Use **Integrations → Copy compact configuration** for a ready-made entry. Omit `--compact` for specialist tools such as `python_impact` and `find_path`. The compact option changes which tools the client can call. It leaves folder access unchanged.
 

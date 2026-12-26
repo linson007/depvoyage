@@ -12,7 +12,7 @@ The [MCP input baseline](../tests/mcp-v1.json) records the tool names, required 
 
 1. Record `depvoyage --version`, `depvoyage workspaces list`, optional dependencies, enabled compilers, dashboard home and project MCP settings. Choose a known file and save its current review privately.
 2. Stop watch jobs, dashboards, stdio servers and writers. Copy the complete private state directory, including SQLite sidecars, and project configuration into protected backup storage. Use a separate test home for a rehearsal. Avoid copying live databases.
-3. Upgrade with the original installer. For a pinned uv tool use `uv tool install --force 'depvoyage==1.0.0'` with the same extras. Run `depvoyage doctor --workspace shop` and `depvoyage refresh --workspace shop`, replacing `shop` with a saved name. Run `depvoyage team-review --workspace shop orders/api.py --json` with your known path. Verify owners, callers, coverage and digest changes against the actual checkout. Restart the clients and repeat the check through MCP.
+3. Upgrade with the original installer. For a pinned uv tool use `uv tool install --force 'depvoyage==1.1.0'` with the same extras. Run `depvoyage doctor --workspace shop` and `depvoyage refresh --workspace shop`, replacing `shop` with a saved name. Run `depvoyage team-review --workspace shop orders/api.py --json` with your known path. Verify owners, callers, coverage and digest changes against the actual checkout. Restart the clients and repeat the check through MCP.
 4. A 0.10.18 workspace can refresh in place. Previous callers need an indexed baseline before edits. Older or incompatible indexes may require a rebuild. Reapply optional imports at the correct revisions and check saved folder boundaries. The chart version and index format are independent of package versions.
 5. To roll back, stop the new processes, set aside the new state, reinstall the exact previous version with its original extras and restore its matching backup and client settings. Repeat the known-file check before resuming work. Keep evidence produced by different graph generations separate.
 
@@ -37,9 +37,11 @@ python3 -m benchmarks.benchmark_review --files 100000
 python3 -m benchmarks.benchmark_pages --services 5000 --rounds 5
 ```
 
+Run `python3 -m benchmarks.benchmark_release` for all six measurements. CI enforces a 6,000-byte compact response and 250 MiB memory budget. It reports the tighter latency targets alongside broader runner limits. Above 5,000 files the default Files page uses SQL pagination, path search and page-specific decoration. Global facets, additional sort orders and maintenance analyses still require a full inventory. These timings describe the reader operations, excluding browser rendering and the Overview page.
+
 The last command generates one topic with an independent subscriber file per service in memory. It compares every page, including membership details and digests, between separate impact queries and the local PR iterator. It alternates execution order and reports median total read time. Database setup, HTTP, discovery of changed contracts and report formatting are outside the timing.
 
-For a starting list, run `python3 -m benchmarks.benchmark_cases mine /path/to/repository --after 2026-01-01 --count 25` on an approved local history. Confirm the proposed pairs independently. Before measuring adoption, freeze 20–30 historical changes across teams. Include genuine no-impact cases, duplicate route names, missing parsers and dynamic calls. Have owners label callers, owners, tests and expected unknowns without seeing predictions. Hold back those labels from reviewers. Rotate editor search, ordinary agent search, compact MCP and full MCP across comparable tasks. Track setup time, time to first verified external caller, omitted and incorrect callers, unsupported assurances and reviewer corrections. Record model, tool, grant and snapshot versions. Keep the study private and advisory. Synthetic latency cannot establish reviewer productivity.
+For a starting list, run `python3 -m benchmarks.benchmark_cases mine /path/to/repository --after 2026-01-01 --count 25` on an approved local history. Confirm the proposed pairs independently. Before measuring adoption, freeze at least 30 historical changes across teams. Include genuine no-impact cases, duplicate route names, missing parsers and dynamic calls. Have owners label callers, owners, tests and expected unknowns without seeing predictions. Hold back those labels from reviewers. Rotate editor search, ordinary agent search, compact MCP, full MCP and dashboard review across comparable tasks. Track setup time, time to first verified external caller, omitted and incorrect callers, unsupported assurances and reviewer corrections. Record model, tool, grant and snapshot versions. Keep the study private and advisory. Synthetic latency cannot establish reviewer productivity.
 
 ### Score independently labeled reviews
 
@@ -61,3 +63,19 @@ Divide matched counts by reported counts for precision and by expected counts fo
 4. Pin the reviewed artifact and tool versions. Rebuild incompatible indexes from source. Rehearse rollback with the previous binary and its matching snapshot. Record the version, test results, unresolved risks and rollout owner.
 
 Keep the pilot limited until these checks pass. See [evaluation](EVALUATION.md) for measured workloads and [the roadmap](ROADMAP.md) for planned work.
+
+## Run a paired historical study
+
+Use `python3 -m benchmarks.benchmark_study labels.jsonl trials.jsonl` on private inputs. Freeze at least five historical changes in each of `api`, `event`, `library`, `removal`, `ambiguous` and `control`. Use an opaque case identifier tied to one repository, base, head and pinned snapshot in a private register. Have independent maintainers identify affected components and decide whether a safety assurance would be false before seeing trial results. Keep the labels hidden from participants. Record grant, model, tool and environment versions. Randomize order and avoid showing a reviewer the same change twice.
+
+A label row and one trial row follow. Use separate files. Replace these examples with real observations.
+
+```json
+{"case":"change-01","scenario":"event","independent":true,"affected":["shipping"],"unsafe":true}
+```
+
+```json
+{"case":"change-01","workflow":"compact","found":["shipping"],"seconds":70,"first_verified_seconds":18,"tools":5,"tokens":950,"assured_safe":false}
+```
+
+Collect exactly one adjudicated result per case for each workflow. Use `editor` for ordinary search, `agent` without DepVoyage, `compact` and `full` with MCP, and `dashboard` for a developer review. Use null for absent first verification and zero for unused tools or tokens. Keep incorrect suggestions in the found list. The scorer checks input completeness and prints aggregate metrics, including changes where compact or full MCP identified a labeled component missed by the unaided agent, or the dashboard identified one missed with editor search. Inspect misses and false assurances separately. The scorer cannot establish label independence. The bundled test exercises only synthetic inputs.

@@ -185,6 +185,7 @@ const { chromium } = require("playwright-core"),
     await page.goto(base);
     await page.click('.cards a[href="tools.html#compact-mode"]');
     await page.waitForURL("**/tools.html#compact-mode");
+    assert.equal(await page.locator("#review-tools + p + p a").count(),8);
     assert.match(await page.locator("#review_change + p + ul").innerText(), /paths · array of strings · 1–100 items/);
     await page.click('article a[href="#impact_summary"]');
     await page.waitForURL("**/tools.html#impact_summary");
@@ -333,6 +334,12 @@ async function checkDemo(page) {
     await click('dialog [data-file="orders/api.py"]');
     assert.match(await demo.locator(".file-review").innerText(), /2 other services/);
     await click("#close");
+    await demo.locator("[name=project-type]").selectOption("Frontend");
+    assert.match(await demo.locator("#project-advice").innerText(),/component usage/);
+    await route("runtime");
+    await click("#runtime-check button");
+    await demo.locator("#results").getByText("unseen",{exact:true}).first().waitFor();
+    assert.equal(await demo.locator("#history, #keep-draft").count(),0);
     await route("files");
     await demo.locator("#files [name=query]").fill("api.py");
     await click("#files button");

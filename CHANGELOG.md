@@ -1,5 +1,13 @@
 # Project updates
 
+## v1.1.0 · Compare changes and verify evidence · 26 December 2026
+
+- [Review the Git base and proposed files](architecture/SMALL_TEAM.md#review-git-edits) in the CLI or local dashboard. Reviewers can save private drafts, compare snapshots, expand caller chains and inspect runtime observations.
+- [Review a requirement with an agent](architecture/CONTEXT.md#review-changed-files-with-an-agent). Added an eight-tool profile, evidence classifications, generation checks for pagination, sampled citation counts, managed contract comparisons and bounded proposal analysis.
+- [Publish optional count-only CI results](architecture/ENTERPRISE.md#publish-checks-and-merge-request-notes). Automatic posting and blocking remain off by default.
+- Large Files pages defer global inventory work. Added [performance checks and a paired review study](architecture/READINESS.md#measure-the-review-workflow). The independent study has yet to run.
+- Restart clients and refresh managed workspaces to start capturing the last changed contract set. Check [gateway grants](GATEWAY.md) and [local retention](SECURITY.md) before sharing access. Existing indexes and the 1.x input baseline remain supported. No new runtime dependency.
+
 ## v1.0.0 · Stable local change reviews · 26 December 2026
 
 - [Review Git edits](README.md#run-a-first-review) before refreshing, then verify owners, caller evidence, tests and gaps with the CLI or MCP. The Git report also shows base citations within changed services. Shared deployments remain a controlled pilot.

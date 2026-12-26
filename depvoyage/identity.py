@@ -61,7 +61,9 @@ def folders_for_token(policy, token, principal=None, *, scopes_out=None):
     required = {"issuer", "audience", "jwks"}
     if (
         not isinstance(policy, dict)
-        or not required <= set(policy) <= required | {"subjects", "groups", "token", "max_token_seconds", "revoked_jti"}
+        or not required
+        <= set(policy)
+        <= required | {"subjects", "groups", "token", "max_token_seconds", "revoked_jti"}
         or not {"subjects", "groups"} & set(policy)
     ):
         raise ValueError("Invalid issuer policy")
@@ -107,14 +109,19 @@ def folders_for_token(policy, token, principal=None, *, scopes_out=None):
         algorithms=["RS256"],
         issuer=issuer,
         audience=audience,
-        options={"require": ["iss", "sub", "aud", "iat", "exp", shape["scope"], shape["client"], shape["id"]]},
+        options={
+            "require": ["iss", "sub", "aud", "iat", "exp", shape["scope"], shape["client"], shape["id"]]
+        },
     )
     scopes = claims[shape["scope"]]
-    if not isinstance(scopes, (str, list)) or SCOPE not in (scopes.split() if isinstance(scopes, str) else scopes):
+    if not isinstance(scopes, (str, list)) or SCOPE not in (
+        scopes.split() if isinstance(scopes, str) else scopes
+    ):
         raise PermissionError("Missing scope")
     identifier = claims[shape["id"]]
     if not all(
-        isinstance(value, str) and value.strip() for value in (claims["sub"], claims[shape["client"]], identifier)
+        isinstance(value, str) and value.strip()
+        for value in (claims["sub"], claims[shape["client"]], identifier)
     ):
         raise PermissionError("Missing identity")
     if not all(type(claims[k]) is int for k in ("iat", "exp")) or claims["exp"] <= claims["iat"]:
@@ -125,11 +132,7 @@ def folders_for_token(policy, token, principal=None, *, scopes_out=None):
         raise PermissionError("Token lifetime exceeds policy")
     if "nbf" in claims and type(claims["nbf"]) is not int:
         raise PermissionError("Invalid token start time")
-    if (
-        not isinstance(revoked, list)
-        or not all(isinstance(j, str) for j in revoked)
-        or identifier in revoked
-    ):
+    if not isinstance(revoked, list) or not all(isinstance(j, str) for j in revoked) or identifier in revoked:
         raise PermissionError("Revoked token or invalid policy")
     if principal is not None:
         principal["caller_id"] = hashlib.sha256(json.dumps([issuer, claims["sub"]]).encode()).hexdigest()

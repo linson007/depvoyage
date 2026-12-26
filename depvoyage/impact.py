@@ -6,7 +6,7 @@ from collections import defaultdict
 from copy import deepcopy
 from typing import Any, Iterator
 
-from depvoyage import change_evidence
+from depvoyage import change_evidence, evidence as evidence_info
 from depvoyage.assessment import ImpactOptions, ImpactResult, assess
 from depvoyage.relations import PROVENANCE, PROVIDER, SOURCE_DEPENDS, TARGET_DEPENDS
 from depvoyage.services import Catalog
@@ -110,7 +110,7 @@ def path_nodes(db, paths, catalog=None):
     return found
 
 
-def traverse(db, seeds, depth, catalog):
+def traverse(db, seeds, depth, catalog, *, parents=None):
     """Visit all dependents within depth. Track service crossings, not raw hops."""
     seen = {node: None for node in seeds}
     frontier = list(seeds)
@@ -118,13 +118,15 @@ def traverse(db, seeds, depth, catalog):
     reasons = set()
     for level in range(1, depth + 1):
         following = []
-        for node, _, evidence in adjacent(db, frontier):
+        for node, cause, evidence in adjacent(db, frontier):
             if evidence not in rows:
                 if len(rows) >= EDGE_LIMIT:
                     reasons.add("edge_limit")
                     break
                 rows[evidence] = level
             if node not in seen:
+                if parents is not None:
+                    parents[node] = cause
                 seen[node] = level
                 following.append(node)
         frontier = following
@@ -166,7 +168,8 @@ def _summary_pages(
 ) -> Iterator[ImpactResult]:
     """Traverse and aggregate once. Materialize only the requested page's citations."""
     catalog = Catalog(db)
-    _, rows, reasons = traverse(db, seeds, depth, catalog)
+    parents: dict[str, str] = {}
+    _, rows, reasons = traverse(db, seeds, depth, catalog, parents=parents)
     discover_origins = not origin
     origin = set(origin)
     if discover_origins:
@@ -221,6 +224,13 @@ def _summary_pages(
         ),
     }
 
+    def chain(src, rel, dst):
+        caller, cause = (dst, src) if rel in TARGET_DEPENDS else (src, dst)
+        nodes = [caller, cause]
+        while nodes[-1] in parents and len(nodes) <= depth:
+            nodes.append(parents[nodes[-1]])
+        return list(reversed(nodes))
+
     def cite(entry, count=3):
         result = []
         for _, path, line, src, rel, dst in sorted(entry["facts"])[:count]:
@@ -233,6 +243,8 @@ def _summary_pages(
                     "source": src,
                     "relation": rel,
                     "provenance": PROVENANCE.get(rel, "static"),
+                    "quality": evidence_info.quality(rel, dst),
+                    "chain": chain(src, rel, dst),
                     "target": dst,
                 }
             )
@@ -309,7 +321,15 @@ def _summary_pages(
         compiler_gaps,
         change_evidence.visible_generation(db, metadata.get("generation")),
     )
+
+    def sampling(total, shown):
+        return {"total": total, "shown": shown, "omitted": total - shown, "sampled": shown < total}
+
     common = ImpactResult(**result, analysis=analysis)
+    common["own_citations"] = sampling(
+        sum(len(affected[root]["facts"]) for root in home if root in affected),
+        len(common["own_service_evidence"]),
+    )
     while True:
         if group_by == "team":
             groups = [
@@ -343,6 +363,13 @@ def _summary_pages(
                     if len(entry["files"]) <= remaining:
                         group["member_paths"] = sorted(entry["files"])
                         remaining -= len(entry["files"])
+        for index, group in enumerate(groups, offset):
+            total = (
+                sum(len(e["facts"]) for e in ordered_teams[index][1])
+                if group_by == "team"
+                else len(ordered[index]["facts"])
+            )
+            group["citations"] = sampling(total, len(group["evidence"]))
         page = deepcopy(common)
         page["groups"] = groups
         offset += limit
@@ -452,7 +479,9 @@ def node_pages(
         if unknown and known:
             result["search_incomplete"].append("unknown_start")
         result["unknown_nodes"] = list(unknown)
-        yield coverage(result, known, len(seeds), 0)
+        coverage(result, known, len(seeds), 0)
+        result["snapshot_info"] = dict(evidence_info.snapshot(db, dict(result)))
+        yield result
 
 
 def from_paths(db, paths, depth=8, group_by="service", offset=0, limit=50, *, suggest=False) -> ImpactResult:

@@ -12,6 +12,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from tests.support import comparable
 from depvoyage import gateway, web
 
 API = 'from src.pricing import total\n@app.get("/orders")\ndef read(): return total()\n'
@@ -242,9 +243,12 @@ class TeamWorkflow(unittest.TestCase):
             name = call["params"]["name"]
             args = call["params"]["arguments"]
             value = json.loads(response["result"]["content"][0]["text"])
-            self.assertEqual(value, dashboard.run(name, key, args=args))
+            self.assertEqual(comparable(value), comparable(dashboard.run(name, key, args=args)))
             flag, param = next(iter(args.items()))
-            self.assertEqual(value, json.loads(self.cli(name, "--workspace", key, "--" + flag, param)))
+            self.assertEqual(
+                comparable(value),
+                comparable(json.loads(self.cli(name, "--workspace", key, "--" + flag, param))),
+            )
 
     def test_one_checkout(self):
         self.init(self.orders)
@@ -325,6 +329,10 @@ class TeamWorkflow(unittest.TestCase):
         self.init(self.shop, "--repos-only")
         rebuilt = impact()
         for result in (rebuilt, after):
+            info = result["snapshot_info"]
+            for name in ("indexed_at", "generation"):
+                self.assertEqual(info.pop(name), result["analysis"][name])
+            self.assertTrue(info.pop("analyzed_at"))
             self.assertTrue(result["analysis"].pop("indexed_at"))
             self.assertTrue(result["analysis"].pop("generation"))
         self.assertEqual(rebuilt, after)
@@ -335,13 +343,18 @@ class TeamWorkflow(unittest.TestCase):
         (key,) = dashboard.repos
         cfg = self.config("shop")
         files = json.loads(self.cli("list_files", "--workspace", key, "--folder", "orders"))
-        self.assertEqual(files, dashboard.run("list_files", key, args={"folder": "orders"}))
+        self.assertEqual(
+            comparable(files), comparable(dashboard.run("list_files", key, args={"folder": "orders"}))
+        )
         self.assertEqual(files["total"], 2)
         first, second = files["files"]
         path = second["path"]
         detail = dashboard.run("file_review", key, args={"path": path, "digest": second["digest"]})
         self.assertEqual(detail["source"]["untrusted_lines"][0], "def total(): return 42")
-        self.assertEqual(detail["impact"], json.loads(subprocess.check_output(shlex.split(detail["cli"]))))
+        self.assertEqual(
+            comparable(detail["impact"]),
+            comparable(json.loads(subprocess.check_output(shlex.split(detail["cli"])))),
+        )
         paths = [path, first["path"], path, "missing.py"]
         changed = dashboard.run("impact_summary", key, args={"paths": paths})
         self.assertEqual(changed["totals"]["services"], 2)
@@ -349,7 +362,10 @@ class TeamWorkflow(unittest.TestCase):
         self.assertEqual(changed["unknown_paths"], ["missing.py"])
         self.assertEqual(changed["changed_services"], ["orders"])
         flags = [arg for p in paths for arg in ("--paths", p)]
-        self.assertEqual(changed, json.loads(self.cli("impact_summary", "--workspace", key, *flags)))
+        self.assertEqual(
+            comparable(changed),
+            comparable(json.loads(self.cli("impact_summary", "--workspace", key, *flags))),
+        )
         calls = [
             request(1, "list_files", folder="orders"),
             request(2, "impact_summary", paths=paths),
@@ -364,7 +380,7 @@ class TeamWorkflow(unittest.TestCase):
         replies = [
             json.loads(json.loads(line)["result"]["content"][0]["text"]) for line in output.splitlines()
         ]
-        self.assertEqual(replies, [files, changed, detail["impact"]])
+        self.assertEqual(comparable(replies), comparable([files, changed, detail["impact"]]))
         (self.orders / "src/pricing.py").write_text("def total(): return 45\n")
         self.cli("refresh", self.shop, "--repo", "orders")
         with self.assertRaisesRegex(ValueError, "changed"):

@@ -126,8 +126,9 @@ def failure_branches(findings):
         chain = finding["ancestry"]
         for child, parent in zip(chain, chain[1:]):
             children.setdefault(parent, set()).add(child)
-    return [{"parent": p, "children": sorted(nodes)} for p, nodes in sorted(children.items())
-            if len(nodes) > 1]
+    return [
+        {"parent": p, "children": sorted(nodes)} for p, nodes in sorted(children.items()) if len(nodes) > 1
+    ]
 
 
 def http_resends(facts, spans, truncated):
@@ -146,10 +147,15 @@ def http_resends(facts, spans, truncated):
         if not any(counts):
             continue
         outcome = "ambiguous"
-        if (not truncated and parent in spans and counts == list(range(len(rows)))
-                and all(a.get("end", 0) and a["end"] <= b["at"] and a["at"] < b["at"]
-                        for a, b in zip(rows, rows[1:]))
-                and all(row["error"] for row in rows[:-1])):
+        if (
+            not truncated
+            and parent in spans
+            and counts == list(range(len(rows)))
+            and all(
+                a.get("end", 0) and a["end"] <= b["at"] and a["at"] < b["at"] for a, b in zip(rows, rows[1:])
+            )
+            and all(row["error"] for row in rows[:-1])
+        ):
             if rows[-1]["error"]:
                 outcome = "repeated_failure"
             elif rows[-1].get("ok") and not any(k in rows[-1] for k in ("failure", "http_status")):
@@ -255,7 +261,8 @@ def explain(db, facts, candidates, links, missing, truncated):
         for finding in affected:
             finding["next_check"] = (
                 "A later attempt reported success. Check whether the earlier failure affected the request. "
-                if recovered else "Verify attempt ordering and the final response before attributing this failure. "
+                if recovered
+                else "Verify attempt ordering and the final response before attributing this failure. "
             ) + finding["next_check"]
 
     if not candidates:

@@ -10,19 +10,22 @@ function draftForm() {
       ${preview ? "" : '<p id="draft-hint">Paste workspace-relative paths, one per line, or find indexed files below.</p>'}`;
     const fields = local ? `<div class="review-git-header row">
         <p id="review-selection" role="status"></p><button id="reloadChanges" type="button">Reload Git status</button>
-      </div><label>Filter this page <input type="search" id="review-filter" placeholder="Repository, status or extension"></label>
+      </div><label>Search all changes <input type="search" id="review-filter" placeholder="Repository, path or Git code"></label>
+      <label>Review mode <select id="review-mode"><option value="">Indexed draft</option>
+        <option value="before">Before change · HEAD</option><option value="proposed">Proposed change · working files</option>
+        <option value="compare">Compare changes · HEAD to working files</option></select></label>
       <label><input type="checkbox" id="snapshot-details"> Include indexed branches, commits and file digests in Markdown</label>
       <p id="review-git-status" role="status"></p><div id="review-git-files"></div><div id="review-git-pages" class="row"></div>
       <details id="review-extra-paths"><summary>Add paths manually</summary>${paths}</details>` : paths;
     return panel(local ? "Local Changes" : "Choose changed files", (local ?
-      "<p>Select files from your active Git checkouts. Refresh the workspace to include your latest edits in the draft.</p>" : "") +
+      "<p>Select files from your active Git checkouts. Compare working edits directly or refresh before building an indexed draft.</p>" : "") +
       "<p>DepVoyage builds the draft from indexed dependencies, owners and test candidates without an LLM.</p>" +
       form("draft", fields, "Build review draft") + '<p id="draft-error" role="alert"></p>' +
       (preview ? "" : `<details class="review-file-picker">
         <summary>Find indexed files</summary>
         ${form("review-file-search", '<label>File name or path <input type="search" name="query" required></label>', "Find files")}
         <p id="review-file-status" role="status"></p><ul id="review-file-matches"></ul>
-      </details>`) + '<p id="draft-status" role="status"></p>');
+      </details>`) + '<p id="draft-status" role="status"></p>') + historyPanel();
   }
 
   const fields = `<label>${preview ? "Commerce sample" : "Indexed paths · one per line"}
@@ -183,6 +186,7 @@ function wireDraftEditor(markdown, entries = []) {
   }
   if ($("#copy-review")) {
     const presets = {
+      ...projectAdvice,
       "HTTP API":"Check request and response compatibility with callers and verify routing and timeout settings.",
       "Library":"Run downstream builds and check public signatures and dynamic imports.",
       "Dependency upgrade":"Inspect the lockfile and release notes, then run affected builds and integration tests.",
@@ -244,9 +248,9 @@ function showTeamDraft({report, markdown, choices}) {
   const snapshot = report.snapshot;
   const stale = snapshot?.files.filter(f=>f.state!=="unchanged") || [];
   if (stale.length) gaps.unshift("The index differs from the working tree or could not be verified. Citations refer to indexed content.");
-  const metrics = [[r.totals.services, "Other services"], [r.own_service_evidence.length,"Local citations"],
+  const metrics = [[report.summary?.services ?? r.totals.services, "Other services"], [r.own_service_evidence.length,"Local citations"],
     [r.tests?.candidates.length || 0,"Suggested tests"], [report.gaps.length,"Review flags"]];
-  const source = preview ? "Commerce sample · fixed snapshot" :
+  const source = report.analysis_mode ? "Selected Git files · other files use the saved index" : preview ? "Commerce sample · fixed snapshot" :
     !snapshot ? "Indexed files · working tree unchecked" : stale.length ? "Working files differ or could not be checked" :
     snapshot.files.length ? "Selected files match the index at draft time" : "No working files verified";
   const next = stale.length ? "Before reindexing, compare your Git edits with HEAD using depvoyage review --explain." :
@@ -265,7 +269,8 @@ function showTeamDraft({report, markdown, choices}) {
     e.relation === "consumes" && e.target.startsWith("topic:") ? "Subscribes to " + esc(e.target.slice(6)) :
       esc(e.relation.replaceAll("_", " "))}</small></li>`).join("");
   const groups = r.groups.map(g => `<div class="list"><strong>${esc(g.service)}</strong>
-    <small>${owners(g)}</small>
+    <small>${owners(g)}</small>${sampling(g.citations)}
+    <details><summary>Dependency chain · ${g.hops} hops</summary>${g.evidence.map(e=>`<p>${esc(e.chain.join(" → "))} · ${esc(e.relation)} · ${esc(e.quality)}</p>`).join("")}</details>
     ${g.evidence.length ? `<ul>${links(g.evidence)}</ul>` : ""}</div>`).join("");
   const actions = `<div class="review-actions">
     <button id="openReviewDraft" type="button" class="${preview ? "primary" : ""}">${preview ? "Preview draft" : "Edit draft"}</button>
@@ -275,6 +280,7 @@ function showTeamDraft({report, markdown, choices}) {
     · ${counted(known.length, "indexed file")}</p>
     <div class="review-counts">${metrics.map(([n,label]) => `<div><strong>${n}</strong>${label}</div>`).join("")}</div>
     <div class="review-guidance"><strong>${source}</strong><p>${next}</p></div>
+    ${reviewExtras(report)}
     <p id="previousReview" class="notice warn" hidden></p>${coverage}${previousContracts(r)}
     ${snapshot ? `<p>Index updated ${esc(snapshot.indexed)} · selected files checked when the draft was built. Other files may have changed.</p>` : ""}
     <details><summary>Index coverage and exclusions</summary>
@@ -287,12 +293,13 @@ function showTeamDraft({report, markdown, choices}) {
       '<p>No other services found in this index. Check known callers and related repositories.</p>'}</div>
     <div>${testList(r.tests || {candidates: []})}</div></div>
     <details class="review-scope" ${r.groups.length ? "" : "open"}><summary>Reviewed files and same-service evidence</summary>
-    <ul>${known.map(path => `<li>${fileButton({path}, path)}</li>`).join("")}${links(r.own_service_evidence)}</ul>
-    </details><p>Totals use the current index. Compare revisions to check for removed contracts.</p>`, actions)}
+    ${sampling(r.own_citations)}<ul>${known.map(path => `<li>${report.analysis_mode ? esc(path) : fileButton({path}, path)}</li>`).join("")}${links(r.own_service_evidence)}</ul>
+    </details><p>${report.analysis_mode ? "Verify Git citations on the selected side. Other files come from the saved index." : "Totals use the current index. Compare revisions to check for removed contracts."}</p>`, actions)}
     <details id="team-markdown" class="panel"><summary>Markdown draft</summary>
     ${preview ? `<pre>${esc(markdown)}</pre>` : `<p>Check citations and remove private details before sharing.</p>
     <textarea id="markdown" aria-label="Markdown draft" rows="12"></textarea>`}</details></div>`;
   if (!preview) wireDraftEditor(markdown, choices);
+  if (!preview) saveDraft({generation:r.analysis.generation, paths:report.paths,mode:report.analysis_mode || "indexed",services:r.groups.map(g=>g.service)});
   $("#openReviewDraft").onclick = () => {
     const draft = $("#team-markdown");
     draft.open = true;
@@ -349,7 +356,7 @@ function setupTeamReview() {
   const status = $("#draft-status"), error = $("#draft-error");
   const selected = new Set();
   const paths = () => [...new Set([...selected, ...changedPaths(field.value)])].sort();
-  const selection = () => JSON.stringify([paths(), $("#snapshot-details")?.checked]);
+  const selection = () => JSON.stringify([paths(), $("#snapshot-details")?.checked,$("#review-mode")?.value]);
   const count = $("#review-selection");
   const updateCount = () => {
     if (!count) return;
@@ -372,6 +379,7 @@ function setupTeamReview() {
   };
   field.oninput = changed;
   if ($("#snapshot-details")) $("#snapshot-details").onchange=changed;
+  if ($("#review-mode")) $("#review-mode").onchange=changed;
   form.onreset = () => selected.clear();
   form.onsubmit = async e => {
     e.preventDefault();
@@ -390,9 +398,9 @@ function setupTeamReview() {
     status.textContent = "Building review draft…";
     const current = () => field.isConnected && selection() === submitted;
     try {
-      const result = await api("change_review", {paths: files, provenance:$("#snapshot-details")?.checked});
+      const result = await api("change_review", {paths: files,analysis_mode:$("#review-mode")?.value, provenance:$("#snapshot-details")?.checked});
       if (!current()) return;
-      if (!result.report.removed_contracts?.length && result.report.impact.unknown_paths.length === result.report.paths.length) {
+      if (!result.report.analysis_mode && !result.report.removed_contracts?.length && result.report.impact.unknown_paths.length === result.report.paths.length) {
         error.textContent = "No files matched this index. Refresh the workspace or choose indexed files.";
         const first = $("#review-git-files input:checked");
         if (first) first.focus();
@@ -446,13 +454,16 @@ function setupReviewChanges(field, selected, updateCount, changed) {
   const row = (path, status, previous) => `<label class="review-git-file">
     <input type="checkbox"><span><code>${esc(path)}</code>
     ${previous ? `<small>Previously ${esc(previous)}</small>` : ""}<small>${esc(status)}</small></span></label>`;
+  const filter=$("#review-filter");
+  let pending=false, delay;
+  filter.oninput=()=>{clearTimeout(delay); delay=setTimeout(()=>reload.disabled ? pending=true : load(),180);};
   const load = async (offset = 0) => {
     if (reload.disabled) return;
     const restoreFocus = pages.contains(document.activeElement);
     reload.disabled = true;
     status.textContent = "Reading Git status…";
     try {
-      const {repositories, total, next_offset, previous_offset} = await api("local_changes", {offset,check:true});
+      const {repositories, total, next_offset, previous_offset} = await api("local_changes", {offset,check:true,query:filter.value.trim()});
       if (!files.isConnected) return;
       const hasErrors = repositories.some(repo => repo.error);
       const visible = repositories.flatMap(repo => repo.changes.map(file => file.path));
@@ -471,17 +482,7 @@ function setupReviewChanges(field, selected, updateCount, changed) {
           ${retained.map(path => row(path, "Outside the displayed Git changes")).join("")}</fieldset>` : "");
       const choices = [...visible, ...retained];
       files.querySelectorAll("input").forEach((box, index) => { box.value = choices[index]; });
-      const filter=$("#review-filter");
-      const shown=new Set();
-      filter.oninput=()=>{
-        shown.clear();
-        for (const row of files.querySelectorAll("label")) {
-          const path=row.querySelector("input").value;
-          row.hidden=listed.has(path) && !(row.parentElement.querySelector("legend").textContent+" "+row.textContent).toLowerCase().includes(filter.value.trim().toLowerCase());
-          if (listed.has(path) && !row.hidden) shown.add(path);
-        }
-      };
-      filter.oninput();
+      const shown=listed;
       const pageButton = (label, next) => next == null ? "" :
         `<button type="button" data-git-page="${next}">${label}</button>`;
       pages.innerHTML = pageButton("Previous files", previous_offset) + pageButton("Next files", next_offset) +
@@ -504,6 +505,7 @@ function setupReviewChanges(field, selected, updateCount, changed) {
       if (files.isConnected) status.textContent = err.message;
     } finally {
       reload.disabled = false;
+      if (pending && files.isConnected) {pending=false; load();}
     }
   };
   files.onchange = e => {

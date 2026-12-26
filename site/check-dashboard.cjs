@@ -221,6 +221,8 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     await click("#append-check");
     assert.match(await page.inputValue("#markdown"),/response compatibility/);
     await page.fill("#markdown", "A reviewed draft");
+    await click("#keep-draft");
+    await page.locator("#save-state").getByText("Saved in this browser.").waitFor();
     const download = async (button) => {
       const [file] = await Promise.all([page.waitForEvent("download"), click(button)]);
       return fs.readFileSync(await file.path());
@@ -703,6 +705,10 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     const file = page.getByRole("checkbox", {name:/api-feature\/main.py.*Staged.*Unstaged/s});
     const untracked = page.getByRole("checkbox", {name:/api-feature\/new file.py.*Untracked.*Outside the current index/s});
     await file.check();
+    await page.selectOption("#review-mode","compare");
+    await buildDraft();
+    await page.locator("#team-review-output").getByText("Before",{exact:true}).waitFor();
+    await page.selectOption("#review-mode","");
     assert.equal(await page.locator('#review-git-files input[value^="api/"]').count(), 0);
     assert.equal(await page.locator("#review-paths").isVisible(), false);
     await untracked.check();

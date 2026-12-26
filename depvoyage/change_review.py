@@ -10,16 +10,18 @@ from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from depvoyage import evidence, review_service
 
-def review_change(db, paths, requirement=None, conditions=(), remove=None):
+
+def review_change(db, paths=None, requirement=None, conditions=(), remove=None, analysis_mode=None):
     """Use only the caller's visible snapshot. The agent cannot select a checkout or revision."""
     from depvoyage import change_report, graph
 
     if (conditions or remove) and not requirement:
         raise ValueError("Provide a business requirement for conditions or a proposed removal.")
-    report = change_report.build(db, paths)
-    result = dict(report)
-    result["mode"] = "indexed"
+    if paths == [] or (not paths and not requirement):
+        raise ValueError("Choose indexed paths or a business requirement.")
+    plan = None
     if requirement:
         plan = graph.run(
             db,
@@ -29,6 +31,55 @@ def review_change(db, paths, requirement=None, conditions=(), remove=None):
             mode="native",
             **({"remove": remove} if remove else {}),
         )
+    derived = paths is None
+    if derived:
+        paths = sorted(
+            {
+                row["path"]
+                for row in plan["evidence"]
+                if row["relation"] in ("handles", "publishes", "defines_operation", "declares_field")
+            }
+        )
+    if derived and len(paths) > 100:
+        plan["truncated"] = True
+        paths = paths[:100]
+    if paths:
+        result = dict(change_report.build(db, paths))
+    else:
+        # No manufactured source paths when a requirement has no implementation.
+        from depvoyage.impact import from_paths
+
+        impact = from_paths(db, [], suggest=True)
+        impact.update(unknown_paths=[], changed_services=[], changed_owners=[])
+        result = dict(
+            product="Team",
+            advisory=True,
+            paths=[],
+            impact=impact,
+            publication=None,
+            skipped=graph.skipped_inputs(db),
+            removed_contracts=[],
+            gaps=["no_mapped_implementation"],
+        )
+    result.update(
+        mode="indexed",
+        analysis_mode=analysis_mode or ("proposed" if requirement else "before"),
+        derived_paths=derived,
+    )
+    if result["analysis_mode"] == "compare":
+        review_service.compare_saved(db, result)
+    mappings = review_service.mapped_policies(db, paths)
+    result["related_policies"] = mappings[:50]
+    if len(mappings) > 50:
+        result["gaps"].append("policy_limit")
+    result["test_commands"] = list(review_service.commands(db, paths))
+    if plan:
+        if plan["truncated"] or len(plan["evidence"]) > 50:
+            result["gaps"].append("mapping_evidence_truncated")
+        result["mapping_evidence"] = [
+            {k: f[k] for k in ("path", "line", "digest", "source", "relation", "target", "quality") if k in f}
+            for f in plan["evidence"][:50]
+        ]
         result["policy"] = {
             key: plan[key]
             for key in ("requirement", "conditions", "assessment", "actions", "alternatives", "truncated")
@@ -47,6 +98,7 @@ def review_change(db, paths, requirement=None, conditions=(), remove=None):
         result["policy"]["checks"] = checks
         if plan["assessment"] != "review_required":
             result["gaps"].append("policy_" + plan["assessment"])
+    result["summary"] = review_service.decision(result)
     result["next_steps"] = next_steps(result)
     return result
 
@@ -73,6 +125,12 @@ def register(actions, workspace_options):
     )
     workspace_options(cmd)
     cmd.set_defaults(project_command=True)
+    cmd.add_argument(
+        "--mode",
+        choices=["before", "proposed", "compare"],
+        default="compare",
+        help="Analyze the Git base, proposed files, or both",
+    )
     cmd.add_argument("--root", type=Path)
     cmd.add_argument("--repo", help="Limit Git changes to one active checkout")
     cmd.add_argument("--base", help="Local branch or full commit instead of HEAD")
@@ -231,7 +289,18 @@ def local(source, root, args):
     paths, revisions, skipped = select(source, root, args)
     mode = "staged" if args.staged else "working"
     if not paths:
-        return dict(mode=mode, paths=[], skipped_paths=skipped, base_revisions=revisions, advisory=True)
+        info = evidence.snapshot(source, {})
+        info["baseline"] = revisions
+        info["limitations"].append("unsupported_paths" if skipped else "no_changed_paths")
+        return dict(
+            mode=mode,
+            analysis_mode=args.mode,
+            paths=[],
+            snapshot_info=info,
+            skipped_paths=skipped,
+            base_revisions=revisions,
+            advisory=True,
+        )
     with TemporaryDirectory() as tmp, closing(sqlite3.connect(Path(tmp) / "review.sqlite")) as db:
         source.backup(db)
         db.execute("DROP TABLE IF EXISTS previous_contracts")
@@ -246,10 +315,16 @@ def local(source, root, args):
 
         base = files()
         previous = {p: review.facts(db, p) for p in base}
-        before = graph.run(db, "impact_summary", paths=sorted(base), limit=200) if base else None
-        apply(db, paths, root, mode)
+        prior_policies = review_service.mapped_policies(db, sorted(base)) if args.mode == "compare" else []
+        before = (
+            graph.run(db, "impact_summary", paths=sorted(base), limit=200)
+            if base and args.mode == "compare"
+            else None
+        )
+        if args.mode != "before":
+            apply(db, paths, root, mode)
         head = files()
-        if set(paths) - base.keys() - head.keys():
+        if set(paths) - base.keys() - head.keys() and args.mode != "before":
             raise ValueError("Selected path missing on both sides. Check the filename and review mode.")
         result = graph.run(
             db,
@@ -260,34 +335,42 @@ def local(source, root, args):
         )
         changes = []
         for path in sorted(paths):
+            if args.mode != "compare":
+                continue
             if (base.get(path) or head[path])[1] or (head.get(path) or base[path])[1]:
                 continue
-            for category, (src, rel, dst), side, line in review.candidates(
-                previous.get(path, {}), review.facts(db, path)
-            ):
-                digest = (base if side == "base" else head)[path][0]
-                changes.append(
-                    dict(
-                        category=category,
-                        path=path,
-                        line=line,
-                        side=side,
-                        digest=digest,
-                        source=src,
-                        relation=rel,
-                        target=dst,
-                    )
+            changes.extend(
+                review_service.differences(
+                    path,
+                    previous.get(path, {}),
+                    review.facts(db, path),
+                    base.get(path, (None,))[0],
+                    head.get(path, (None,))[0],
                 )
+            )
+        for item in changes:
+            if item["category"] == "removed_publisher" and before:
+                item["consumers"] = [
+                    e
+                    for e in before["own_service_evidence"]
+                    + [f for g in before["groups"] for f in g["evidence"]]
+                    if e["relation"] == "consumes" and e["target"] == item["target"]
+                ]
         result["scope_note"] = (
             "Only selected Git files were parsed locally without compiler enrichment. Remaining files and compiler settings reflect the saved index."
         )
         result["impact"]["analysis"]["working_tree"] = (
-            "selected_files_checked" if mode == "working" else "staged_only"
+            "unchecked"
+            if args.mode == "before"
+            else "selected_files_checked"
+            if mode == "working"
+            else "staged_only"
         )
         result.update(
             mode=mode,
             base_revisions=revisions,
-            before=before,
+            analysis_mode=args.mode,
+            before=before if args.mode == "compare" else None,
             changes=changes,
             skipped_paths=skipped,
             deleted_paths=sorted(base.keys() - head.keys()),
@@ -295,12 +378,25 @@ def local(source, root, args):
         )
         if result["impact"]["analysis"]["enabled_compilers"]:
             result["gaps"].append("selected_files_without_compiler")
-        if before:
+        if result["before"]:
+            before["snapshot_info"]["baseline"] = revisions
+            for policy in prior_policies:
+                if policy not in result["related_policies"]:
+                    result["related_policies"].append(dict(policy, side="base"))
             result["gaps"].extend("base_" + gap for gap in before["analysis"]["warnings"])
             if before["next_offset"] is not None:
                 result["gaps"].append("more_base_services")
         if skipped:
             result["gaps"].append("unsupported_paths")
+        for info in (result["snapshot_info"], result["impact"]["snapshot_info"]):
+            info.update(
+                baseline=revisions,
+                working_tree=result["impact"]["analysis"]["working_tree"],
+                limitations=list(
+                    dict.fromkeys(info["limitations"] + result["gaps"] + ["selected_git_overlay"])
+                ),
+            )
+        result["summary"] = review_service.decision(result)
         result["next_steps"] = next_steps(result)
         return result
 
@@ -311,7 +407,10 @@ def render(result, explain):
     lines = [
         "# Local change review",
         "",
-        "Input · " + result["mode"] + " files compared with Git.",
+        "Input · "
+        + result["analysis_mode"]
+        + " · "
+        + ("Git base" if result["analysis_mode"] == "before" else result["mode"] + " files"),
         "Other files use the last workspace index. Verify their freshness before acting.",
     ]
     for repo, rev in result["base_revisions"].items():
@@ -320,13 +419,40 @@ def render(result, explain):
         lines.append("Unsupported files omitted · " + names(result["skipped_paths"][:20]))
     if not result["paths"]:
         return "\n".join(lines + ["No supported changes selected."])
-    lines.extend(["", "## Contract changes", ""])
+    summary = result["summary"]
+    lines.extend(
+        [
+            "",
+            f"**{summary['state']}** · {summary['paths']} selected files · {summary['services']} other services · {summary['teams']} teams · {len(summary['blockers'])} blockers · {len(summary['tests'])} suggested tests · {len(summary['gaps'])} coverage flags",
+        ]
+    )
+    if summary["partial"]:
+        lines.append("Counts use the displayed pages only.")
+    for label, values in (
+        ("BLOCKED", summary["blockers"]),
+        ("UNKNOWN", summary["unknowns"]),
+        ("UNKNOWN", summary["gaps"]),
+    ):
+        lines.extend(f"- {label} · {code(value)}" for value in values)
+    for item in result["related_policies"]:
+        lines.append(
+            f"- REVIEW · {code(item['capability'])} · check conditions at {code(item['path'])} line {item['line']}"
+        )
+    for item in result["test_commands"]:
+        lines.append(
+            f"- Review the declared script in {code(item['path'])} before running {code(item['command'])}."
+        )
+    if result["analysis_mode"] == "compare":
+        lines.extend(["", "## Contract changes", ""])
     for item in result["changes"]:
         lines.append(
             f"- {item['category'].replace('_', ' ')} · {code(item['target'])} · {item['side']} {code(item['path'] + ':' + str(item['line']))}"
         )
-    if not result["changes"]:
-        lines.append("No supported contract differences detected.")
+        if item.get("consumers"):
+            lines.append("  - Removed event publication. Verify these sampled subscribers before merging.")
+            lines.extend(f"    - {code(f['path'])} line {f['line']}" for f in item["consumers"])
+    if result["analysis_mode"] == "compare" and not result["changes"]:
+        lines.append("No supported contract differences detected. Check coverage and unknown files.")
     before = result["before"]
     if before:
         lines.extend(["", "## Callers on the base revision", ""])
@@ -337,6 +463,8 @@ def render(result, explain):
                 lines.append(f"- {code(location)} · {code(fact['relation'])}")
             lines.append("")
         for group in before["groups"]:
+            if group["citations"]["sampled"]:
+                lines.append(f"Sampled callers · {group['citations']['omitted']} citations omitted.")
             lines.append(f"- {code(group['service'])} · {names(group['owners'])}")
             for fact in group["evidence"]:
                 lines.append(f"  - {code(fact['path'] + ':' + str(fact['line']))} · {code(fact['relation'])}")

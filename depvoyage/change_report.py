@@ -122,6 +122,11 @@ def build(db, paths, expect=None, *, root=None) -> ReviewReport:
             gaps.append("working_tree_changed")
             impact["analysis"]["warnings"].append("working_tree_changed")
             impact["analysis"]["evidence"] = "limited"
+    report["snapshot_info"] = info = impact["snapshot_info"]
+    info.update(
+        working_tree=impact["analysis"]["working_tree"],
+        limitations=list(dict.fromkeys(info["limitations"] + gaps)),
+    )
     return report
 
 
@@ -162,6 +167,7 @@ def compare_baseline(db, report: ReviewReport, content) -> None:
         rows.append(dict(repository=name, expected=expected, local=actual, status=status))
     if any(r["status"] != "matched" for r in rows):
         report["gaps"].append("baseline_differences")
+    report["snapshot_info"]["baseline"] = data
     report["baseline"] = dict(version=data["version"], environment=data["environment"], repositories=rows)
 
 
@@ -213,6 +219,8 @@ def markdown(report: ReviewReport, *, provenance=False, scope_note=None, choices
         notes = [
             f"Indexed evidence · {code(analysis['indexed_at'] or 'time unknown')} · working tree unchecked."
         ]
+    if info := report.get("snapshot_info"):
+        notes.append(f"Snapshot {code(info['generation'] or 'unknown')}")
     failures = sum(impact["parse_errors"].values())
     if failures:
         notes.append(parse_warning(failures))
@@ -276,10 +284,17 @@ def markdown(report: ReviewReport, *, provenance=False, scope_note=None, choices
             choices.append({"line": len(lines), "kind": kind})
         lines.append(text)
 
-    def citations(rows):
+    def citations(rows, counts):
+        if counts and counts["omitted"]:
+            lines.append(
+                f"Sampled {counts['shown']} of {counts['total']} citations · {counts['omitted']} omitted."
+            )
         for row in rows:
             location = str(row["path"]) + ":" + str(row["line"])
-            optional(f"- {code(location)} · {code(row['relation'])}", "citation")
+            optional(
+                f"- {code(location)} · {code(row['relation'])} · {row.get('quality', 'Unresolved')}",
+                "citation",
+            )
 
     lines += [
         "",
@@ -297,13 +312,13 @@ def markdown(report: ReviewReport, *, provenance=False, scope_note=None, choices
                 )
         lines.append("Check for moves and verify previous callers separately.")
     lines += ["", "## Evidence within changed services", ""]
-    citations(impact["own_service_evidence"])
+    citations(impact["own_service_evidence"], impact.get("own_citations"))
     if not impact["own_service_evidence"]:
         lines.append("No local citations found.")
     lines += ["", f"## Other affected services ({totals['services']})", ""]
     for group in impact["groups"]:
         lines += [f"### {code(group['service'])}", "", f"Owners: {names(group['owners'])}", ""]
-        citations(group["evidence"])
+        citations(group["evidence"], group.get("citations"))
         lines.append("")
     if not impact["groups"]:
         lines.append("No other visible service found.")

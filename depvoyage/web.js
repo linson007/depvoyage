@@ -38,6 +38,7 @@ const pages = {
   compare: ["Compare branches", "M6 3v18m12-18v9q0 5-12 5M2 7l4-4 4 4m4 0 4-4 4 4"],
   impact: ["Impact analysis", "M13 2 4 14h7l-1 8 10-13h-8z"],
   api: ["API & events", "m8 6-6 6 6 6m8-12 6 6-6 6M14 3l-4 18"],
+  runtime: ["Runtime evidence","M3 12h5l3-8 4 16 3-8h4"],
   traces: ["Incidents", "M2 12h5l3-9 4 18 3-9h5"],
   search: ["Code search", "M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0m-2 6 6 6"],
   repos: ["Workspaces", "M2 5h8l2 3h10v12H2zM2 11h20"],
@@ -48,23 +49,11 @@ const icon = (id) =>
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' +
   pages[id][1] +
   '"/></svg>';
-$("nav").innerHTML = Object.entries(pages)
-  .filter(([id]) => !preview || preview.pages.includes(id))
-  .map(
-    ([id, [title]]) =>
-      (id === "home"
-        ? "<small>EXPLORE</small>"
-        : id === "review" ? "<small>REVIEW</small>" : id === "repos"
-          ? "<small>MANAGE</small>"
-          : "") +
-      '<button data-page="' +
-      id +
-      '">' +
-      icon(id) +
-      title +
-      "</button>",
-  )
-  .join("");
+$("nav").innerHTML = activities.map(([heading,ids])=>{
+  const items=ids.filter(id=>!preview || preview.pages.includes(id))
+    .map(id=>'<button data-page="'+id+'">'+icon(id)+pages[id][0]+'</button>').join("");
+  return (items && heading ? "<small>"+heading.toUpperCase()+"</small>" : "")+items;
+}).join("");
 const sectionMenu = $("#sections");
 sectionMenu.onchange = () => $('nav [data-page="' + sectionMenu.value + '"]').click();
 function updateSections(id) {
@@ -129,6 +118,11 @@ function label(k) {
 }
 async function api(action, args = {}, value = "", repo = key) {
   if (preview) return preview.run(action, args, value);
+  if (info && repo===key && ("offset" in args || "after" in args || action==="file_review")) {
+    const generation=info.status.native.generation;
+    if (!generation && (args.offset || args.after)) throw Error("Refresh the workspace before paging.");
+    if (generation) args={...args,_generation:generation};
+  }
   const res = await fetch("/api", {
     method: "POST",
     headers: {
@@ -180,7 +174,7 @@ function coverageBar() {
   const problems = [
     s.parse_errors+" parse errors", s.unresolved_targets+" unresolved targets",
     (s.stale_repositories.length ? s.stale_repositories.length+(s.stale_repositories.length===25?"+":"")+" flagged stale" : info.repos[key] ? "Local snapshot · edits unchecked" : !Object.keys(s.revisions).length ? "Revision unavailable" : "No stale revisions flagged"),
-    Object.keys(c.conflicts).length+" ambiguous names", s.truncated && "Status samples limited",
+    c.deferred ? "Detailed coverage on Overview" : Object.keys(c.conflicts).length+" ambiguous names", s.truncated && "Status samples limited",
     s.skipped?.unsupported_files && s.skipped.unsupported_files+" unsupported",
     !s.source_search && "Source search off",
     ...Object.keys(c.missing).map(name=>name+" parser missing"),
@@ -397,7 +391,7 @@ function overview(result, service) {
       : "") +
     (!preview ? `<div class="actions start-review"><button class="primary" data-page="review">${key in info.repos ? "Review my local changes" : "Pick a change"}</button>
       ${jump("impact","Explore a proposed change")}${jump("files","Find a file")}${jump("symbols","Find a symbol")}${jump("services","Explore a service")}</div>` + setupGuide() : "") +
-    '<div class="metrics">' +
+    (info.attention ? attention() : "") + '<div class="metrics">' +
     cards + '</div><p>Contract evidence · ' + (contracts || "None found. Check code references and file coverage.") +
     '</p><div class="grid">' +
     panel("Dependency map", graph(result.items,false,result.total) +
@@ -419,7 +413,7 @@ function overview(result, service) {
         (s.skipped ? skippedInputs(s.skipped) : ""),jump("health","Review files"),
     ) +
     "</div>" +
-    panel(
+    (info.attention ? "" : attention()) + panel(
       "Indexed folders",
       info.folders
         .map(
@@ -665,7 +659,7 @@ function filesPage(data, filters, offset) {
   if (key in info.repos) options.push(["changed","Local Git changes"]);
   const controls = form("files",prompt("query","Filter paths",filters.query,false) +
     choices("status","All statuses",options,filters) + choices("folder","All folders", [...new Set([...info.folders.map(f=>f.folder),...data.folders,filters.folder].filter(Boolean))],filters) +
-    facets(data,filters) + choices("sort","Code first",[["path","Path"],["service","Service"],["owner","Owner"],["risk","Gaps first"],["recent","Last commit"]],filters),"Filter");
+    (data.deferred ? '<button name="details" value="all" type="button" id="load-facets">Load all filters</button>' : facets(data,filters)) + choices("sort","Code first",[["path","Path"],["service","Service"],["owner","Owner"],["risk","Gaps first"],["recent","Last commit"]],filters),"Filter");
   const rows = data.items.map(f => `<div class="pick-row">
     <button class="list row file-row" data-file="${esc(f.path)}" data-digest="${esc(f.digest)}">
       <span>${testBadge(f)} <b>${esc(f.path)}</b><small>${esc(f.role+" · "+f.language+" · "+f.service)} · ${owners(f)}</small></span>
@@ -914,13 +908,13 @@ function comparison(r) {
     <p>${esc(r.scope)}${r.candidates.length>100 ? " Showing the first 100 candidates." : ""}</p>
     ${r.head_context.map(h=>`<h4>Head context · ${esc(r.candidates[h.candidate_index].category.replaceAll("_"," "))}</h4>
       <p>${esc(h.scope)}${h.truncated?" First eight locations.":""}</p>${evidence("head",h.locations)}`).join("")}
-    ${Object.entries(r.impact).map(([side,i]) => `<h3>${side==="base" ? "Base" : "Head"} impact</h3>
+    <div class="review-findings">${Object.entries(r.impact).map(([side,i]) => `<div><h3>${side==="base" ? "Base" : "Head"} impact</h3>
       <p>Changed services · ${esc(i.changed_services.join(", "))}</p>
       ${i.search_incomplete.length ? note(i.search_incomplete.join(", "),"warn") : ""}
       ${counted(i.totals.own_service_files,"local file")} · ${counted(i.totals.services,"other service")} · ${counted(i.totals.teams,"team")}
       ${i.groups.map(g=>`<div class="list">${esc(g.service)} · ${owners(g)}${evidence(side,g.evidence)}</div>`).join("")}
       ${evidence(side,i.own_service_evidence)}
-      <h4>Suggested tests · ${i.tests?.candidates.length || 0}</h4>${evidence(side,i.tests?.candidates || [])}`).join("")}${exportPanel(r)}${more(r)}`);
+      <h4>Suggested tests · ${i.tests?.candidates.length || 0}</h4>${evidence(side,i.tests?.candidates || [])}</div>`).join("")}</div>${exportPanel(r)}${more(r)}`);
 }
 
 
@@ -1223,7 +1217,7 @@ function reviewPage(data, offset, line) {
   ).join("");
   return `<div class="file-review"><h2>${esc(f.path)}</h2>
     <p>${esc(f.service)} · ${owners(f)} ${f.owner_sites.map(e=>fileButton(e,e.path+":"+e.line,e.line)).join(" ")}</p>
-    <div class="actions">${addPath(f.path)} <button data-copy="${esc(f.path)}">Copy path</button></div>
+    <div class="actions">${addPath(f.path)} <button data-copy="${esc(f.path)}">Copy path</button> ${editorLink(f.path,line)}</div>
     <p>Indexed snapshot. Refresh after editing to include changes.</p>
     ${f.error ? note(f.error, "bad") : ""}
     ${f.compiler_gaps ? note(f.compiler_gaps+" unresolved compiler calls. Inspect the compiler diagnostics before drawing conclusions.","warn") : ""}
@@ -1733,8 +1727,10 @@ async function render(id = "home", filter = "", offset = 0, detail = false, work
   $("#error").textContent = "";
   dialog.close();
   view.textContent = "Reading index…";
-  const data = await api("summary", { overview: id === "home", workspaces: id === "repos", compare: id === "compare", tools: id === "tools", search: id === "search", impact: id === "impact", traces:id==="traces" });
+  const data = await api("summary", { overview: id === "home", details:["services","tools","impact","review"].includes(id), workspaces: id === "repos", compare: id === "compare", tools: id === "tools", search: id === "search", impact: id === "impact", traces:id==="traces" });
   if (serial !== token) return;
+  if (offset && info && info.status.native.generation!==data.status.native.generation)
+    throw Error("Index changed. Reopen the list to start from a consistent snapshot.");
   info = data;
   pages.home[0] = info.enterprise ? "Organization" : "Overview";
   $('nav [data-page="home"]').lastChild.textContent = pages.home[0];
@@ -1767,6 +1763,7 @@ async function render(id = "home", filter = "", offset = 0, detail = false, work
     api: "Explore interfaces and integrations found in the indexed source.",
     search: "Find text across the retained source in this workspace.",
     impact: "Start with a proposal or with the files you expect to change.",
+    runtime:"Review a dependency against the latest observations in a chosen environment.",
     traces: "Investigate a recorded request using imported telemetry. A trace follows a request across services and can show where it failed.",
     repos: "Each workspace shares one index across its repositories.",
     tools: "Connect local exports and coding agents.",
@@ -1779,6 +1776,7 @@ async function render(id = "home", filter = "", offset = 0, detail = false, work
     body = apiCatalogPage(data, filters, offset);
   }
   const f = typeof filter==="string" ? {query:filter} : filter;
+  if (id==="runtime") body=runtimeForm();
   if (id==="home") {
     const result = await api("browse",{view:"links",filters:f});
     if (serial!==token) return;
@@ -1883,6 +1881,9 @@ async function render(id = "home", filter = "", offset = 0, detail = false, work
   if ($(".map-choice select")) $(".map-choice select").onchange = e=>render("home",{service:e.target.value}).catch(fail);
   if ($("#compare-inventory")) $("#compare-inventory").onchange = e=>compareInventory(e.target);
   if ($("#path")) for (const input of $("#path").querySelectorAll("input")) input.setAttribute("list","endpoints");
+  if ($("#load-facets")) $("#load-facets").onclick=()=>render("files",{...currentFilter,details:"all"},offset).catch(fail);
+  if ($("#project-advice")) $("[name=project-type]").onchange=e=>$("#project-advice").textContent=projectAdvice[e.target.value] || "Choose the guidance that fits this change.";
+  wireHistory();
   if (pathFields) {
     for (const [name,value] of pathFields) $("#path").elements.namedItem(name).value = value;
   }
@@ -2332,6 +2333,10 @@ document.onsubmit = async (e) => {
   if (id !== "draft") $("#results").innerHTML = "";
   if (id === "path") $("#pathResult").replaceChildren();
   try {
+    if (id==="runtime-check") {
+      const r=await api("reconcile",{...a,max_age_seconds:Number(a.max_age_seconds)});
+      if (token===serial && request===requestId) $("#results").innerHTML=runtimeResult(r);
+    }
     if (id === "add") {
       const scope = {repos_only:a.scope==="git"};
       const scan = await api("preview_scope",scope,a.path);

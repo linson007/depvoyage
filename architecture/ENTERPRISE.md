@@ -360,3 +360,18 @@ Publishers send complete fact bundles for their repositories. On sync, each quer
 - Calls whose address is known only at run time stay unresolved. Add [trace evidence](../README.md#add-partner-and-runtime-evidence) for those.
 - URL prefixes kept in a separate Spring Cloud Config repository are not applied, so calls to those services can be missed. A URL variable that is assigned more than once also stays unresolved.
 - Render and lint the Helm chart, then validate the image, chart, PostgreSQL and your identity provider together in staging.
+
+## Publish checks and merge request notes
+
+By default `depvoyage-pr` posts nothing. In a trusted job with a single root Git checkout indexed at the proposed commit, choose one explicit destination. Replace the sample targets and database paths. Use `--summary-only` for count-only logs.
+
+```sh
+depvoyage-pr base.sqlite head.sqlite --graph shared.sqlite --summary-only --github-check owner/repository
+depvoyage-pr base.sqlite head.sqlite --graph shared.sqlite --summary-only --gitlab-mr '123!45'
+```
+
+The [GitHub Checks API](https://docs.github.com/en/rest/checks/runs) needs a trusted `GITHUB_TOKEN` with checks write access and uses `GITHUB_API_URL` or the public API. Rerun on each new commit. Each invocation creates a completed neutral check, or success or failure with `--gate`. Configure required checks independently in the repository. For detailed private Markdown, `--repository-url https://github.com/owner/repository` links contract candidates to the pinned base or head file. Verify the target repository and audience first. Shared graph evidence stays unlinked. JSON includes suggested reviewers and changes to the set of reachable contract nodes.
+
+For the [GitLab notes API](https://docs.gitlab.com/api/notes/) set `GITLAB_TOKEN` for a dedicated account with API and merge request note access. `CI_API_V4_URL` defaults to the public GitLab API. The command checks the current merge request head before writing and updates its own marked note. A concurrent push can still race the write. Serialize jobs and rerun on updates. The note identifies the reviewed commit. Use the job exit status with `--gate` for enforcement.
+
+Both destinations receive counts and fixed guidance. The existing `--post` option shares detailed Markdown. Test with disposable projects before wider rollout.

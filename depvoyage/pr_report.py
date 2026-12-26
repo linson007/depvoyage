@@ -11,7 +11,7 @@ from contextlib import closing
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from depvoyage import ci_report, review
+from depvoyage import ci_publish, ci_report, review
 from depvoyage.assessment import parse_warning
 from depvoyage.impact import node_pages, path_nodes, traverse
 from depvoyage.test_selection import exclude_from_package, java_tests
@@ -120,7 +120,7 @@ def impact_pages(run, nodes, detail):
         offset = page["next_offset"]
 
 
-def dependents(run, nodes, own):
+def dependents(run, nodes, own, *, snapshot=None):
     """Read every page and merge services found through several contracts."""
     services = {}
     notes = set()
@@ -141,6 +141,8 @@ def dependents(run, nodes, own):
     detail = {"detail": "files"} if len(nodes) > BATCH and not getattr(run, "remote", False) else {}
     for start in range(0, len(nodes), BATCH):
         for page in impact_pages(run, nodes[start : start + BATCH], detail):
+            if snapshot is not None and not snapshot:
+                snapshot.update(page.get("snapshot_info", {}))
             notes.update(page["search_incomplete"])
             if page.get("status") == "unknown_start":
                 notes.add("unknown_start")
@@ -201,8 +203,23 @@ def build(base, head, run) -> dict:
     after, second = contracts(head, changed)
     catalog = Catalog(head)
     own = {catalog.root(path) for path in changed}
-    services, notes, errors, unresolved, indexed, compiler_gaps = dependents(run, before | after, own)
+    graph_snapshot: dict = {}
+    services, notes, errors, unresolved, indexed, compiler_gaps = dependents(
+        run, before | after, own, snapshot=graph_snapshot
+    )
     return {
+        "snapshot_info": comparison["snapshot_info"],
+        "graph_snapshot": graph_snapshot or None,
+        "base_revisions": comparison["base_revisions"],
+        "head_revisions": comparison["head_revisions"],
+        "suggested_reviewers": sorted(
+            {o for p in changed for o in catalog.owners(p)[0]}
+            | {o for group in services for o in group["owners"]}
+        ),
+        "changed_contracts": dict(
+            added=sorted(n for n in after - before if not n.startswith("file:")),
+            removed=sorted(n for n in before - after if not n.startswith("file:")),
+        ),
         "changed_files": len(changed),
         "contracts": sorted(n for n in before | after if not n.startswith("file:")),
         "candidates": comparison["candidates"],
@@ -225,7 +242,7 @@ def code(value, limit=120):
     return "`" + (value[: limit - 1] + "…" if len(value) > limit else value or " ") + "`"
 
 
-def markdown(report, rows=40) -> str:
+def markdown(report, rows=40, repository_url=None) -> str:
     services = report["services"]
     lines = [MARKER, "## Dependency impact", ""]
     if services:
@@ -235,6 +252,10 @@ def markdown(report, rows=40) -> str:
         )
     else:
         lines.append("No dependent services were found. This does not prove the change is safe.")
+    if report.get("suggested_reviewers"):
+        lines.append(
+            "Suggested reviewers · " + ", ".join(code(o) for o in report["suggested_reviewers"][:20])
+        )
     for move in report.get("route_moves", [])[:20]:
         lines.append(f"- Moved {code(move['route'])} from {code(move['before'])} to {code(move['after'])}")
     findings = [item for item in report["candidates"] if item["category"] != "added_dependency"]
@@ -244,6 +265,7 @@ def markdown(report, rows=40) -> str:
             label = item["category"].replace("_", " ")
             lines.append(
                 f"- {label}: {code(item['target'])} at {code(item['path'] + ':' + str(item['line']))}"
+                + (ci_publish.link(repository_url, item, report) if repository_url else "")
             )
         if len(findings) > 20:
             lines.append(f"- {len(findings) - 20} more in the JSON report")
@@ -346,6 +368,11 @@ def run():
         action="store_true",
         help="Print counts only to stdout while retaining explicit output files",
     )
+    parser.add_argument(
+        "--github-check", metavar="OWNER/REPO", help="Publish a count-only check on the pinned head"
+    )
+    parser.add_argument("--gitlab-mr", metavar="PROJECT!IID", help="Update a count-only GitLab note")
+    parser.add_argument("--repository-url", help="Link private Markdown findings to this GitHub repository")
     args = parser.parse_args()
     if args.summary_only and args.post:
         parser.error("--summary-only cannot post a detailed comment.")
@@ -383,7 +410,7 @@ def run():
                 report = build(base, head, shared)
         else:
             report = build(base, head, remote(args.hub_url, os.environ["DEPVOYAGE_TOKEN"]))
-    body = markdown(report)
+    body = markdown(report, repository_url=args.repository_url)
     if args.json:
         args.json.write_text(json.dumps(report, indent=2) + "\n")
     if args.output:
@@ -397,6 +424,23 @@ def run():
         print(ci_report.summary(report), end="")
     elif not args.output:
         print(body)
+    if args.github_check:
+        ci_publish.check(
+            request,
+            os.environ.get("GITHUB_API_URL", "https://api.github.com"),
+            args.github_check,
+            os.environ.get("GITHUB_TOKEN", ""),
+            report,
+            args.gate,
+        )
+    if args.gitlab_mr:
+        ci_publish.merge_note(
+            request,
+            os.environ.get("CI_API_V4_URL", "https://gitlab.com/api/v4"),
+            args.gitlab_mr,
+            os.environ.get("GITLAB_TOKEN", ""),
+            report,
+        )
     if target:
         api = os.environ.get("GITHUB_API_URL", "https://api.github.com")
         print(

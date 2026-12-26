@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.support import comparable
 from depvoyage import engine, graph, web
 from tests.test_hub import commit
 
@@ -62,7 +63,9 @@ class Compatibility(unittest.TestCase):
         self.assertEqual(report["mode"], "indexed")
         self.assertEqual(report["paths"], paths)
         impact = report["impact"]
-        self.assertEqual(impact, graph.run(db, "impact_summary", paths=paths, limit=200))
+        self.assertEqual(
+            comparable(impact), comparable(graph.run(db, "impact_summary", paths=paths, limit=200))
+        )
         self.assertTrue(impact["analysis"]["generation"])
         self.assertEqual(impact["analysis"]["working_tree"], "unchecked")
         self.assertEqual(impact["changed_owners"], ["team:shop/orders"])

@@ -11,7 +11,7 @@ class Assessment(TypedDict):
     traversal_complete: bool
     evidence: Literal["limited", "visible_index_only"]
     indexed_at: str | None
-    working_tree: Literal["unchecked", "selected_files_checked", "changed_or_unavailable"]
+    working_tree: Literal["unchecked", "selected_files_checked", "changed_or_unavailable", "staged_only"]
     compiler_gaps: int
     enabled_compilers: list[str]
     warnings: list[str]
@@ -31,6 +31,8 @@ class ImpactFacts(TypedDict):
 
 
 class ImpactOptions(ImpactFacts, total=False):
+    own_citations: dict[str, int]
+    snapshot_info: dict[str, Any]
     removed_contracts: list[dict[str, Any]]
     tests: dict[str, Any]
     status: str
@@ -47,6 +49,7 @@ class ImpactResult(ImpactOptions):
 
 
 class ReviewOptions(TypedDict, total=False):
+    snapshot_info: dict[str, Any]
     snapshot: dict[str, Any]
     baseline: dict[str, Any]
 

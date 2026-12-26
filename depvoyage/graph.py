@@ -6,7 +6,7 @@ from collections import deque
 from datetime import datetime, timezone
 from itertools import chain
 
-from depvoyage import change_evidence, investigation, py_links, regions
+from depvoyage import change_evidence, evidence, investigation, py_links, regions
 from depvoyage.change_review import review_change
 from depvoyage.context import file_at, find_symbol, locate_code, reconcile, references, search_code
 from depvoyage.flow import inspect_flow
@@ -25,6 +25,7 @@ from depvoyage.planning import (
 )
 from depvoyage.relations import PROVENANCE, REVERSE
 from depvoyage.semantic import discover
+from depvoyage.review_service import check_policy, explain_dependency, suggest_tests, simulate_proposal
 
 LIMIT = 50
 SEARCH_LIMIT = 5000
@@ -532,7 +533,7 @@ TOOLS = [
     ),
     tool(
         impact_summary,
-        "Trace visible dependents of a file, changed paths, service or node set. Files include suggested tests. Inspect analysis.warnings, indexed_at and working_tree even when complete. Verify citations with file_at. Use detail=files with nodes for bounded service membership.",
+        "Check visible callers and tests. Inspect analysis warnings and verify digests. Pin pages with expected_generation.",
         {
             "node": STRING,
             "nodes": {"type": "array", "items": STRING, "maxItems": 200},
@@ -782,17 +783,73 @@ TOOLS = [
         ["node"],
     ),
     tool(
+        explain_dependency,
+        "Find a bounded chain between two exact visible nodes.",
+        {"node": STRING, "end": STRING, "depth": DEPTH},
+        ["node", "end"],
+    ),
+    tool(
+        suggest_tests,
+        "Suggest tests for indexed paths without running them.",
+        {"paths": {"type": "array", "items": STRING, "minItems": 1, "maxItems": 100}},
+        ["paths"],
+    ),
+    tool(
+        check_policy,
+        "Check a requirement against declared rules in the visible graph.",
+        {"requirement": STRING, "conditions": CONDITIONS},
+        ["requirement"],
+    ),
+    tool(
+        simulate_proposal,
+        "Inspect current exposure. Supply a replacement or column except for remove.",
+        {
+            "operation": {
+                "type": "string",
+                "enum": [
+                    "remove",
+                    "rename_event",
+                    "change_return",
+                    "upgrade_library",
+                    "remove_column",
+                    "split_service",
+                ],
+            },
+            "node": STRING,
+            "replacement": STRING,
+        },
+        ["operation", "node"],
+    ),
+    tool(
         review_change,
-        "Review 1–100 indexed paths in one snapshot. Returns owners, callers, tests, gaps and next steps. Supply requirement for declared native policies. Check cited digests and verify working files separately.",
+        "Review indexed paths or a requirement. Compare uses the last managed refresh. Verify digests.",
         {
             "paths": {"type": "array", "items": STRING, "minItems": 1, "maxItems": 100},
             "requirement": STRING,
             "conditions": CONDITIONS,
             "remove": STRING,
+            "analysis_mode": {"type": "string", "enum": ["before", "proposed", "compare"]},
         },
-        ["paths"],
+        [],
     ),
 ]
+REVIEW_TOOLS = frozenset(
+    {
+        "index_status",
+        "review_change",
+        "search_code",
+        "get_evidence",
+        "suggest_tests",
+        "explain_dependency",
+        "check_policy",
+        "diagnose_incident",
+    }
+)
+for entry in TOOLS:
+    properties = entry["inputSchema"]["properties"]
+    if "offset" in properties:
+        properties["expected_generation"] = STRING
+
 COMPACT = frozenset(
     {
         "review_change",
@@ -812,6 +869,10 @@ FUNCTIONS = {
     fn.__name__: fn
     for fn in (
         review_change,
+        explain_dependency,
+        suggest_tests,
+        check_policy,
+        simulate_proposal,
         workspace_report,
         list_symbols,
         locate_code,
@@ -921,6 +982,8 @@ def run(db, name, **args):
             raise ValueError("Invalid " + key)
 
     def execute():
+        if "expected_generation" in args:
+            evidence.verify(db, args.pop("expected_generation"))
         result = FUNCTIONS[name](db, **args)
         if (
             isinstance(result, dict)
@@ -945,6 +1008,10 @@ def run(db, name, **args):
                 result["parse_errors"] = db.execute(
                     "SELECT count(*) FROM files WHERE error IS NOT NULL"
                 ).fetchone()[0]
+        if isinstance(result, dict) and not (name == "impact_summary" and "snapshot_info" in result):
+            evidence.annotate(
+                db, result, args.get("token_budget", 4096) if name == "investigate_change" else None
+            )
         return result
 
     if db.in_transaction:

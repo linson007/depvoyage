@@ -1,5 +1,7 @@
 # Engineering roadmap
 
+Version 1.1 introduces [snapshot-aware reviews](CONTEXT.md#review-changed-files-with-an-agent), opt-in [CI delivery](ENTERPRISE.md#publish-checks-and-merge-request-notes) and a [paired study protocol](READINESS.md#run-a-paired-historical-study). The next checks require independently labeled changes, representative workspaces and controlled deployments. Measure expensive advanced filters and cross-repository joins separately from default Files paging. Validate business mapping maintenance and proposal compatibility with owners before treating suggestions as enforcement rules.
+
 The [Spring agent evaluation](SHADOW.md) compares file localization and token use across eight tool configurations. The [public project evaluation](PUBLIC_BENCHMARK.md) covers service wrappers, commerce calls, Kubernetes discovery, Java source sets and a two-process payment trace. The next validation step is an independent set of positive and negative examples, including ambiguous service names and calls across Java modules.
 
 The goal is a defensible change plan before implementation. A working example demonstrates a supported case. A production readiness claim requires evidence from representative deployments.

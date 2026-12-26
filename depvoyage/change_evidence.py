@@ -62,7 +62,10 @@ def callers(db, catalog, path, src, rel, target, line):
 
 def capture(db, stage, metadata, selection, version):
     """Capture before clearing any files. Never carry evidence across workspace selections."""
+    from depvoyage import review_service
+
     if stage is None:
+        review_service.capture(db, stage, metadata, True)
         db.execute("DROP TABLE IF EXISTS previous_contracts")
         return []
     db.execute("CREATE TABLE IF NOT EXISTS previous_contracts(path TEXT PRIMARY KEY, body TEXT)")
@@ -72,8 +75,10 @@ def capture(db, stage, metadata, selection, version):
         or json.loads(metadata.get("folder_selection", "null")) != selection
         or active(json.loads(metadata.get("worktrees", "{}"))) != active(stage.trees)
     ):
+        review_service.capture(db, stage, metadata, True)
         db.execute("DELETE FROM previous_contracts")
         return []
+    review_service.capture(db, stage, metadata, False)
     if not stage.changed and not stage.old:
         return []
     db.executemany("DELETE FROM previous_contracts WHERE path=?", ((p,) for p in stage.touched))
@@ -97,6 +102,8 @@ def capture(db, stage, metadata, selection, version):
                     line=line,
                     digest=digest,
                     indexed_at=metadata.get("refreshed_at"),
+                    generation=metadata.get("generation"),
+                    quality="Stale",
                     callers=sites,
                     truncated=clipped,
                 )

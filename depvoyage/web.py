@@ -22,6 +22,7 @@ from depvoyage import (
     dashboard_search,
     dashboard_views,
     engine,
+    evidence,
     folders,
     graph,
     insights,
@@ -102,7 +103,11 @@ def summary(db, path, *, overview=True, trace_details=False):
     )
     return dict(
         status=status,
-        readiness=dashboard_browse.coverage(db),
+        readiness=(
+            dashboard_browse.coverage(db)
+            if overview or status["native"]["files"] <= 5000
+            else dict(deferred=True, languages={}, conflicts={}, missing={})
+        ),
         counts=counts,
         folders=services,
         traces=traces,
@@ -319,7 +324,37 @@ class Workspace:
         elif manifest is not None:
             raise ValueError("Open a synchronized graph to check repository revisions.")
         root = Path(self.repos[key]) if key in self.repos else None
+        if root and args.get("analysis_mode") in ("before", "proposed", "compare"):
+            from depvoyage import change_review
+
+            options = argparse.Namespace(
+                file=args["paths"],
+                mode=args["analysis_mode"],
+                repo=None,
+                base=None,
+                staged=False,
+                requirement=None,
+                conditions=[],
+                remove=None,
+            )
+            if (
+                not options.file
+                or not isinstance(options.file, list)
+                or not all(isinstance(p, str) for p in options.file)
+            ):
+                raise ValueError("Select paths in an active checkout.")
+            with jobs.acquire(self.home, root):
+                try:
+                    report = change_review.local(db, root, options)
+                except subprocess.SubprocessError as exc:
+                    raise ValueError("Cannot read Git revisions.") from exc
+            return dict(report=report, markdown=change_review.render(report, True), choices=[])
         report = change_report.build(db, args["paths"], manifest, root=root)
+        if not manifest:
+            from depvoyage import review_service
+
+            report["test_commands"] = list(review_service.commands(db, report["paths"]))
+            report["related_policies"] = review_service.mapped_policies(db, report["paths"])[:50]
         choices = []
         markdown = change_report.markdown(report, provenance=args.get("provenance"), choices=choices)
         return {"report": report, "markdown": markdown, "choices": choices}
@@ -425,6 +460,9 @@ class Workspace:
                     generation=args.get("generation"),
                 )
         with self.read_snapshot(path, action) as (db, cache):
+            if "_generation" in args:
+                args = dict(args)
+                evidence.verify(db, args.pop("_generation"))
             if action == "change_review":
                 return self.change_review(db, key, args)
             if action == "find_in_files":
@@ -459,7 +497,9 @@ class Workspace:
                     raise ValueError("Select a managed local workspace to see Git changes.")
                 engine.require_current_index(db)
                 root = Path(self.repos[key])
-                data = dashboard_views.local_changes(db, root, args.get("offset", 0))
+                data = dashboard_views.local_changes(
+                    db, root, args.get("offset", 0), query=args.get("query", "")
+                )
                 if args.get("check"):
                     changed = [f for repo in data["repositories"] for f in repo["changes"] if f["indexed"]]
                     states = dashboard_views.review_snapshot(db, root, [f["path"] for f in changed])
@@ -489,7 +529,7 @@ class Workspace:
                 )
                 return result
             if action == "summary":
-                overview = args.get("overview", True)
+                overview = args.get("overview", True) or args.get("details", False)
                 if overview or args.get("traces"):
                     base = summary(db, path, overview=overview, trace_details=args.get("traces"))
                 else:
@@ -504,6 +544,17 @@ class Workspace:
                     enterprise=key == "shared"
                     and bool(db.execute("SELECT 1 FROM metadata WHERE key='hub_synced_at'").fetchone()),
                 )
+                if args.get("overview") and key in self.repos:
+                    changes = dashboard_views.local_changes(db, Path(self.repos[key]))
+                    paths = [
+                        f["path"] for repo in changes["repositories"] for f in repo["changes"] if f["indexed"]
+                    ]
+                    result["attention"] = dict(
+                        total=changes["total"],
+                        unavailable=any(repo.get("error") for repo in changes["repositories"]),
+                        checked=len(paths),
+                        summary=graph.run(db, "review_change", paths=paths)["summary"] if paths else None,
+                    )
                 if args.get("tools"):
                     result["compact"] = sorted(graph.COMPACT)
                 if args.get("tools") and key in self.repos:
@@ -615,6 +666,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         files = {
             "/": ("web.html", "text/html"),
+            "/web.tasks.js": ("web.tasks.js", "text/javascript"),
             "/web.review.js": ("web.review.js", "text/javascript"),
             "/web.js": ("web.js", "text/javascript"),
             "/web.css": ("web.css", "text/css"),

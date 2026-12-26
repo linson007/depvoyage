@@ -42,3 +42,17 @@ def export(timestamp, env="prod"):
     if env:
         attrs.append(attr("deployment.environment.name", env))
     return {"resourceSpans": [{"resource": {"attributes": attrs}, "scopeSpans": [{"spans": [span]}]}]}
+
+
+def comparable(value):
+    """Two independent queries share all evidence and pins but run at different times."""
+    if isinstance(value, list):
+        return [comparable(v) for v in value]
+    if not isinstance(value, dict):
+        return value
+    row = {k: comparable(v) for k, v in value.items()}
+    if "snapshot_info" in row:
+        from datetime import datetime
+
+        assert datetime.fromisoformat(row["snapshot_info"].pop("analyzed_at")).tzinfo
+    return row

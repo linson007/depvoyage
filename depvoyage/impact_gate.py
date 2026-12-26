@@ -21,7 +21,8 @@ def evaluate(db, requirement, conditions, capability=None, *, paths=(), strict=F
     catalog = services.Catalog(db)
     roots = {catalog.root(path) for path in [*plan["affected_files"], *paths]}
     errors = [
-        catalog.root(path) in roots for (path,) in db.execute("SELECT path FROM files WHERE error IS NOT NULL")
+        catalog.root(path) in roots
+        for (path,) in db.execute("SELECT path FROM files WHERE error IS NOT NULL")
     ]
     in_scope = len(errors) if strict or not roots else sum(errors)
     if not in_scope and not plan["truncated"]:
@@ -56,6 +57,8 @@ if __name__ == "__main__":
     parser.add_argument("requirement")
     args = parser.parse_args()
     with closing(sqlite3.connect(args.db.resolve().as_uri() + "?mode=ro", uri=True)) as db:
-        code, result = evaluate(db, args.requirement, args.conditions, args.capability, paths=args.path, strict=args.strict)
+        code, result = evaluate(
+            db, args.requirement, args.conditions, args.capability, paths=args.path, strict=args.strict
+        )
     print(json.dumps(result))
     raise SystemExit(code)

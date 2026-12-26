@@ -12,7 +12,7 @@ from collections import defaultdict
 from contextlib import closing
 from pathlib import Path
 
-from depvoyage import behavior, compatibility, context, engine, grading
+from depvoyage import behavior, compatibility, context, engine, evidence, grading
 from depvoyage.publish_index import reader
 from depvoyage.relations import ADDED, REMOVED
 from depvoyage.services import Catalog
@@ -169,7 +169,12 @@ def compare(base, head, report=None, checks=(), *, live=None, guards=False):
             raise ValueError("Compatibility check does not match this change")
         checked.add(path)
         external.append(check)
+    before_info = evidence.snapshot(base, {"parse_errors": len(old_errors)})
+    head_info = evidence.snapshot(
+        head, {"parse_errors": len(new_errors), "comparison_baseline": dict(before_info)}
+    )
     return {
+        "snapshot_info": head_info,
         "base_revisions": dict(base.execute("SELECT prefix,head FROM revisions")),
         "head_revisions": dict(head.execute("SELECT prefix,head FROM revisions")),
         "head_context": [

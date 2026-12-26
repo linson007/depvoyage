@@ -40,10 +40,12 @@ def file_review(db, path, offset=0, line=1, digest=None):
     }
 
 
-def local_changes(db, root, offset=0, *, collect=None):
+def local_changes(db, root, offset=0, *, collect=None, query=""):
     """List local Git paths from the managed workspace's active checkouts."""
     if type(offset) is not int or offset < 0:
         raise ValueError("Choose a valid page of changed files.")
+    if not isinstance(query, str):
+        raise ValueError("Choose a file filter.")
     groups = worktrees.load(db)
     scope = folders.saved(db) or {}
     only = folders.selected(root, scope)
@@ -86,6 +88,11 @@ def local_changes(db, root, offset=0, *, collect=None):
                     path, code, old = old, code.replace("R", "D"), None
                 if collect is not None:
                     collect.add(str(path))
+                    continue
+                if (
+                    query.casefold()
+                    not in f"{name} {code} {path} {old if old and visible(old) else ''}".casefold()
+                ):
                     continue
                 total += 1
                 if not offset < total <= offset + limit:

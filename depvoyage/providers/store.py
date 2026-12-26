@@ -71,6 +71,12 @@ class Index:
         return self.db.execute("SELECT src,rel,dst FROM edges WHERE path=? AND line=?", (path, line))
 
 
+def invalidate(db):
+    from depvoyage.change_evidence import generation
+
+    db.execute("INSERT OR REPLACE INTO metadata VALUES('generation',?)", (generation(),))
+
+
 def remove_export(db, provider, artifact):
     """Remove just the generation displayed when the operator confirmed."""
     with db:
@@ -82,6 +88,7 @@ def remove_export(db, provider, artifact):
             raise ValueError("Export changed or unavailable. Reload Integrations.")
         for table in ("provider_terms", "provider_details", "provider_links"):
             db.executemany(f"DELETE FROM {table} WHERE key=?", keys)
+        invalidate(db)
     return {"removed": len(keys)}
 
 
@@ -186,6 +193,8 @@ def ingest(db, provider, artifact, *, attest=False, preview=False, expected=None
             db.executemany(f"DELETE FROM {table} WHERE key=?", ((key,) for key in removed))
         if preview:
             db.rollback()
+        else:
+            invalidate(db)
     return {
         **({"artifact": digest, "generation": current} if preview else {}),
         "provider": provider,

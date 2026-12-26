@@ -79,6 +79,8 @@ Impact responses summarize visible parse errors and compiler gaps separately fro
 
 ## Limit tools and check service health
 
+The 1.1 registry adds `explain_dependency`, `suggest_tests`, `check_policy` and `simulate_proposal`. Review grants before upgrading. These tools can reveal visible graph paths, test files, declared policy excerpts and current consumers respectively. A requirement alone can now select mapped implementation files for `review_change`. Restricted calls exclude the private comparison baseline. A generation is scoped to the visible folders. Pin subsequent paged queries using `expected_generation` and restart on rejection. The local `--review-tools` profile is a convenience for discovery only.
+
 Both `plan_business_change` and `review_change` can include native caller and ownership evidence for an exact proposed removal. Review access to both tools before restarting shared servers. Grant `review_change` only to readers authorized for both change impact and declared policy evidence in their visible folders. The combined tool includes these results even if the individual tool names are absent. For impact alone grant `impact_summary`. Restart after upgrading and check discovery under each grant.
 
 A UID or federated subject may keep its existing folder array for all tools or use an object like this one.

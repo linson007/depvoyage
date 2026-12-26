@@ -13,7 +13,7 @@ from pathlib import PurePosixPath
 
 from depvoyage import context, insights, packages
 from depvoyage.services import Catalog
-from depvoyage.test_selection import CODE, is_support, is_test, java_tests
+from depvoyage.test_selection import CANDIDATE_SQL, CODE, is_support, is_test, java_tests
 
 LANGUAGES = {
     ".py": "Python",
@@ -331,10 +331,10 @@ def filter_rows(candidates, filters, section, changed):
     return rows
 
 
-def decorate(files, history, gaps, unresolved, sources, flags, ignored, changed):
+def decorate(files, history, gaps, unresolved, sources, flags, ignored, changed, *, test_roots=None):
     counts = Counter()
     rows = []
-    tests = {f["root"] for f in files if f["test"]}
+    tests = test_roots if test_roots is not None else {f["root"] for f in files if f["test"]}
     for f in files:
         path = f["path"]
         n, date = history.get(path, (0, None))
@@ -486,6 +486,69 @@ def connections(db, files, filters, offset, links):
     )
 
 
+def quick_files(db, filters, offset, cache):
+    """Page the common path search. Defer global facets and risk sorting until requested."""
+    query = filters.get("query", "").casefold()
+    key = (query, filters.get("sort"), offset)
+    if cache.get("quick_key") == key:
+        return deepcopy(cache["quick_page"])
+    catalog = Catalog(db)
+    db.create_function("path_matches", 2, lambda p, q: int(q in p.casefold()))
+    db.create_function("code_path", 1, lambda p: int(p.endswith(CODE)))
+    where = " FROM files WHERE path NOT GLOB '@*'"
+    count = db.execute("SELECT count(*)" + where).fetchone()[0]
+    params = []
+    if query:
+        where += " AND path_matches(path,?)"
+        params.append(query)
+    total = db.execute("SELECT count(*)" + where, params).fetchone()[0] if query else count
+    order = "path" if filters.get("sort") == "path" else "code_path(path) DESC,path"
+    rows = tuple(
+        db.execute(
+            "SELECT path,digest,error" + where + " ORDER BY " + order + " LIMIT 25 OFFSET ?",
+            [*params, offset],
+        )
+    )
+    tests = java_tests(db)
+    files = list(_records(Inventory(rows, frozenset(tests), catalog, ())))
+    test_roots = {catalog.root(p) for p in tests}
+    for (path,) in db.execute("SELECT path FROM files WHERE " + CANDIDATE_SQL + " AND path NOT GLOB '@*'"):
+        if is_test(path, tests):
+            test_roots.add(catalog.root(path))
+    paths = [r[0] for r in rows]
+    marks = ",".join("?" for _ in paths) or "NULL"
+
+    def selected(sql):
+        return db.execute(sql.format(marks), paths)
+
+    history = {
+        p: (n, date)
+        for p, n, date in selected(
+            "SELECT path,count(DISTINCT commit_id),date(max(at),'unixepoch') FROM history WHERE path IN ({}) GROUP BY path"
+        )
+    }
+    gaps = dict(selected("SELECT path,total FROM call_gaps WHERE path IN ({})"))
+    unresolved = dict(
+        selected(
+            "SELECT path,count(*) FROM edges WHERE dst GLOB 'unresolved:*' AND path IN ({}) GROUP BY path"
+        )
+    )
+    sources = {p for (p,) in selected("SELECT DISTINCT path FROM chunks WHERE path IN ({})")}
+    items, _ = decorate(files, history, gaps, unresolved, sources, {}, (), (), test_roots=test_roots)
+    page = dict(
+        items=items,
+        total=total,
+        next_offset=offset + 25 if offset + 25 < total else None,
+        files=count,
+        counts=None,
+        deferred=True,
+        history_start=db.execute("SELECT min(at) FROM history").fetchone()[0],
+        **facets([]),
+    )
+    cache.update(quick_key=key, quick_page=page)
+    return deepcopy(page)
+
+
 def browse(db, links, view, filters=None, offset=0, section="", changed=(), *, cache=None):
     filters = filters or {}
     if (
@@ -499,6 +562,16 @@ def browse(db, links, view, filters=None, offset=0, section="", changed=(), *, c
         raise ValueError("Unknown report section.")
     if cache is None:
         cache = {}
+    if (
+        view == "files"
+        and not section
+        and not changed
+        and set(filters) <= {"query", "sort"}
+        and filters.get("sort") in (None, "", "path", "code")
+        and "inventory" not in cache
+        and db.execute("SELECT 1 FROM files LIMIT 1 OFFSET 5000").fetchone()
+    ):
+        return quick_files(db, filters, offset, cache)
     if "inventory" not in cache:
         inputs = Inventory.read(db, Catalog(db))
         cache["inventory"] = inputs, _inventory(inputs)

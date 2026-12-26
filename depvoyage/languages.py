@@ -179,7 +179,15 @@ class Web:
     """Express, Fastify, NestJS and Go router declarations visible in one file."""
 
     ROUTERS = {"express", "express.Router", "Router", "fastify", "Fastify"}
-    GO = {"mux.NewRouter", "chi.NewRouter", "gin.Default", "gin.New", "echo.New", "http.NewServeMux", "fiber.New"}
+    GO = {
+        "mux.NewRouter",
+        "chi.NewRouter",
+        "gin.Default",
+        "gin.New",
+        "echo.New",
+        "http.NewServeMux",
+        "fiber.New",
+    }
 
     def __init__(self, path, language, root, evaluate, ports):
         from depvoyage.grpc_links import nodes
@@ -287,7 +295,11 @@ class Web:
     def owner(self, args, scope):
         prefix = ("go:" if self.language == "go" else "typescript:") + self.path + "."
         last = args[-1]
-        return prefix + text(last) if last.type == "identifier" and (self.language == "go" or text(last) in self.names) else scope
+        return (
+            prefix + text(last)
+            if last.type == "identifier" and (self.language == "go" or text(last) in self.names)
+            else scope
+        )
 
     def route(self, node, scope):
         target = text(field(node, "function"))
@@ -363,7 +375,9 @@ class Web:
             return ""
         arg = args[0]
         if arg.type == "object":
-            arg = next((field(p, "value") for p in arg.named_children if text(field(p, "key")) == "path"), None)
+            arg = next(
+                (field(p, "value") for p in arg.named_children if text(field(p, "key")) == "path"), None
+            )
         value = self.evaluate(arg)
         return None if value is None or "$" in value or values.UNKNOWN in value else value
 

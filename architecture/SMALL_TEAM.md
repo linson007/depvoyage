@@ -78,6 +78,8 @@ Each side reparses up to 100 selected paths in a temporary copy without compiler
 
 ## Draft a Team review
 
+In a managed Git workspace choose **Before change** for HEAD, **Proposed change** for selected working files or **Compare changes** for both. These use the same temporary comparison as `depvoyage review --mode compare`. Other files come from the saved workspace. The default **Indexed draft** retains the citation editor and selected-file freshness checks. Use **Search all changes** to filter paths across Git pages. Review scripts before following a suggested `npm test` in a directory with a retained package declaration. Opening a trusted local file in VS Code uses your installed URL handler.
+
 [Open Team review](https://linson007.github.io/depvoyage/dashboard.html?view=review) to inspect the Commerce example. The demo switcher lets you [follow the release](PRODUCTS.md#follow-one-commerce-release) into the Enterprise dashboard and portal. Draft editing and downloads are available locally.
 
 When `init` finds a suitable handler or publisher, it prints a first review command. For the three-repository example, refresh the workspace after editing files and run either format.
@@ -103,7 +105,7 @@ The private dashboard and `depvoyage team-review --workspace shop orders/api.py`
 
 Check **Indexed file versions** for each checkout's capture time, branch, commit and file digest. Commit IDs describe the checkout at indexing time and can exclude uncommitted edits. Include these details in Markdown only when appropriate for the audience. Check skipped inputs and unresolved calls, choose **Edit draft**, and append a verification checklist or question for owners. **Copy Markdown** and **Download Markdown** use the current text.
 
-Changing the file selection marks the displayed draft as covering the previous selection. A failed build leaves that draft available. When a successful rebuild would replace unsaved edits, the dashboard asks first. Download your draft before leaving if you want to keep it. The dashboard keeps no saved copy. In the Commerce demo, choose a sample file set and use **Preview draft**.
+Changing the file selection marks the displayed draft as covering the previous selection. A failed build leaves that draft available. When a successful rebuild would replace unsaved edits, the dashboard asks first. Download the draft or choose **Save in this browser** to keep up to five private drafts per workspace at this dashboard origin. Reopen the text under **Review history** or compare the other component names in the two latest saves. Saved text can be stale. Rebuild before relying on it. **Clear saved reviews** erases this browser history. Shared and public views cannot save drafts. In the Commerce demo, choose a sample file set and use **Preview draft**.
 
 Look for the handler in Orders and caller citations in Cart and Support. Verify field use in source before requesting a migration. Suggested tests are candidates. Run them separately. Inspect unknown paths, missing owners and unresolved calls even if traversal finished. The review only covers the selected index. A checkout omitted at setup can be invisible. Keep drafts private until you have checked the audience.
 

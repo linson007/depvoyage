@@ -282,7 +282,13 @@ class Federation(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertNotIn(b"shipping/", body)
         self.assertNotEqual(body, output)
-        self.assertEqual(send_request(token)[2], output)
+        from tests.support import comparable
+        def payload(response):
+            envelope=json.loads(response)
+            item=envelope["result"]["content"][0]
+            item["text"]=comparable(json.loads(item["text"]))
+            return envelope
+        self.assertEqual(payload(send_request(token)[2]),payload(output))
         self.assertEqual(send_request(token, path="/mcp/stage")[0], 404)
         self.assertEqual(send_request(path="/mcp/prod")[0], 401)
         self.assertIn('"environment": "prod"', self.audit.read_text())

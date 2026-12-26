@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from benchmarks.benchmark_pages import fixture
+from tests.support import comparable
 from depvoyage import graph, impact, pr_report
 
 
@@ -25,13 +26,16 @@ class ImpactPages(unittest.TestCase):
             with patch.object(impact, "traverse", wraps=impact.traverse) as walk:
                 actual = list(pr_report.impact_pages(self.db, nodes, {"detail": "files"}))
                 self.assertEqual(walk.call_count, 1)
-            self.assertEqual(actual, expected)
+            self.assertEqual(comparable(actual), comparable(expected))
             self.assertEqual([p["next_offset"] for p in actual], [200, 400, None])
             actual[0]["analysis"]["warnings"].append("changed")
             self.assertNotIn("changed", actual[1]["analysis"]["warnings"])
             for by in ("service", "team"):
                 for i, page in enumerate(impact.node_pages(self.db, nodes, group_by=by, limit=100)):
-                    self.assertEqual(page, self.separate(nodes=nodes, group_by=by, limit=100, offset=i * 100))
+                    self.assertEqual(
+                        comparable(page),
+                        comparable(self.separate(nodes=nodes, group_by=by, limit=100, offset=i * 100)),
+                    )
 
     def test_pinned_transaction_and_scope(self):
         nodes = ["topic:orders"]

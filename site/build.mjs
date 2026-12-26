@@ -13,10 +13,10 @@ const read = (file) => readFileSync("../" + file, "utf8");
 const git = (...args) => execFileSync("git", args, { cwd: "..", encoding: "utf8" }).trim();
 const rev = git("rev-parse", "--short", "HEAD");
 const files = new Set(git("ls-files").split("\n"));
-const [tools, compact] = JSON.parse(
+const [tools, compact, reviewTools] = JSON.parse(
   execFileSync(
     "python3",
-    ["-c", "import json; from depvoyage.graph import TOOLS, COMPACT; print(json.dumps([TOOLS, sorted(COMPACT)]))"],
+    ["-c", "import json; from depvoyage.graph import TOOLS, COMPACT, REVIEW_TOOLS; print(json.dumps([TOOLS, sorted(COMPACT),sorted(REVIEW_TOOLS)]))"],
     { cwd: ".." },
   ),
 );
@@ -166,6 +166,8 @@ function render(page) {
   if (page.file === "tools") {
     page.title = "MCP tool reference";
     search.push([page.title, "Tools", page.url]);
+    page.headings.push({id:"review-tools", label:"Review tools"});
+    search.push(["Review tools",page.title,"tools.html#review-tools"]);
     page.headings.push({ id: "compact-mode", label: "Compact mode" });
     search.push(["Compact mode", page.title, "tools.html#compact-mode"]);
     const compactLinks = compact.map((name) => `<a href="#${name}"><code>${name}</code></a>`);
@@ -199,7 +201,12 @@ function render(page) {
       "<h1>MCP tool reference</h1><p>These " +
       tools.length +
       ' read-only tools come from the current registry. <a href="docs.html#connect-a-coding-agent">Connect a coding agent</a> to get started.</p>' +
-      `<h2 id="compact-mode">Compact mode</h2>
+      `<h2 id="review-tools">Review tools</h2>
+      <p>For a focused local client, use <code>depvoyage connect --workspace shop --review-tools --print</code>.
+      Start with <code>index_status</code> and supply paths or a mapped requirement to <code>review_change</code>.
+      This profile retains the same workspace permissions.</p>
+      <p>${reviewTools.map(name=>`<a href="#${name}"><code>${name}</code></a>`).join(" · ")}</p>
+      <h2 id="compact-mode">Compact mode</h2>
       <p>Run
       <code>depvoyage serve --workspace shop --compact</code> with your workspace name.
       Use <code>depvoyage connect --workspace shop --compact --print</code> to preview the configuration.
@@ -227,10 +234,11 @@ for (const page of catalog) {
 // Reuse the shipped dashboard UI with read-only data from the built-in sample.
 const demo = execFileSync("python3", ["-m", "scripts.dashboard_demo"], { cwd: "..", encoding: "utf8" });
 writeFileSync("dist/commerce.js", "window.commerceData=" + demo + ";");
-for (const name of ["web.css", "web.review.js", "web.js"]) copy("../depvoyage/" + name, name);
+for (const name of ["web.css", "web.tasks.js", "web.review.js", "web.js"]) copy("../depvoyage/" + name, name);
 for (const name of ["preview.css", "preview.js"]) copy(name, name);
 const workspace = read("depvoyage/web.html")
   .replace("<head>", `<head><meta name="robots" content="noindex"><meta http-equiv="Content-Security-Policy" content="connect-src 'none'">`)
+  .replace('src="/web.tasks.js"', `src="web.tasks.js?v=${rev}"`)
   .replace('src="/web.review.js"', `src="web.review.js?v=${rev}"`)
   .replace('href="/web.css"', `href="web.css?v=${rev}"`)
   .replace('<script defer src="/web.js"></script>', `<link rel="stylesheet" href="preview.css?v=${rev}">

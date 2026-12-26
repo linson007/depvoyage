@@ -78,7 +78,7 @@ from importlib.resources import files
 from importlib.metadata import version
 import depvoyage
 assert depvoyage.__version__ == version('depvoyage')
-for asset in ('web.html', 'web.css', 'web.js', 'web.review.js', 'web.portal.js', 'web.portal.html', 'sample.jsonl', 'sample.incident.jsonl', 'dashboard.html', 'compiler/analyze.cjs', 'compiler/AnalyzeJava.java',
+for asset in ('web.html', 'web.css', 'web.js', 'web.review.js', 'web.tasks.js', 'web.portal.js', 'web.portal.html', 'sample.jsonl', 'sample.incident.jsonl', 'dashboard.html', 'compiler/analyze.cjs', 'compiler/AnalyzeJava.java',
               'compiler/analyze_go.go', 'compiler/package-lock.json', 'compiler/package.json'):
     assert files('depvoyage').joinpath(asset).is_file(), asset
 """,
@@ -128,6 +128,9 @@ for asset in ('web.html', 'web.css', 'web.js', 'web.review.js', 'web.portal.js',
         )
         report = json.loads(reply["result"]["content"][0]["text"])
         cli = json.loads(run("depvoyage", "--db", "check.sqlite", "review_change", "orders/api.py"))
+        for result in (cli, report):
+            for part in (result, result["impact"]):
+                assert part["snapshot_info"].pop("analyzed_at")
         if report != cli or report["impact"]["totals"]["services"] != 2:
             raise ValueError("Installed CLI and compact MCP review disagree")
         if not all(row["evidence"][0]["digest"] for row in report["impact"]["groups"]):

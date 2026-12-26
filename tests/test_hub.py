@@ -16,6 +16,7 @@ import unittest
 from contextlib import closing, redirect_stdout
 from unittest.mock import patch
 
+from tests.support import comparable
 from depvoyage import (
     audit_export,
     checkouts,
@@ -172,7 +173,7 @@ class Hub(Workspace):
         draft = workspace.run(
             "change_review", "shared", args={"paths": paths, "manifest": manifest.read_text()}
         )
-        self.assertEqual(draft["report"], result)
+        self.assertEqual(comparable(draft["report"]), comparable(result))
         self.assertEqual(draft["markdown"], subprocess.check_output(args + review, text=True).rstrip())
         self.assertTrue(result["advisory"])
         self.assertEqual([r["status"] for r in result["publication"]["repositories"]], ["matched"] * 2)

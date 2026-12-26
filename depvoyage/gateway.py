@@ -161,8 +161,17 @@ def audit(path, uid, request, outcome, elapsed, principal=None):
 
 
 def authorized(
-    db_path, policy, log, uid, request, federation=None, token=None, *, resource=None, issuer=None,
-    environment=None
+    db_path,
+    policy,
+    log,
+    uid,
+    request,
+    federation=None,
+    token=None,
+    *,
+    resource=None,
+    issuer=None,
+    environment=None,
 ):
     started = time.monotonic()
     principal = {"environment": environment} if environment else {}

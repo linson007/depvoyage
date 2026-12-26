@@ -87,9 +87,13 @@ def imported_name(expr, aliases, globals_, local, nested_locals, target_only):
             # Before comprehension inlining, implicit globals can appear only
             # in the child table. An enclosing local would appear here too.
             item = None
-        if (item is not None and (not item.is_global() or item.is_assigned())
-                and (expr.id not in target_only or item.is_parameter() or item.is_imported()
-                     or item.is_namespace())):
+        if (
+            item is not None
+            and (not item.is_global() or item.is_assigned())
+            and (
+                expr.id not in target_only or item.is_parameter() or item.is_imported() or item.is_namespace()
+            )
+        ):
             return
     return ".".join(aliases[expr.id] + attrs[::-1])
 
@@ -149,8 +153,11 @@ def loop_sources(loop, literal=None):
     if targets is None:
         return None
     iterable = literal or loop.iter
-    if (isinstance(loop, ast.For) and isinstance(loop.target, (ast.Tuple, ast.List))
-            and isinstance(iterable, (ast.Tuple, ast.List))):
+    if (
+        isinstance(loop, ast.For)
+        and isinstance(loop.target, (ast.Tuple, ast.List))
+        and isinstance(iterable, (ast.Tuple, ast.List))
+    ):
         sources = {target: [] for target in targets}
         if all(match_row(loop.target, row, sources) for row in iterable.elts):
             return sources
@@ -270,16 +277,16 @@ def builtin_read_scopes(functions, module, nested_locals):
         key = table.get_name(), table.get_lineno()
         # A default comprehension can share the def's name and line.
         # Its implicit iterator parameter cannot occur in a source signature.
-        if (table.get_type() == "function" and key in functions
-                and ".0" not in table.get_identifiers()):
+        if table.get_type() == "function" and key in functions and ".0" not in table.get_identifiers():
             allowed = available.copy()
             local = set()
             for name in available.intersection(table.get_identifiers()):
                 symbol = table.lookup(name)
                 if symbol.is_declared_global() or not symbol.is_global():
                     allowed.remove(name)
-                    if symbol.is_local() and not (symbol.is_parameter() or symbol.is_imported()
-                                                  or symbol.is_namespace()):
+                    if symbol.is_local() and not (
+                        symbol.is_parameter() or symbol.is_imported() or symbol.is_namespace()
+                    ):
                         local.add(name)
             # Inlined targets can mask a sibling's implicit global. Before
             # inlining, a comprehension-only global can be absent from this table.
@@ -329,22 +336,28 @@ def mark_safe_tests(node, tests, read_builtins=(), nested_locals=()):
         tests.add(node.operand)
     elif isinstance(node, ast.BoolOp) and node in tests:
         tests.update(node.values)
-    elif (isinstance(node, ast.Compare) and len(node.ops) == 1
-          and isinstance(node.ops[0], (ast.Is, ast.IsNot))):
+    elif (
+        isinstance(node, ast.Compare) and len(node.ops) == 1 and isinstance(node.ops[0], (ast.Is, ast.IsNot))
+    ):
         left, right = node.left, node.comparators[0]
         for operand, other in ((left, right), (right, left)):
             if isinstance(operand, ast.Name) and isinstance(other, ast.Constant) and other.value is None:
                 tests.add(operand)
-    elif (isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name) and node.func.id in read_builtins
-            and node.func not in nested_locals
-            and len(node.args) == 1 and not node.keywords
-            and isinstance(node.args[0], ast.Name)):
+    elif (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id in read_builtins
+        and node.func not in nested_locals
+        and len(node.args) == 1
+        and not node.keywords
+        and isinstance(node.args[0], ast.Name)
+    ):
         tests.add(node.args[0])
 
 
-def reaching_literal(loop, start, offset, blocks, parents, writes, read_builtins,
-                     nested_locals=(), safe_targets=()):
+def reaching_literal(
+    loop, start, offset, blocks, parents, writes, read_builtins, nested_locals=(), safe_targets=()
+):
     """Require the same fresh literal on every path, even for single-write locals."""
     name = loop.iter.id
 
@@ -358,14 +371,21 @@ def reaching_literal(loop, start, offset, blocks, parents, writes, read_builtins
             node = pending.pop()
             if isinstance(node, NESTED_SCOPES):
                 # The enclosing function's builtin lookup cannot certify nested calls.
-                if any(isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Load)
-                       for n in ast.walk(node) if n not in nested_locals):
+                if any(
+                    isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Load)
+                    for n in ast.walk(node)
+                    if n not in nested_locals
+                ):
                     return True
                 continue
             pending.extend(ast.iter_child_nodes(node))
             mark_safe_tests(node, tests, read_builtins)
-            if (isinstance(node, ast.Name) and node.id == name
-                    and isinstance(node.ctx, ast.Load) and node not in tests):
+            if (
+                isinstance(node, ast.Name)
+                and node.id == name
+                and isinstance(node.ctx, ast.Load)
+                and node not in tests
+            ):
                 return True
         return False
 
@@ -394,8 +414,12 @@ def reaching_literal(loop, start, offset, blocks, parents, writes, read_builtins
                 break
             # Only defer the bare header read. The predecessor walk still
             # checks target writes, body paths and the loop's else block.
-            if (isinstance(stmt, ast.For) and isinstance(stmt.iter, ast.Name)
-                    and stmt.iter.id == name and isinstance(stmt.target, (ast.Tuple, ast.List))):
+            if (
+                isinstance(stmt, ast.For)
+                and isinstance(stmt.iter, ast.Name)
+                and stmt.iter.id == name
+                and isinstance(stmt.target, (ast.Tuple, ast.List))
+            ):
                 prior_patterns.add(stmt.target)
                 continue
             # Even a simple alias could expose a mutable row.
@@ -414,9 +438,12 @@ def reaching_literal(loop, start, offset, blocks, parents, writes, read_builtins
         sources = {target: [] for target in loop_targets(pattern)}
         if not all(match_row(pattern, row, sources) for row in literal.elts):
             return None
-        if any(isinstance(item, (ast.List, ast.Tuple))
-               for target, items in sources.items() if target not in safe_targets
-               for item in items):
+        if any(
+            isinstance(item, (ast.List, ast.Tuple))
+            for target, items in sources.items()
+            if target not in safe_targets
+            for item in items
+        ):
             return None
     return literal
 
@@ -470,9 +497,23 @@ def local_versions(tree, unreachable=None, literals=None, module=None, nested_lo
                 if not supported_clause(stmt, fn):
                     break
                 continue
-            elif isinstance(stmt, (ast.NamedExpr, ast.GeneratorExp)) or isinstance(stmt, ast.stmt) and not isinstance(
-                stmt, (ast.If, ast.While, ast.Break, ast.Continue, ast.Expr,
-                       ast.Return, ast.Pass, ast.Raise, ast.Assert)
+            elif (
+                isinstance(stmt, (ast.NamedExpr, ast.GeneratorExp))
+                or isinstance(stmt, ast.stmt)
+                and not isinstance(
+                    stmt,
+                    (
+                        ast.If,
+                        ast.While,
+                        ast.Break,
+                        ast.Continue,
+                        ast.Expr,
+                        ast.Return,
+                        ast.Pass,
+                        ast.Raise,
+                        ast.Assert,
+                    ),
+                )
             ):
                 break
             else:
@@ -487,7 +528,8 @@ def local_versions(tree, unreachable=None, literals=None, module=None, nested_lo
         else:
             sites = {
                 stmt: (t.id, f"{t.id}@{t.lineno}.{t.col_offset}")
-                for stmt, t in writes.items() if t.id in repeated
+                for stmt, t in writes.items()
+                if t.id in repeated
             }
             # A closure can observe later writes even if created before the
             # literal assignment. Never resolve its reads at creation time.
@@ -510,8 +552,7 @@ def local_versions(tree, unreachable=None, literals=None, module=None, nested_lo
             # Only writes within a block need storage. A back edge can see
             # the block's final write even before its first assignment.
             last = {
-                start: dict(sites[stmt] for stmt in block if stmt in sites)
-                for start, block in blocks.items()
+                start: dict(sites[stmt] for stmt in block if stmt in sites) for start, block in blocks.items()
             }
             named_loops = []
             unsafe_versions = set()
@@ -520,9 +561,12 @@ def local_versions(tree, unreachable=None, literals=None, module=None, nested_lo
                 current = {}
                 for offset, stmt in enumerate(block):
                     expr = statement_expr(stmt)
-                    if (literals is not None and isinstance(stmt, ast.For)
-                            and isinstance(stmt.target, (ast.Tuple, ast.List))
-                            and isinstance(expr, ast.Name)):
+                    if (
+                        literals is not None
+                        and isinstance(stmt, ast.For)
+                        and isinstance(stmt.target, (ast.Tuple, ast.List))
+                        and isinstance(expr, ast.Name)
+                    ):
                         named_loops.append((stmt, start, offset))
                     tests = set()
                     if expr is not stmt:
@@ -570,20 +614,33 @@ def local_versions(tree, unreachable=None, literals=None, module=None, nested_lo
                         if version not in unsafe_versions:
                             safe_targets.add(target)
                 for loop, start, offset in named_loops:
-                    literals[loop] = None if loop.iter.id in captured else reaching_literal(
-                        loop, start, offset, blocks, parents, writes, read_builtins,
-                        nested_locals, safe_targets
+                    literals[loop] = (
+                        None
+                        if loop.iter.id in captured
+                        else reaching_literal(
+                            loop,
+                            start,
+                            offset,
+                            blocks,
+                            parents,
+                            writes,
+                            read_builtins,
+                            nested_locals,
+                            safe_targets,
+                        )
                     )
     return versions
 
 
 def resolved_loops(tree, literals):
-    return {node: loop_sources(node, literals.get(node))
-            for node in ast.walk(tree) if isinstance(node, FOR_LOOPS)}
+    return {
+        node: loop_sources(node, literals.get(node)) for node in ast.walk(tree) if isinstance(node, FOR_LOOPS)
+    }
 
 
 def class_bindings(path, tree, unit, parts):
     """Avoid confusing an imported module function with an instance method."""
+
     def bindings_in(body):
         names = Counter()
         pending = list(body)
@@ -617,11 +674,16 @@ def class_bindings(path, tree, unit, parts):
             if not args or not isinstance(method.body[-1], ast.Return):
                 continue
             receiver = args[0].arg
-            if any(isinstance(n, ast.Name) and n.id == receiver and not isinstance(n.ctx, ast.Load)
-                   for n in ast.walk(method)):
+            if any(
+                isinstance(n, ast.Name) and n.id == receiver and not isinstance(n.ctx, ast.Load)
+                for n in ast.walk(method)
+            ):
                 continue
-            if all(isinstance(n.value, ast.Name) and n.value.id == receiver
-                   for n in ast.walk(method) if isinstance(n, ast.Return)):
+            if all(
+                isinstance(n.value, ast.Name) and n.value.id == receiver
+                for n in ast.walk(method)
+                if isinstance(n, ast.Return)
+            ):
                 if method.name == "__enter__" and isinstance(method, ast.FunctionDef):
                     modes.append("with")
                 if method.name == "__aenter__" and isinstance(method, ast.AsyncFunctionDef):
@@ -631,14 +693,24 @@ def class_bindings(path, tree, unit, parts):
                 continue
             key = ".".join([*parts, cls.name, method.name])
             for mode in modes:
-                yield f"{unit}/@{mode}:{key}", "definition", f"python:{path}.{cls.name}.{method.name}", method.lineno
+                yield (
+                    f"{unit}/@{mode}:{key}",
+                    "definition",
+                    f"python:{path}.{cls.name}.{method.name}",
+                    method.lineno,
+                )
 
 
 def constructor_fields(cls, resolve):
     """Accept only unconditional constructor assignments without other writes."""
-    writes = Counter(n.attr for n in ast.walk(cls) if isinstance(n, ast.Attribute)
-                     and isinstance(n.value, ast.Name) and n.value.id == "self"
-                     and isinstance(n.ctx, (ast.Store, ast.Del)))
+    writes = Counter(
+        n.attr
+        for n in ast.walk(cls)
+        if isinstance(n, ast.Attribute)
+        and isinstance(n.value, ast.Name)
+        and n.value.id == "self"
+        and isinstance(n.ctx, (ast.Store, ast.Del))
+    )
     fields = {}
     for fn in cls.body:
         if not isinstance(fn, FUNCTION) or fn.name != "__init__" or fn.decorator_list:
@@ -651,8 +723,12 @@ def constructor_fields(cls, resolve):
             if not isinstance(stmt, ast.Assign) or len(stmt.targets) != 1:
                 continue
             target = stmt.targets[0]
-            if not (isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name)
-                    and target.value.id == "self" and writes[target.attr] == 1):
+            if not (
+                isinstance(target, ast.Attribute)
+                and isinstance(target.value, ast.Name)
+                and target.value.id == "self"
+                and writes[target.attr] == 1
+            ):
                 continue
             value = stmt.value
             expr = value.func if isinstance(value, ast.Call) else params.get(getattr(value, "id", None))
@@ -700,8 +776,12 @@ def receiver_calls(fn, resolve, nested_locals, fields):
             if isinstance(item, (ast.With, ast.AsyncWith)):
                 inner = env.copy()
                 for ctx in item.items:
-                    bind(inner, ctx.optional_vars, ctx.context_expr,
-                         "with" if isinstance(item, ast.With) else "async_with")
+                    bind(
+                        inner,
+                        ctx.optional_vars,
+                        ctx.context_expr,
+                        "with" if isinstance(item, ast.With) else "async_with",
+                    )
                 visit(item.body, inner)
                 continue
             # The main binding walk excludes unreachable and nested scopes.
@@ -712,9 +792,15 @@ def receiver_calls(fn, resolve, nested_locals, fields):
                 if isinstance(obj, ast.Name) and obj not in nested_locals and obj.id in env:
                     mode, name = env[obj.id]
                     sites[call] = mode, name + "." + call.func.attr
-                elif (isinstance(obj, ast.Attribute) and isinstance(obj.value, ast.Name)
-                      and obj.value.id == "self" and writes["self"] == 1 and obj.attr in fields
-                      and obj.value not in nested_locals and not fn.decorator_list):
+                elif (
+                    isinstance(obj, ast.Attribute)
+                    and isinstance(obj.value, ast.Name)
+                    and obj.value.id == "self"
+                    and writes["self"] == 1
+                    and obj.attr in fields
+                    and obj.value not in nested_locals
+                    and not fn.decorator_list
+                ):
                     sites[call] = "instance", fields[obj.attr] + "." + call.func.attr
                 elif isinstance(obj, ast.Call):
                     name = resolve(obj.func)
@@ -729,8 +815,7 @@ def receiver_calls(fn, resolve, nested_locals, fields):
     return sites
 
 
-def bindings(path, tree, versions, unreachable=(), loops=None, *, module,
-             nested_locals=None):
+def bindings(path, tree, versions, unreachable=(), loops=None, *, module, nested_locals=None):
     """A key contains the permission scope, dotted symbol and argument slot."""
     parts = list(PurePosixPath(path).with_suffix("").parts)
     unit = parts.pop(0) if len(parts) > 1 else ""
@@ -766,7 +851,12 @@ def bindings(path, tree, versions, unreachable=(), loops=None, *, module,
             # An explicit import is evidence of a reference, even inside TYPE_CHECKING.
             for parts_ in imports([stmt], package, unit).values():
                 if parts_:
-                    yield unit + "/@export:" + ".".join(parts_), "imports_symbol", "python:" + path, stmt.lineno
+                    yield (
+                        unit + "/@export:" + ".".join(parts_),
+                        "imports_symbol",
+                        "python:" + path,
+                        stmt.lineno,
+                    )
     absolute_roots = {
         root.split(".")[0]
         for stmt in tree.body
@@ -812,8 +902,9 @@ def bindings(path, tree, versions, unreachable=(), loops=None, *, module,
             if cls is None:
                 continue
             methods = {(t.get_name(), t.get_lineno()): t for t in cls.get_children()}
-            fields = constructor_fields(item, lambda expr: imported_name(
-                expr, aliases, module, None, nested_locals, set()))
+            fields = constructor_fields(
+                item, lambda expr: imported_name(expr, aliases, module, None, nested_locals, set())
+            )
             for method in item.body:
                 if isinstance(method, FUNCTION):
                     yield method, "." + item.name, methods, fields
@@ -829,10 +920,12 @@ def bindings(path, tree, versions, unreachable=(), loops=None, *, module,
                 continue
             target_only = target_only_names(stmt, nested_locals, target_aliases)
             receivers = receiver_calls(
-                stmt, lambda expr, scope=local, targets=target_only: imported_name(
+                stmt,
+                lambda expr, scope=local, targets=target_only: imported_name(
                     expr, aliases, module, scope, nested_locals, targets
                 ),
-                nested_locals, fields,
+                nested_locals,
+                fields,
             )
             caller += "." + stmt.name
             pending = [(n, None) for n in stmt.body]
@@ -859,13 +952,18 @@ def bindings(path, tree, versions, unreachable=(), loops=None, *, module,
             if isinstance(node, NESTED_SCOPES):
                 continue
             for child in ast.iter_child_nodes(node):
-                supplies_value = (isinstance(node, (ast.Assign, ast.AnnAssign, ast.Return))
-                                  and child is node.value)
+                supplies_value = (
+                    isinstance(node, (ast.Assign, ast.AnnAssign, ast.Return)) and child is node.value
+                )
                 pending.append((child, node if supplies_value else None))
             if not isinstance(node, ast.Call):
                 continue
-            if (isinstance(node.func, ast.Name) and node.func.id in ("isinstance", "issubclass")
-                    and len(node.args) == 2 and node.func not in nested_locals):
+            if (
+                isinstance(node.func, ast.Name)
+                and node.func.id in ("isinstance", "issubclass")
+                and len(node.args) == 2
+                and node.func not in nested_locals
+            ):
                 name = node.func.id
                 scope = local or module
                 try:
@@ -874,7 +972,11 @@ def bindings(path, tree, versions, unreachable=(), loops=None, *, module,
                     builtin = builtin and not (global_name.is_assigned() or global_name.is_imported())
                 except KeyError:
                     # Builtins used only in a function may have no module symbol.
-                    builtin = local is not None and name in local.get_identifiers() and local.lookup(name).is_global()
+                    builtin = (
+                        local is not None
+                        and name in local.get_identifiers()
+                        and local.lookup(name).is_global()
+                    )
                 if builtin:
                     check = imported_name(node.args[1], aliases, module, local, nested_locals, target_only)
                     if check:
@@ -924,7 +1026,6 @@ def resolve_exports(db):
         JOIN bindings d ON d.symbol=e.symbol AND d.role='definition'
         WHERE e.role='reexport' AND e.node!=e.symbol
         AND NOT EXISTS (SELECT 1 FROM bindings b WHERE b.symbol=e.node AND b.role='definition')""")
-
 
     # Fallback only for unambiguous absolute imports. Recompute on deletion
     # and addition so a new checkout can invalidate an earlier resolution.

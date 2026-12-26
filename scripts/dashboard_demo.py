@@ -148,6 +148,13 @@ def snapshot(home):
     sections = ("services", "files", "architecture", "folders", "guide")
     data = {
         "summary": summary,
+        "runtime": read(
+            "reconcile",
+            node="python:warehouse/release.py.release",
+            environment="staging",
+            max_age_seconds=3600,
+            as_of="2026-09-21T14:15:00Z",
+        ),
         "browse": browse,
         "api": catalog,
         "files": files,

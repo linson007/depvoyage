@@ -52,7 +52,9 @@ class Extract(ast.NodeVisitor):
 
     def topic(self, node, relation, value):
         if value is None:
-            arg = next((k.value for k in node.keywords if k.arg == "topic"), node.args[0] if node.args else None)
+            arg = next(
+                (k.value for k in node.keywords if k.arg == "topic"), node.args[0] if node.args else None
+            )
             # A lone publish argument is the message.
             if relation == "publishes" and node.func.attr == "publish" and len(node.args) < 2:
                 arg = next((k.value for k in node.keywords if k.arg == "topic"), None)
@@ -101,7 +103,9 @@ class Extract(ast.NodeVisitor):
             target = self.url(node, owner, verb, arg)
         elif method in VERBS and owner in self.clients:
             relation = "calls_" + method
-            arg = next((k.value for k in node.keywords if k.arg == "url"), node.args[0] if node.args else None)
+            arg = next(
+                (k.value for k in node.keywords if k.arg == "url"), node.args[0] if node.args else None
+            )
             target = self.url(node, owner, method, arg)
         elif method in VERBS | {"route", "api_route"} and owner in self.routers:
             route = literal(node, "path")
@@ -190,7 +194,15 @@ class PythonGraph(Extract):
         self.versions = versions
         super().__init__(path)
         self.path = path
-        self.clients = {"client", "self.client", "requests", "httpx", "requests.Session()", "httpx.Client()", "httpx.AsyncClient()"}
+        self.clients = {
+            "client",
+            "self.client",
+            "requests",
+            "httpx",
+            "requests.Session()",
+            "httpx.Client()",
+            "httpx.AsyncClient()",
+        }
         self.producers = set()
         self.routers = {"app": "", "router": ""}
         for stmt in ast.walk(tree):
@@ -450,7 +462,11 @@ class PythonValues(ast.NodeVisitor):
                 key, default = node.args[0], node.args[1] if len(node.args) > 1 else None
             elif isinstance(node.func, ast.Attribute) and node.func.attr == "rstrip":
                 return inner(node.func.value)
-        if isinstance(key, ast.Constant) and isinstance(key.value, str) and re.fullmatch(r"[\w.-]+", key.value):
+        if (
+            isinstance(key, ast.Constant)
+            and isinstance(key.value, str)
+            and re.fullmatch(r"[\w.-]+", key.value)
+        ):
             fallback = inner(default)
             return "${" + key.value + (":" + fallback if fallback and "{" not in fallback else "") + "}"
         return None
@@ -458,7 +474,12 @@ class PythonValues(ast.NodeVisitor):
     def exported(self, path):
         stem = Path(path).stem
         for (scope, name), found in self.writes.items():
-            if scope is None and len(found) == 1 and found[0] is not None and values.NAMED.search(stem + " " + name):
+            if (
+                scope is None
+                and len(found) == 1
+                and found[0] is not None
+                and values.NAMED.search(stem + " " + name)
+            ):
                 value = self.evaluate(found[0])
                 if value and values.UNKNOWN not in value:
                     yield stem + "." + name, value, found[0].lineno
@@ -574,7 +595,9 @@ def manifest(path, source):
         try:
             row = json.loads(line, object_pairs_hook=unique)
         except json.JSONDecodeError as exc:
-            raise json.JSONDecodeError(exc.msg, source, sum(len(part)+1 for part in source.split("\n")[:n-1])+exc.pos) from exc
+            raise json.JSONDecodeError(
+                exc.msg, source, sum(len(part) + 1 for part in source.split("\n")[: n - 1]) + exc.pos
+            ) from exc
         if not isinstance(row, dict):
             raise json.JSONDecodeError("Expected an object", line, 0)
         src, rel, dst = (row.get(k) for k in ("source", "relation", "target"))
@@ -649,7 +672,18 @@ def kotlin(path, source):
     return parse(path, source)
 
 
-JAVASCRIPT = ("fetch", "axios", "producer.send", "consumer.subscribe", "express", "Router", "fastify", "TOPIC", "Topic", "gql")
+JAVASCRIPT = (
+    "fetch",
+    "axios",
+    "producer.send",
+    "consumer.subscribe",
+    "express",
+    "Router",
+    "fastify",
+    "TOPIC",
+    "Topic",
+    "gql",
+)
 
 
 def javascript(path, source, ports=None):
