@@ -220,7 +220,7 @@ depvoyage connect --instructions codex
 
 Review compares supported working files, including untracked files outside Git ignores, against HEAD. Use `--staged` for the Git index, or repeat `--file orders/api.py` with exact workspace paths to select files explicitly. The temporary comparison uses the saved workspace for everything else. Check [scope and limits](architecture/SMALL_TEAM.md#review-git-edits) before sharing. The last command prints an optional project prompt. Choose `codex`, `claude`, `cursor` or `copilot`. It writes no settings.
 
-For [pull request impact](architecture/ENTERPRISE.md#report-on-pull-requests), run `depvoyage-pr base.sqlite head.sqlite --graph graph.sqlite`. The local command reuses one traversal per contract batch across pages. Remote pages still verify the graph generation.
+For [pull request impact](architecture/ENTERPRISE.md#report-on-pull-requests), run `depvoyage-pr base.sqlite head.sqlite --graph graph.sqlite`. The local command reuses one traversal per contract batch across pages. Remote pages still verify the graph generation. Use `--summary-only` for count-only logs, `--job-summary` for GitHub Actions and `--junit review.xml` for a CI test report. Include `--gate` to exit 2 on review flags.
 
 ### Team and Enterprise change reviews
 

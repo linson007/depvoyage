@@ -170,6 +170,20 @@ Review the visible parse errors before upgrading a required PR job. Use the [sep
 
 A unique route that retains the same service boundary, method and normalized path appears under `route_moves`. Ambiguous matches remain candidates for review. Large local PRs read a single graph snapshot and merge affected paths across batches. Each batch of up to 100 nodes traverses the graph once. Citations are read as pages are consumed. No results are shared across connections or grants. Reports return at most 5,000 other services and flag omitted pages or groups with `service_limit`. With `nodes` grouped by service, `impact_summary` accepts `detail="files"` and returns whole `member_paths` lists within a 2,048-path page budget. Remote PRs use the aggregate interface for compatibility. When a repeated group lacks identities, its `files` count is a lower bound marked `files_lower_bound`. Retry if the graph generation changes between pages or batches. A replica can keep the same oldest timestamp while newer shards change. Multi-request remote reports without a generation report `unverified_snapshot` and hold with `--gate`. Refresh or synchronize after upgrading. Team grouping counts files and selects citations for that specific owner. A jointly owned file can appear in multiple groups.
 
+### Count-only CI reports
+
+From a trusted job with the base and head indexes and a read-only shared graph, run one of the following.
+
+```sh
+depvoyage-pr base.sqlite head.sqlite --graph graph.sqlite --summary-only
+depvoyage-pr base.sqlite head.sqlite --graph graph.sqlite --job-summary --gate
+depvoyage-pr base.sqlite head.sqlite --graph graph.sqlite --junit review.xml --gate
+```
+
+All three commands print counts and fixed guidance. The second appends a table to the file named by `GITHUB_STEP_SUMMARY` in GitHub Actions. The third writes JUnit XML for CI readers such as a GitLab test report. Collect the report even on a failed job. It includes four checks for incomplete analysis, changed files with parse failures, visible graph parse failures and services missing owners. XML failures reflect these checks even without `--gate`. Only the gate changes the advisory exit status. An operational failure can also exit 2 and may leave no new report. Use fresh output paths for every job.
+
+The summary contains no source citations, paths or team names. Keep explicit `--output` and `--json` artifacts private. `--post` sends the detailed comment and cannot be combined with `--summary-only`. For a read-only job omit `--post`, the GitHub token and comment permissions. An empty flag list covers only the available evidence.
+
 ## Check expected revisions
 
 On a trusted query host, an operator with full graph access can compare the synchronized snapshot with an independent list of expected commits. Obtain the list from the release plan or CI records. Copying revisions from the graph under review would hide missing updates.

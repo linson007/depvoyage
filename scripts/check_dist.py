@@ -104,6 +104,11 @@ for asset in ('web.html', 'web.css', 'web.js', 'web.review.js', 'web.portal.js',
             result = json.loads(run("depvoyage", "--db", "check.sqlite", "index", "example"))
             if result["errors"] or result["reindexed"] != expected:
                 raise ValueError(result)
+        result = run(
+            "depvoyage-pr", "check.sqlite", "check.sqlite", "--graph", "check.sqlite", "--junit", "gate.xml"
+        )
+        if "No gate flags" not in result or 'failures="0"' not in (root / "gate.xml").read_text():
+            raise ValueError("Installed PR checks differ from the unchanged fixture")
         shutil.rmtree(fixture)
         request = {
             "jsonrpc": "2.0",

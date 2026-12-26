@@ -11,7 +11,7 @@ from contextlib import closing
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from depvoyage import review
+from depvoyage import ci_report, review
 from depvoyage.assessment import parse_warning
 from depvoyage.impact import node_pages, path_nodes, traverse
 from depvoyage.test_selection import exclude_from_package, java_tests
@@ -318,7 +318,7 @@ def post(api, slug, number, body, token, call=request):
     return "created"
 
 
-def main():
+def run():
     parser = argparse.ArgumentParser(prog="depvoyage-pr", description=__doc__)
     parser.add_argument("base", type=Path, help="Git index of the target commit")
     parser.add_argument("head", type=Path, help="Git index of the proposed commit")
@@ -337,7 +337,40 @@ def main():
         metavar="OWNER/REPO#NUMBER",
         help="Create or update one GitHub comment",
     )
+    parser.add_argument(
+        "--job-summary", action="store_true", help="Append counts only to GITHUB_STEP_SUMMARY"
+    )
+    parser.add_argument("--junit", type=Path, help="Write count-only JUnit XML for the four gate checks")
+    parser.add_argument(
+        "--summary-only",
+        action="store_true",
+        help="Print counts only to stdout while retaining explicit output files",
+    )
     args = parser.parse_args()
+    if args.summary_only and args.post:
+        parser.error("--summary-only cannot post a detailed comment.")
+    summary_path = os.environ.get("GITHUB_STEP_SUMMARY") if args.job_summary else None
+    if args.job_summary and not summary_path:
+        parser.error("Set GITHUB_STEP_SUMMARY before using --job-summary")
+    outputs = [
+        p.resolve()
+        for p in (args.output, args.json, args.junit, Path(summary_path) if summary_path else None)
+        if p
+    ]
+    inputs = {p.resolve() for p in (args.base, args.head, args.graph) if p}
+
+    inputs.update(Path(str(p) + suffix) for p in tuple(inputs) for suffix in ("-wal", "-shm", "-journal"))
+
+    def identity(path):
+        if path.exists():
+            current = path.stat()
+            return current.st_dev, current.st_ino
+        return path
+
+    if len(outputs) != len(set(map(identity, outputs))) or set(map(identity, inputs)).intersection(
+        map(identity, outputs)
+    ):
+        parser.error("Choose separate output files outside the input databases.")
     target = re.fullmatch(r"([\w.-]+/[\w.-]+)#(\d+)", args.post) if args.post else None
     if args.post and (not target or not os.environ.get("GITHUB_TOKEN")):
         parser.error("Use --post owner/repository#number and set GITHUB_TOKEN")
@@ -355,7 +388,14 @@ def main():
         args.json.write_text(json.dumps(report, indent=2) + "\n")
     if args.output:
         args.output.write_text(body)
-    else:
+    if args.junit:
+        args.junit.write_text(ci_report.junit(report), encoding="utf-8")
+    if summary_path:
+        with Path(summary_path).open("a", encoding="utf-8") as stream:
+            stream.write("\n" + ci_report.summary(report))
+    if args.summary_only or args.job_summary or args.junit:
+        print(ci_report.summary(report), end="")
+    elif not args.output:
         print(body)
     if target:
         api = os.environ.get("GITHUB_API_URL", "https://api.github.com")
@@ -363,22 +403,12 @@ def main():
             post(api, target[1], int(target[2]), body, os.environ["GITHUB_TOKEN"]),
             file=sys.stderr,
         )
-    return (
-        2
-        if args.gate
-        and (
-            report["incomplete"]
-            or report["changed_parse_errors"]
-            or report["graph_parse_errors"]
-            or report["unowned"]
-        )
-        else 0
-    )
+    return 2 if args.gate and ci_report.held(report) else 0
 
 
-if __name__ == "__main__":
+def main():
     try:
-        sys.exit(main())
+        return run()
     except (
         ValueError,
         KeyError,
@@ -389,4 +419,8 @@ if __name__ == "__main__":
     ) as exc:
         # Keep credentials and private paths out of public build logs.
         print(f"Impact report unavailable ({type(exc).__name__}).", file=sys.stderr)
-        sys.exit(2)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

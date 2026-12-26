@@ -1,5 +1,10 @@
 # Project updates
 
+## v0.16.0 · CI review reports · 26 December 2026
+
+- [Report PR review checks](architecture/ENTERPRISE.md#count-only-ci-reports) in GitHub Actions summaries and JUnit XML. Count-only output keeps file names and ownership details out of the summary. The existing four gate conditions also drive XML failures.
+- The installed PR command handles operational errors without printing their private details. Separate output paths from each other and input databases. No new dependency, credentials or index migration.
+
 ## v0.15.0 · Contract removal previews · 26 December 2026
 
 - [Preview a proposed removal](architecture/PROVIDERS.md#preview-a-contract-removal) alongside partner policy checks in Impact analysis, Git reviews and MCP. Inspect caller citations, declared required fields and coverage gaps. Try the event and route in the read-only Commerce demo.
