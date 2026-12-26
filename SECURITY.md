@@ -4,7 +4,7 @@ Use [GitHub private vulnerability reporting](https://github.com/linson007/depvoy
 
 Include the commit or version, platform, affected entry point, expected access boundary and a minimal synthetic reproduction. Remove tokens, private URLs, repository names, source excerpts and personal data. Keep production snapshots, traces and logs private.
 
-The project is in developer preview. Security fixes target the main branch. There is currently no maintained backport series or guaranteed response time.
+The 1.x compatibility policy covers [local review workflows and MCP inputs](architecture/READINESS.md#compatibility-in-1x). Shared deployments remain controlled pilots. Security fixes target the main branch. There is currently no maintained backport series or guaranteed response time.
 
 ## Operating boundaries
 

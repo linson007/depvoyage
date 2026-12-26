@@ -164,6 +164,14 @@ const { chromium } = require("playwright-core"),
     assert.match(await examples.nth(1).innerText(), /depvoyage refresh --workspace shop --repo api/);
     assert.match(await page.locator("#refresh-individual-repositories ~ pre code").first().innerText(), /--parallel 4/);
     await page.goto(base);
+    await page.click('#setup a[href="docs.html#run-a-first-review"]');
+    await page.waitForURL("**/docs.html#run-a-first-review");
+    assert.match(await page.locator("#run-a-first-review ~ pre code").first().innerText(), /review --staged/);
+    await page.goto(base);
+    await page.click('#setup a[href="readiness.html#compatibility-in-1x"]');
+    await page.waitForURL("**/readiness.html#compatibility-in-1x");
+    await page.locator("#upgrade-and-rollback").waitFor();
+    await page.goto(base);
     await page.click('#setup a[href="docs.html#upgrade-depvoyage"]');
     await page.waitForURL("**/docs.html#upgrade-depvoyage");
     assert.match(await page.locator("#upgrade-depvoyage ~ pre code").first().innerText(), /depvoyage upgrade/);

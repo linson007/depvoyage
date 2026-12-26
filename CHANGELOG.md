@@ -1,5 +1,11 @@
 # Project updates
 
+## v1.0.0 · Stable local change reviews · 26 December 2026
+
+- [Review Git edits](README.md#run-a-first-review) before refreshing, then verify owners, caller evidence, tests and gaps with the CLI or MCP. The Git report also shows base citations within changed services. Shared deployments remain a controlled pilot.
+- Established a [1.x compatibility baseline](architecture/READINESS.md#compatibility-in-1x) for local review commands and MCP inputs. Wheel checks compare compact MCP and CLI reviews after removing the example checkout.
+- Added [upgrade and rollback steps](architecture/READINESS.md#upgrade-and-rollback) and a [private label scorer](architecture/READINESS.md#score-independently-labeled-reviews). No new core dependency or index format change.
+
 ## v0.17.0 · Runtime observation freshness · 26 December 2026
 
 - [Check observation ages](architecture/CONTEXT.md#check-observation-freshness) in a chosen environment. Distinguish current, stale, future and unseen call evidence. An optional reference time supports incident follow-up.

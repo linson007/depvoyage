@@ -724,7 +724,7 @@ Obtain permission before refreshing an index or sharing any draft.""")
             print(f"  Check the caller at {example[1]!r}:{example[2]}")
             print(f"  depvoyage team-review {target} -- {shlex.quote(example[0])}")
         print(
-            "Agent review: index_status → list_files → impact_summary → file_at. Report coverage gaps and refresh after edits."
+            "Agent review · index_status → list_files → review_change → file_at. Report coverage gaps and refresh after edits."
         )
         print(f"  depvoyage web {target}")
         print(f"  depvoyage refresh {target}")

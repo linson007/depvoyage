@@ -115,6 +115,10 @@ The Python 3.13 integration jobs install a hash-checked lock. When a language, i
 
 Run `python3 -m benchmarks.benchmark_abstention` to check ambiguous package imports and same-path HTTP routes across 100 generated services. The four-label policy benchmark keeps expired policies in its original unknown category. Query results report expiration separately.
 
+## Maintain the 1.x interface
+
+Run `python3 -m unittest tests.test_v1_contract` for registry and local review changes. Preserve the 1.0.0 input baseline in `tests/mcp-v1.json` through the series. Add separate regression tests for new arguments. When a check detects an incompatible change, restore compatibility or plan a major migration. Review the [upgrade and rollback procedure](architecture/READINESS.md#upgrade-and-rollback) and verify the installed CLI and compact MCP results with `scripts/check_dist.py`.
+
 ## Publish to PyPI
 
 **Every push to main can publish public stable packages.** Use branches for work in progress. Squash before merging if you want one release per feature. A merge commit on main counts once. A fast-forward push containing several commits assigns a release to each new first-parent commit, including documentation-only changes.

@@ -39,7 +39,8 @@ export function home({ repo, esc }, count, latest, comparison) {
   <section class="wrap quick" id="setup">
     <div><div class="eyebrow">Quick start</div><h2>Set it up in one line.</h2><p>Paste this into your coding agent inside your repository. Index locally and ask what a change could break. No API key required.</p><a href="docs.html#install-it-yourself">Install it yourself ${arrow}</a> · <a href="docs.html#upgrade-depvoyage">Upgrade DepVoyage ${arrow}</a>
       <p>Working across repositories? <a href="docs.html#choose-what-to-index">Choose folders ${arrow}</a> · <a href="docs.html#choose-an-active-worktree">Select a Git worktree ${arrow}</a></p>
-      <a href="docs.html#connect-a-coding-agent">Connect your AI assistants ${arrow}</a></div>
+      <a href="docs.html#connect-a-coding-agent">Connect your AI assistants ${arrow}</a>
+      <p><a href="docs.html#run-a-first-review">Review your first change ${arrow}</a> · <a href="readiness.html#compatibility-in-1x">1.x compatibility ${arrow}</a></p></div>
     <div class="terminal"><div class="terminalbar">Agent prompt</div><pre><code>Read https://linson007.github.io/depvoyage/setup.md and set up DepVoyage in this repository.</code></pre></div>
   </section>
   <div class="news"><div class="wrap"><strong>Latest update</strong><a href="changelog.html#${latest.id}">${esc(latest.label.replace(/^Unreleased · /, ""))} ${arrow}</a></div></div>

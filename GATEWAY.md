@@ -1,5 +1,7 @@
 # Shared access on Linux and macOS
 
+The 1.x local workflow is stable. Treat shared deployment as a controlled pilot. Before rolling out an upgrade, [rehearse recovery](architecture/READINESS.md#upgrade-and-rollback), compare tool grants and verify that each test identity can read only its authorized evidence. Retest with tokens issued and revoked by the intended provider.
+
 For a single trusted developer, use the standalone server in [the README](README.md). For multiple OS accounts on one host, the optional gateway owns the database. Agents run a stdio relay that only needs access to a Unix socket.
 
 The gateway reads the connecting process's effective UID using [Linux SO_PEERCRED](https://man7.org/linux/man-pages/man7/unix.7.html) or [macOS getpeereid](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man3/getpeereid.3.html). Each request opens a new connection, reloads the policy and uses a fresh read-only database connection. A policy change applies to the next request. In-flight calls can complete.

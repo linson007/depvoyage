@@ -1,6 +1,22 @@
 # Release and production readiness
 
-DepVoyage is a developer preview for local use and controlled pilots. A passing build covers packaging and selected behavior. A production decision also needs evidence from the target environment.
+DepVoyage 1.0.0 establishes a stable local change review workflow. The shared gateway, publishing infrastructure and Enterprise portal remain controlled pilots. Production deployment needs evidence from your environment.
+
+## Compatibility in 1.x
+
+The supported local path is `init`, `doctor`, `refresh`, `review` for Git edits and `team-review` for indexed files on Linux and macOS. Keep existing command names, documented arguments and advisory exit semantics compatible within 1.x. A successful review means the report ran. It never establishes that deployment is safe.
+
+The [MCP input baseline](../tests/mcp-v1.json) records the tool names, required arguments, types, bounds and compact membership at 1.0.0. [Compatibility tests](../tests/test_v1_contract.py) check the registry and an end-to-end review on retained evidence. Treat new optional arguments, tools and result fields as additive. Clients should check actual tool discovery, tolerate new fields and verify citations with `file_at` using the returned digest. Scoped clients can see fewer tools. Report formatting, rankings and exact matches can change with extractor improvements. Internal Python APIs, SQLite tables, generated HTML and URL fragments are outside this contract.
+
+## Upgrade and rollback
+
+1. Record `depvoyage --version`, `depvoyage workspaces list`, optional dependencies, enabled compilers, dashboard home and project MCP settings. Choose a known file and save its current review privately.
+2. Stop watch jobs, dashboards, stdio servers and writers. Copy the complete private state directory, including SQLite sidecars, and project configuration into protected backup storage. Use a separate test home for a rehearsal. Avoid copying live databases.
+3. Upgrade with the original installer. For a pinned uv tool use `uv tool install --force 'depvoyage==1.0.0'` with the same extras. Run `depvoyage doctor --workspace shop` and `depvoyage refresh --workspace shop`, replacing `shop` with a saved name. Run `depvoyage team-review --workspace shop orders/api.py --json` with your known path. Verify owners, callers, coverage and digest changes against the actual checkout. Restart the clients and repeat the check through MCP.
+4. A 0.10.18 workspace can refresh in place. Previous callers need an indexed baseline before edits. Older or incompatible indexes may require a rebuild. Reapply optional imports at the correct revisions and check saved folder boundaries. The chart version and index format are independent of package versions.
+5. To roll back, stop the new processes, set aside the new state, reinstall the exact previous version with its original extras and restore its matching backup and client settings. Repeat the known-file check before resuming work. Keep evidence produced by different graph generations separate.
+
+For a shared deployment, rehearse the [operational procedures](OPERATIONS.md) separately. Check access and publication identity, republish and synchronize, then compare expected revisions under representative grants. A successful local restore does not validate shared recovery.
 
 ## What the repository checks
 
@@ -24,6 +40,18 @@ python3 -m benchmarks.benchmark_pages --services 5000 --rounds 5
 The last command generates one topic with an independent subscriber file per service in memory. It compares every page, including membership details and digests, between separate impact queries and the local PR iterator. It alternates execution order and reports median total read time. Database setup, HTTP, discovery of changed contracts and report formatting are outside the timing.
 
 For a starting list, run `python3 -m benchmarks.benchmark_cases mine /path/to/repository --after 2026-01-01 --count 25` on an approved local history. Confirm the proposed pairs independently. Before measuring adoption, freeze 20–30 historical changes across teams. Include genuine no-impact cases, duplicate route names, missing parsers and dynamic calls. Have owners label callers, owners, tests and expected unknowns without seeing predictions. Hold back those labels from reviewers. Rotate editor search, ordinary agent search, compact MCP and full MCP across comparable tasks. Track setup time, time to first verified external caller, omitted and incorrect callers, unsupported assurances and reviewer corrections. Record model, tool, grant and snapshot versions. Keep the study private and advisory. Synthetic latency cannot establish reviewer productivity.
+
+### Score independently labeled reviews
+
+Use one approved private index per snapshot and one JSON object per line in a separate labels file. This example matches the Commerce fixture.
+
+```json
+{"paths":["orders/api.py"],"services":["shipping","warehouse"],"owners":["team:shop/shipping","team:shop/warehouse"],"tests":["orders/tests/test_cancel.py"],"gaps":[]}
+```
+
+Run `python3 -m benchmarks.benchmark_review_labels graph.sqlite labels.jsonl` from a checkout. The local scorer opens one read-only transaction and outputs counts. Include all five arrays, using empty arrays for expected absences. Use unique path sets within a snapshot. Label services by name and owners by their exact downstream team IDs. Resolve ambiguous service names before scoring. The [scorer](../benchmarks/benchmark_review_labels.py) compares returned service names, owner sets, test paths and gap codes independently. Inspect incorrect service-to-owner assignments separately.
+
+Divide matched counts by reported counts for precision and by expected counts for recall. Leave zero denominators undefined. Check controls with unexpected predictions and incomplete or truncated reviews individually. The scorer measures the bounded review output. It cannot establish reviewer productivity, prove caller completeness or replace the independent label study above. Keep labels, snapshots and detailed failures private.
 
 ## Before expanding a pilot
 

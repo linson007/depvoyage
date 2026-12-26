@@ -330,6 +330,12 @@ def render(result, explain):
     before = result["before"]
     if before:
         lines.extend(["", "## Callers on the base revision", ""])
+        if before["own_service_evidence"]:
+            lines.append("Within changed services")
+            for fact in before["own_service_evidence"]:
+                location = fact["path"] + ":" + str(fact["line"])
+                lines.append(f"- {code(location)} · {code(fact['relation'])}")
+            lines.append("")
         for group in before["groups"]:
             lines.append(f"- {code(group['service'])} · {names(group['owners'])}")
             for fact in group["evidence"]:
@@ -342,6 +348,8 @@ def render(result, explain):
         for kind, label in (("providers", "Declaration"), ("required_by", "Required by")):
             for fact in preview[kind]:
                 lines.append(f"- {label} · {code(fact['path'] + ':' + str(fact['line']))}")
+        for fact in preview["impact"]["own_service_evidence"]:
+            lines.append("- Local evidence · " + code(fact["path"] + ":" + str(fact["line"])))
         for group in preview["impact"]["groups"]:
             lines.append(f"- Review with {code(group['service'])} · {names(group['owners'])}")
             for fact in group["evidence"]:

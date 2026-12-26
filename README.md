@@ -8,6 +8,8 @@ DepVoyage gives coding agents a way to trace dependencies across repositories an
 
 Start with a change that crosses repositories. Verify the caller at its cited line, identify the owner and run the suggested tests. Partner decisions require maintained capability mappings and policy declarations. When a proposal has no mapping, review the suggested source files and confirm any draft route mapping with its owner. The planner never writes a rule.
 
+**v1.0.0** stabilizes the local review workflow and MCP inputs. Start with [a first review](#run-a-first-review) or read the [compatibility and rollback guide](architecture/READINESS.md#compatibility-in-1x). Shared deployments remain a controlled pilot.
+
 ## Choose a deployment
 
 **Free and open source for everyone.** [Teams and Enterprise](architecture/PRODUCTS.md) share the same [MIT-licensed codebase](LICENSE). Every feature is available without a license key, subscription or per-seat fee. You choose where to run DepVoyage and cover your infrastructure costs.
@@ -49,6 +51,18 @@ depvoyage web
 
 If you see a [folder picker](#choose-what-to-index), confirm what to include before [choosing your assistants](#connect-a-coding-agent). If the command is missing, run `uv tool update-shell` and open a new shell. For a local build, [install from this checkout](#install-from-this-checkout). Python 3.9+ with SQLite FTS5 works for the core CLI. For Java, Kotlin, Go, JavaScript, TypeScript or YAML, replace the first command with `uv tool install --python 3.13 'depvoyage[languages]'` to include the parsers.
 
+### Run a first review
+
+After `depvoyage init`, edit a supported file in a trusted checkout with at least one commit. From the same workspace run the following.
+
+```sh
+depvoyage doctor
+depvoyage review --explain
+depvoyage review --staged
+```
+
+Check the base revision, the selected files, and any missing paths or parser errors. Open a cited caller, confirm its owner and run the relevant tests. The staged command reads only the changes selected for the next commit. Both commands leave the saved index intact. Run `depvoyage refresh` after editing so the agent sees the new content. For folders without Git, [start with indexed files](#review-files-before-changing-them).
+
 ### Ask your first question
 
 > Use DepVoyage index_status to check coverage. What could break if I change the function at my cursor? Cite files and lines and flag anything you cannot verify.
@@ -76,7 +90,7 @@ depvoyage --version
 
 `depvoyage update` is an alias for `depvoyage upgrade`. Both use uv to upgrade the current tool installation. For pipx installations, use `pipx upgrade depvoyage`.
 
-Restart running dashboard, watch and MCP processes after upgrading. Run `depvoyage refresh` from your project to refresh the index with the saved folder selection.
+Before upgrading from 0.x, [back up the workspace and record its configuration](architecture/READINESS.md#upgrade-and-rollback). Restart running dashboard, watch and MCP processes after upgrading. Run `depvoyage refresh` from your project to refresh the index with the saved folder selection.
 
 ### Choose what to index
 
@@ -378,7 +392,7 @@ Find in files searches the retained snapshot. Refresh the workspace after editin
 
 DepVoyage also runs independently. The native engine indexes local sources in SQLite and exposes 37 read-only MCP tools. No LLM or hosted database is required. For many teams and repositories, see the [shared service graph](architecture/ENTERPRISE.md).
 
-**Status** Local developer preview. DepVoyage finds candidate relationships. Review the cited evidence before treating a dependency as real.
+**Status** Stable local review workflow in 1.x. Shared deployments remain a pilot. DepVoyage finds candidate relationships. Review the cited evidence before treating a dependency as real.
 
 [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Production readiness](architecture/READINESS.md)
 

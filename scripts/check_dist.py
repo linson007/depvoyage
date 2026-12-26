@@ -21,6 +21,8 @@ def check(directory):
             "setup.md",
             "tests/__init__.py",
             "tests/support.py",
+            "tests/mcp-v1.json",
+            "benchmarks/benchmark_review_labels.py",
             "benchmarks/incidents.json",
             "example/partners/guide.md",
             "demo/warehouse/release.py",
@@ -120,6 +122,16 @@ for asset in ('web.html', 'web.css', 'web.js', 'web.review.js', 'web.portal.js',
         impact = json.loads(reply["result"]["content"][0]["text"])
         if sum(f["relation"] == "consumes" for f in impact["evidence"]) != 2:
             raise ValueError("Missing consumers in installed wheel")
+        request["params"] = {"name": "review_change", "arguments": {"paths": ["orders/api.py"]}}
+        reply = json.loads(
+            run("depvoyage", "--db", "check.sqlite", "serve", "--compact", data=json.dumps(request) + "\n")
+        )
+        report = json.loads(reply["result"]["content"][0]["text"])
+        cli = json.loads(run("depvoyage", "--db", "check.sqlite", "review_change", "orders/api.py"))
+        if report != cli or report["impact"]["totals"]["services"] != 2:
+            raise ValueError("Installed CLI and compact MCP review disagree")
+        if not all(row["evidence"][0]["digest"] for row in report["impact"]["groups"]):
+            raise ValueError("Missing review citations in installed wheel")
         print(f"Verified {wheel.name} and {source.name}")
 
 

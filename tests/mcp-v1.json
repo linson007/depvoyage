@@ -1,0 +1,1071 @@
+{
+  "compact": [
+    "diagnose_incident",
+    "expand_node",
+    "file_at",
+    "impact_summary",
+    "index_status",
+    "investigate_change",
+    "list_files",
+    "list_symbols",
+    "review_change",
+    "search_code",
+    "workspace_report"
+  ],
+  "tools": {
+    "analyze_impact": {
+      "additionalProperties": false,
+      "properties": {
+        "depth": {
+          "maximum": 12,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "intent": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "intent"
+      ],
+      "type": "object"
+    },
+    "code_slice": {
+      "additionalProperties": false,
+      "properties": {
+        "depth": {
+          "maximum": 12,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "direction": {
+          "enum": [
+            "forward",
+            "backward"
+          ],
+          "type": "string"
+        },
+        "node": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "node",
+        "direction"
+      ],
+      "type": "object"
+    },
+    "diagnose_incident": {
+      "additionalProperties": false,
+      "properties": {
+        "environment": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "trace": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "window": {
+          "maximum": 3600,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "trace",
+        "environment"
+      ],
+      "type": "object"
+    },
+    "discover": {
+      "additionalProperties": false,
+      "properties": {
+        "intent": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "intent"
+      ],
+      "type": "object"
+    },
+    "evaluate_hypothesis": {
+      "additionalProperties": false,
+      "properties": {
+        "environment": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "mechanism": {
+          "enum": [
+            "authentication",
+            "authorization",
+            "connection_refused",
+            "dns_failure",
+            "invalid_payload",
+            "memory_exhaustion",
+            "missing_key",
+            "null_reference",
+            "rate_limit",
+            "request_rejected",
+            "server_error",
+            "timeout",
+            "unavailable"
+          ],
+          "type": "string"
+        },
+        "span": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "trace": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "trace",
+        "environment",
+        "span",
+        "mechanism"
+      ],
+      "type": "object"
+    },
+    "expand_node": {
+      "additionalProperties": false,
+      "properties": {
+        "depth": {
+          "maximum": 12,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "direction": {
+          "enum": [
+            "both",
+            "forward",
+            "backward"
+          ],
+          "type": "string"
+        },
+        "node": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "node"
+      ],
+      "type": "object"
+    },
+    "explain_root_cause": {
+      "additionalProperties": false,
+      "properties": {
+        "environment": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "trace": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "trace",
+        "environment"
+      ],
+      "type": "object"
+    },
+    "explore_dependencies": {
+      "additionalProperties": false,
+      "properties": {
+        "depth": {
+          "maximum": 12,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "direction": {
+          "enum": [
+            "both",
+            "forward",
+            "backward"
+          ],
+          "type": "string"
+        },
+        "mode": {
+          "enum": [
+            "native",
+            "graphify",
+            "repowise",
+            "native+graphify",
+            "native+repowise",
+            "combined"
+          ],
+          "type": "string"
+        },
+        "query": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "type": "object"
+    },
+    "field_impact": {
+      "additionalProperties": false,
+      "properties": {
+        "depth": {
+          "maximum": 12,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "node": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "node"
+      ],
+      "type": "object"
+    },
+    "file_at": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "maximum": 25,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "line": {
+          "maximum": 100000000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "path": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "revision_id": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "revision_id"
+      ],
+      "type": "object"
+    },
+    "file_history": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "maximum": 25,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "path": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "find_path": {
+      "additionalProperties": false,
+      "properties": {
+        "depth": {
+          "maximum": 12,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "direction": {
+          "enum": [
+            "both",
+            "forward",
+            "backward"
+          ],
+          "type": "string"
+        },
+        "end": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "node": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "node",
+        "end"
+      ],
+      "type": "object"
+    },
+    "find_symbol": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "maximum": 25,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "symbol": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "symbol"
+      ],
+      "type": "object"
+    },
+    "get_evidence": {
+      "additionalProperties": false,
+      "properties": {
+        "digest": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "line": {
+          "maximum": 2147483647,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "path": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "line",
+        "digest"
+      ],
+      "type": "object"
+    },
+    "impact_summary": {
+      "additionalProperties": false,
+      "properties": {
+        "depth": {
+          "maximum": 12,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "detail": {
+          "enum": [
+            "files"
+          ],
+          "type": "string"
+        },
+        "group_by": {
+          "enum": [
+            "service",
+            "team"
+          ],
+          "type": "string"
+        },
+        "limit": {
+          "maximum": 200,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "node": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "nodes": {
+          "items": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 200,
+          "type": "array"
+        },
+        "offset": {
+          "maximum": 1000000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "path": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "paths": {
+          "items": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "type": "array"
+        },
+        "service": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "index_status": {
+      "additionalProperties": false,
+      "properties": {},
+      "required": [],
+      "type": "object"
+    },
+    "inspect_flow": {
+      "additionalProperties": false,
+      "properties": {
+        "line": {
+          "maximum": 2147483647,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "path": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "line"
+      ],
+      "type": "object"
+    },
+    "investigate_change": {
+      "additionalProperties": false,
+      "properties": {
+        "capability": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "conditions": {
+          "items": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 16,
+          "type": "array"
+        },
+        "mode": {
+          "enum": [
+            "native",
+            "graphify",
+            "repowise",
+            "native+graphify",
+            "native+repowise",
+            "combined"
+          ],
+          "type": "string"
+        },
+        "requirement": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "token_budget": {
+          "maximum": 65536,
+          "minimum": 512,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "requirement"
+      ],
+      "type": "object"
+    },
+    "list_files": {
+      "additionalProperties": false,
+      "properties": {
+        "folder": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "limit": {
+          "maximum": 200,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "offset": {
+          "maximum": 1000000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "query": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "all",
+            "errors",
+            "unresolved",
+            "tests",
+            "test_support"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "list_services": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "maximum": 200,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "offset": {
+          "maximum": 1000000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "query": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "list_symbols": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "maximum": 25,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "offset": {
+          "maximum": 1000000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "path": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "query": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "locate_code": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "all",
+            "implementations",
+            "consumers",
+            "publishers"
+          ],
+          "type": "string"
+        },
+        "limit": {
+          "maximum": 25,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "mode": {
+          "enum": [
+            "native",
+            "graphify",
+            "repowise",
+            "native+graphify",
+            "native+repowise",
+            "combined"
+          ],
+          "type": "string"
+        },
+        "query": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "task": {
+          "enum": [
+            "coding",
+            "review",
+            "incident",
+            "discovery"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "type": "object"
+    },
+    "next_investigation_step": {
+      "additionalProperties": false,
+      "properties": {
+        "after": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "environment": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "trace": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "trace",
+        "environment"
+      ],
+      "type": "object"
+    },
+    "package_usage": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "maximum": 200,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "offset": {
+          "maximum": 1000000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "package": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "package"
+      ],
+      "type": "object"
+    },
+    "plan_business_change": {
+      "additionalProperties": false,
+      "properties": {
+        "capability": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "conditions": {
+          "items": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 16,
+          "type": "array"
+        },
+        "depth": {
+          "maximum": 12,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "field": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "mode": {
+          "enum": [
+            "native",
+            "graphify",
+            "repowise",
+            "native+graphify",
+            "native+repowise",
+            "combined"
+          ],
+          "type": "string"
+        },
+        "new_type": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "remove": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "requirement": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "requirement"
+      ],
+      "type": "object"
+    },
+    "provider_evidence": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "type": "object"
+    },
+    "provider_status": {
+      "additionalProperties": false,
+      "properties": {},
+      "required": [],
+      "type": "object"
+    },
+    "python_impact": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "symbol": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "symbol"
+      ],
+      "type": "object"
+    },
+    "reconcile": {
+      "additionalProperties": false,
+      "properties": {
+        "as_of": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "environment": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "max_age_seconds": {
+          "maximum": 31536000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "mode": {
+          "enum": [
+            "native",
+            "graphify",
+            "repowise",
+            "native+graphify",
+            "native+repowise",
+            "combined"
+          ],
+          "type": "string"
+        },
+        "node": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "node"
+      ],
+      "type": "object"
+    },
+    "references": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "all",
+            "callers",
+            "implementations",
+            "consumers"
+          ],
+          "type": "string"
+        },
+        "mode": {
+          "enum": [
+            "native",
+            "graphify",
+            "repowise",
+            "native+graphify",
+            "native+repowise",
+            "combined"
+          ],
+          "type": "string"
+        },
+        "node": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "node"
+      ],
+      "type": "object"
+    },
+    "review_change": {
+      "additionalProperties": false,
+      "properties": {
+        "conditions": {
+          "items": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 16,
+          "type": "array"
+        },
+        "paths": {
+          "items": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "type": "array"
+        },
+        "remove": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "requirement": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "paths"
+      ],
+      "type": "object"
+    },
+    "search_code": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "maximum": 25,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "query": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "strategy": {
+          "enum": [
+            "literal",
+            "regex",
+            "bm25",
+            "semantic",
+            "hybrid",
+            "rerank"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "type": "object"
+    },
+    "simulate_change": {
+      "additionalProperties": false,
+      "properties": {
+        "depth": {
+          "maximum": 12,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "new_type": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "node": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "node",
+        "new_type"
+      ],
+      "type": "object"
+    },
+    "start_investigation": {
+      "additionalProperties": false,
+      "properties": {
+        "environment": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "trace": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "trace",
+        "environment"
+      ],
+      "type": "object"
+    },
+    "symbol_occurrences": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "maximum": 25,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "symbol": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "versions": {
+          "enum": [
+            "exact",
+            "all"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "symbol"
+      ],
+      "type": "object"
+    },
+    "trace_failure_cause": {
+      "additionalProperties": false,
+      "properties": {
+        "environment": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "span": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "trace": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "trace",
+        "environment",
+        "span"
+      ],
+      "type": "object"
+    },
+    "workspace_report": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "maximum": 25,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "offset": {
+          "maximum": 1000000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "query": {
+          "maxLength": 512,
+          "minLength": 1,
+          "type": "string"
+        },
+        "section": {
+          "enum": [
+            "health",
+            "debt",
+            "changes",
+            "architecture",
+            "folders",
+            "guide"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [],
+      "type": "object"
+    }
+  }
+}
