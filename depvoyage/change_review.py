@@ -11,23 +11,31 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 
-def review_change(db, paths, requirement=None, conditions=()):
+def review_change(db, paths, requirement=None, conditions=(), remove=None):
     """Use only the caller's visible snapshot. The agent cannot select a checkout or revision."""
     from depvoyage import change_report, graph
 
-    if conditions and not requirement:
-        raise ValueError("Conditions require a business requirement.")
+    if (conditions or remove) and not requirement:
+        raise ValueError("Provide a business requirement for conditions or a proposed removal.")
     report = change_report.build(db, paths)
     result = dict(report)
     result["mode"] = "indexed"
     if requirement:
         plan = graph.run(
-            db, "plan_business_change", requirement=requirement, conditions=list(conditions), mode="native"
+            db,
+            "plan_business_change",
+            requirement=requirement,
+            conditions=list(conditions),
+            mode="native",
+            **({"remove": remove} if remove else {}),
         )
         result["policy"] = {
             key: plan[key]
             for key in ("requirement", "conditions", "assessment", "actions", "alternatives", "truncated")
         }
+        if remove:
+            result["removal"] = plan["removal"]
+            result["gaps"].extend("removal_" + gap for gap in plan["removal"]["gaps"])
         checks = []
         for item in plan["external_systems"]:
             proofs = []
@@ -71,6 +79,10 @@ def register(actions, workspace_options):
     cmd.add_argument("--staged", action="store_true", help="Use staged Git blobs and omit unstaged edits")
     cmd.add_argument("--file", action="append", help="Workspace-relative path to inspect (repeatable)")
     cmd.add_argument("--requirement", help="Evaluate declared policies for this business requirement")
+    cmd.add_argument(
+        "--remove",
+        help="Preview removal of a route, topic or field in the selected result with --requirement",
+    )
     cmd.add_argument("--conditions", action="append", default=[])
     cmd.add_argument(
         "--explain", action="store_true", help="Include evidence relationships and analysis scope"
@@ -243,6 +255,7 @@ def local(source, root, args):
             db,
             "review_change",
             paths=sorted(paths),
+            **({"remove": args.remove} if args.remove else {}),
             **(dict(requirement=args.requirement, conditions=args.conditions) if args.requirement else {}),
         )
         changes = []
@@ -323,6 +336,16 @@ def render(result, explain):
                 lines.append(f"  - {code(fact['path'] + ':' + str(fact['line']))} · {code(fact['relation'])}")
         if not before["groups"]:
             lines.append("No other service found on the base.")
+    if result.get("removal"):
+        preview = result["removal"]
+        lines.extend(["", "## Proposed removal", code(preview["node"]), preview["status"], preview["scope"]])
+        for kind, label in (("providers", "Declaration"), ("required_by", "Required by")):
+            for fact in preview[kind]:
+                lines.append(f"- {label} · {code(fact['path'] + ':' + str(fact['line']))}")
+        for group in preview["impact"]["groups"]:
+            lines.append(f"- Review with {code(group['service'])} · {names(group['owners'])}")
+            for fact in group["evidence"]:
+                lines.append("  - " + code(fact["path"] + ":" + str(fact["line"])))
     if result.get("policy"):
         policy = result["policy"]
         lines.extend(["", "## Declared policies", code(policy["requirement"]), policy["assessment"]])
@@ -357,8 +380,8 @@ def command(workspace, key, root, args):
 
     if not key:
         raise ValueError("Run depvoyage init before review.")
-    if args.conditions and not args.requirement:
-        raise ValueError("Conditions require --requirement.")
+    if (args.conditions or args.remove) and not args.requirement:
+        raise ValueError("Supply --requirement with --conditions or --remove.")
     path = workspace.home / (key + ".sqlite")
     try:
         with (

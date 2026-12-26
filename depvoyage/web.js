@@ -943,6 +943,9 @@ function impactForm() {
       <input id="impact-conditions" name="conditions" ${preview ? "" : 'aria-describedby="impact-conditions-hint"'}
         value="${demo ? "paid, before_dispatch" : ""}">
       ${preview ? "" : '<small id="impact-conditions-hint">Separate conditions with commas. Indexed examples · '+esc(info.conditions.join(", ") || "None found")+"</small>"}
+      <label for="impact-remove">Proposed removal (optional)</label>
+      <input name="retirement" id="impact-remove" placeholder="topic:order.cancelled" aria-describedby="removal-hint" maxlength="512">
+      <small id="removal-hint">${preview ? "Select a sample contract to check its current callers." : "Use an exact route:, scoped-route:, topic: or field: identifier. The preview leaves the index unchanged."}</small>
       <button class="primary" type="submit">Analyze proposal</button>
     </form>
     <form id="impact-files" class="impact-form" hidden>
@@ -967,6 +970,23 @@ function impactForm() {
 const editImpact = label => `<button class="link" type="button" data-impact-edit>${label}</button>`;
 const impactNode = value => value.replace(/^(alias|capability|url|rule|team):/, "");
 const impactCitations = facts => facts.length ? `<ul class="impact-citations">${facts.map(e => `<li>${citation(e)} ${addPath(e.path)}</li>`).join("")}</ul>` : "";
+
+function removalImpact(preview) {
+  const r = preview.impact;
+  const status = {required_field:"Required field", review_consumers:"Review consumers", unknown:"Needs verification"};
+  return `<section class="removal-impact">
+    <h3>Proposed removal</h3>
+    <div class="row"><code>${esc(preview.node)}</code>${badge(status[preview.status], preview.status === "required_field" ? "bad" : "warn")}</div>
+    <p>${esc(preview.scope)}</p>
+    ${preview.gaps.length ? note("Check · " + preview.gaps.map(g => g.replaceAll("_", " ")).join(" · "), "warn") : ""}
+    ${preview.providers.length ? "<strong>Declarations</strong>" + impactCitations(preview.providers) : ""}
+    ${preview.required_by.length ? "<strong>Required by</strong>" + impactCitations(preview.required_by) : ""}
+    <strong>${counted(r.totals.services, "other service")} · ${counted(r.totals.own_service_files, "local file")}</strong>
+    ${impactCitations(r.own_service_evidence)}
+    ${r.groups.map(g => `<div class="list"><strong>${esc(g.service)}</strong> · ${owners(g)}${impactCitations(g.evidence)}</div>`).join("")}
+    ${r.next_offset !== null ? "<p>Showing the first 50 services. Check further callers with impact_summary.</p>" : ""}
+  </section>`;
+}
 
 function proposalImpact(r) {
   const outcome = {blocked: "Blocked", needs_confirmation: "Needs confirmation", review_required: "Review required"};
@@ -1008,6 +1028,7 @@ function proposalImpact(r) {
     (r.alternatives.length ? `<p><strong>Other matches</strong> · ${esc(r.alternatives.map(impactNode).join(", "))}</p>` : "") +
     `<p><strong>Conditions checked</strong> · ${esc(r.conditions.join(", ") || "None supplied")}</p>` +
     (coverage.length ? note(coverage.join(" "), "warn") : "") +
+    (r.removal ? removalImpact(r.removal) : "") +
     (r.matches.length ? `<h3>External systems</h3>
       ${systems || "<p>No external endpoints were reached in this analysis.</p>"}` : "") +
     (r.owners.length ? `<h3>Ownership</h3>${r.owners.map(o=>`<p>${esc(impactNode(o.entity))} · ${esc(impactNode(o.owner))} ${citation(r.evidence[o.citation])}</p>`).join("")}` : "") +
@@ -1157,7 +1178,8 @@ function setupImpact() {
           return;
         }
         const conditions = fields.conditions.value.split(",").map(condition => condition.trim()).filter(Boolean);
-        run("plan_business_change", {requirement, conditions}, proposalImpact);
+        const remove = fields.retirement.value.trim();
+        run("plan_business_change", {requirement, conditions, ...(remove ? {remove} : {})}, proposalImpact);
       }
     });
   }

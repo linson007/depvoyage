@@ -198,7 +198,7 @@ Keep the private dashboard directory on a local disk. Managed indexes use SQLite
 
 Open **Files** or select an indexed folder on Overview. Filter by path, folder or diagnostic status. Select a file to see [its impact and source preview](architecture/file-review.png), then follow a citation to its caller. When source was retained, use **Earlier lines** and **Later lines** to read 24 lines at a time. The highlighted line marks the start of the excerpt. Long files with more than 12 declarations have a shortcut to search **Symbols** within that file. Recent commits appear only when the snapshot has recorded history. Copy the CLI command or MCP call parameters to repeat the impact query. The CLI command contains local paths and requires the same machine and index.
 
-In **Impact analysis**, type an indexed capability or alias to find policies. If there are no declarations, use the JSONL example to add one or start with files. Choose **Check changed files**, then paste up to 100 workspace-relative paths, one per line, and select **Analyze files**. In Commerce, try `orders/api.py` and open the Shipping or Warehouse citation under **Downstream impact**. The report shows changed services, downstream teams and suggested tests. If some paths are missing or outside your scope, the result is incomplete. The check reads the current index. Use **Compare branches** on a local Git checkout to review removed contracts and changes across two commits.
+In **Impact analysis**, type an indexed capability or alias to find policies. Optionally enter an exact identifier under **Proposed removal**. In Commerce select the `order.cancelled` event to see both subscribers. [Preview a removal](architecture/PROVIDERS.md#preview-a-contract-removal) before editing. If there are no declarations, use the JSONL example to add one or start with files. Choose **Check changed files**, then paste up to 100 workspace-relative paths, one per line, and select **Analyze files**. In Commerce, try `orders/api.py` and open the Shipping or Warehouse citation under **Downstream impact**. The report shows changed services, downstream teams and suggested tests. If some paths are missing or outside your scope, the result is incomplete. The check reads the current index. Use **Compare branches** on a local Git checkout to review removed contracts and changes across two commits.
 
 For a managed workspace named `shop`, use the paths returned by `list_files`. Run `depvoyage workspaces list` to find the name or ID. See the [agent workflow](architecture/CONTEXT.md#review-changed-files-with-an-agent) for the equivalent MCP inputs.
 
@@ -583,7 +583,7 @@ The table covers the full source registry. The [generated MCP reference](https:/
 | `evaluate_hypothesis` | trace, environment, span, mechanism | Supporting evidence, alternatives and verdict |
 | `explain_root_cause` | trace, environment | [Guided investigation](architecture/INVESTIGATION.md#guided-investigation) of up to three branches |
 | `diagnose_incident` | trace, environment and optional window | [Automated root-cause analysis](architecture/INVESTIGATION.md#automated-root-cause-analysis), evidence, possible callers and next checks |
-| `plan_business_change` | requirement, optional conditions, capability, mode, depth and field/type | [Review tasks, blockers, owners, unknowns and evidence](architecture/PROVIDERS.md#agent-interface) |
+| `plan_business_change` | requirement, optional conditions, capability, mode, depth, field/type or remove | [Review tasks, blockers, owners, unknowns and evidence](architecture/PROVIDERS.md#agent-interface) |
 | `explore_dependencies` | query, optional mode, direction and depth | Traverse native and provider evidence |
 | `provider_status` | none | Visible active and stale provider relationships |
 | `provider_evidence` | key | Source bindings and export reference for a current link |
@@ -594,7 +594,7 @@ The table covers the full source registry. The [generated MCP reference](https:/
 | `workspace_report` | optional section, query, offset and limit | Health, debt, changes, architecture, folders or a Markdown guide for visible files |
 | `list_symbols` | optional query, path, offset and limit | Named declarations with source locations and candidate IDs for expand_node |
 | `list_files` | optional query, folder, status, offset and limit | Visible paths, test labels and method locations, service owners, source availability, digests and diagnostics |
-| `review_change` | paths, optional requirement and conditions | One indexed review with [owners, callers, suggested tests and policy checks](architecture/CONTEXT.md#review-changed-files-with-an-agent) |
+| `review_change` | paths, optional requirement, conditions and remove | One indexed review with [owners, callers, suggested tests and policy checks](architecture/CONTEXT.md#review-changed-files-with-an-agent) |
 | `impact_summary` | node, nodes, path, paths or service, optional depth, group_by, offset, limit and detail (files for nodes grouped by service) | [Total affected services and teams](architecture/ENTERPRISE.md#ask-who-is-affected), with evidence and paging |
 | `list_services` | optional query, offset and limit | Services with their folders, hosts and owners |
 | `package_usage` | package, optional offset and limit | Repositories that depend on a package and the versions they request |

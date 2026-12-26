@@ -634,6 +634,8 @@ dialog:has(.file-review) {
 .impact-form label { font-weight: 600; }
 .impact-form p { margin: 0 0 4px; }
 .impact-form small { margin: 0 0 4px; }
+.removal-impact { margin: 16px 0; padding: 14px; border: 1px solid var(--line); border-radius: 10px; overflow-wrap: anywhere; }
+.removal-impact h3 { margin-top: 0; }
 .impact-form .primary { justify-self: start; }
 .impact-form input[readonly] { background: #f6f8fc; }
 #impact-status, #impact-error { margin: 10px 0 0; }

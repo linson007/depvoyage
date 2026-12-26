@@ -232,6 +232,7 @@ def plan_business_change(
     capability=None,
     field=None,
     new_type=None,
+    remove=None,
     *,
     _coverage=None,
 ):
@@ -321,6 +322,22 @@ def plan_business_change(
         and len(terms(seeds[0].partition(":")[2])) == len(terms(result["alternatives"][0].partition(":")[2]))
     ):
         actions.append("Multiple capabilities matched. Repeat with an explicit capability before acting.")
+    if remove:
+        from depvoyage import removal
+
+        if mode in ("graphify", "repowise") or field or new_type:
+            raise ValueError(
+                "Preview one removal in a native-enabled mode separately from field type changes."
+            )
+        preview = removal.preview(db, remove, depth, result["evidence"])
+        result["removal"] = preview
+        if preview["required_by"]:
+            actions.append("Migrate the required field and its schema before removing it.")
+        if not preview["in_requirement_evidence"]:
+            actions.append("Confirm that the removal belongs to the proposed requirement.")
+        if preview["gaps"]:
+            actions.append("Check removal evidence gaps and confirm omitted consumers.")
+        actions.append("Verify the replacement with contract owners and migrate callers before removal.")
     if field or new_type:
         if not field or not field.startswith("field:") or not new_type or mode in ("graphify", "repowise"):
             raise ValueError("Supply field: and new_type together in a native-enabled mode")
@@ -343,7 +360,9 @@ def plan_business_change(
         actions.append("Verify external integrations. No endpoint was reached.")
     result.update(
         assessment="blocked"
-        if blockers or result.get("field_simulation", {}).get("potential_conflicts")
+        if blockers
+        or result.get("field_simulation", {}).get("potential_conflicts")
+        or result.get("removal", {}).get("required_by")
         else "needs_confirmation"
         if actions
         else "review_required",

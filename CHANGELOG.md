@@ -1,5 +1,10 @@
 # Project updates
 
+## v0.15.0 · Contract removal previews · 26 December 2026
+
+- [Preview a proposed removal](architecture/PROVIDERS.md#preview-a-contract-removal) alongside partner policy checks in Impact analysis, Git reviews and MCP. Inspect caller citations, declared required fields and coverage gaps. Try the event and route in the read-only Commerce demo.
+- Review [shared tool grants](GATEWAY.md#limit-tools-and-check-service-health) for native caller evidence. Restart servers and reload the dashboard after upgrading. Existing queries are unchanged without `remove`. No index migration.
+
 ## v0.14.0 · Large pull request reviews · 26 December 2026
 
 - [Local PR reports](architecture/ENTERPRISE.md#report-on-pull-requests) traverse once per batch across multiple pages. Citations remain tied to the reader's transaction. Remote pagination and permissions are unchanged.

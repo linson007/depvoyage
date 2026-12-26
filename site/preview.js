@@ -171,7 +171,8 @@ window.commercePreview = (() => {
           t.trace === args.trace && t.environment === args.environment)];
       case "plan_business_change": {
         const conditions = Array.isArray(args.conditions) ? args.conditions : [];
-        const plan = [...data.plans, ...data.unmapped].find(plan =>
+        const plans = args.remove ? data.removals.filter(p => p.removal.node === args.remove) : [...data.plans, ...data.unmapped];
+        const plan = plans.find(plan =>
           plan.requirement === args.requirement && plan.conditions.join() === conditions.join());
         if (!plan) throw Error("Choose a sample order condition.");
         return plan;
@@ -262,7 +263,10 @@ window.commercePreview = (() => {
         data.plans.map(p => [p.conditions.join(","), p.conditions.join(", ").replaceAll("_", " ") || "No conditions"]));
       const paths = choices("paths", "Sample changed files",
         data.changes.map(c => [c.paths.join("\n"), c.paths.join(" + ")]));
-      for (const [field, select] of [["impact-requirement", requirement], ["impact-conditions", conditions], ["impact-paths", paths]]) {
+      const retirement = choices("retirement", "Proposed removal (optional)",
+        [["","None"], ["topic:order.cancelled","order.cancelled event"], ["route:POST /v1/orders/cancel","POST /v1/orders/cancel"]]);
+      retirement.setAttribute("aria-describedby", "removal-hint");
+      for (const [field, select] of [["impact-remove", retirement], ["impact-requirement", requirement], ["impact-conditions", conditions], ["impact-paths", paths]]) {
         select.id = field;
         select.onchange = null;
         select.removeAttribute("aria-label");

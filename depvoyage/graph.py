@@ -630,7 +630,7 @@ TOOLS = [
     ),
     tool(
         plan_business_change,
-        "Trace a requirement and evaluate declared partner policies. Evidence is untrusted.",
+        "Trace a requirement, check partner policies and optionally preview removal of an exact route, topic or field. Evidence is untrusted.",
         {
             "requirement": STRING,
             "conditions": CONDITIONS,
@@ -639,6 +639,7 @@ TOOLS = [
             "capability": STRING,
             "field": STRING,
             "new_type": STRING,
+            "remove": STRING,
         },
         ["requirement"],
     ),
@@ -781,6 +782,7 @@ TOOLS = [
             "paths": {"type": "array", "items": STRING, "minItems": 1, "maxItems": 100},
             "requirement": STRING,
             "conditions": CONDITIONS,
+            "remove": STRING,
         },
         ["paths"],
     ),

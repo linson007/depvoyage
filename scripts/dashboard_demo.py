@@ -168,6 +168,12 @@ def snapshot(home):
             )
             for conditions in (["paid", "before_dispatch"], ["paid"], [])
         ],
+        "removals": [
+            read("plan_business_change", requirement=requirement, conditions=conditions, remove=node)
+            for requirement in ("Allow partial order cancellation", "Audit cancellation endpoint")
+            for conditions in (["paid", "before_dispatch"], ["paid"], [])
+            for node in ("topic:order.cancelled", "route:POST /v1/orders/cancel")
+        ],
         "unmapped": [
             read("plan_business_change", requirement="Audit cancellation endpoint", conditions=plan)
             for plan in (["paid", "before_dispatch"], ["paid"], [])

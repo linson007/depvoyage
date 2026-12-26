@@ -352,6 +352,18 @@ graph, state, plan = fixture(Path(sys.argv[1]).parent)
     await results.getByRole("button", {name:"Edit proposal"}).click();
     assert.equal(await requirement.evaluate(el => el === document.activeElement), true);
 
+    const removal = proposalForm.getByLabel("Proposed removal (optional)");
+    await removal.fill("topic:order.cancelled");
+    await proposalForm.getByRole("button", {name:"Analyze proposal"}).click();
+    await results.locator(".removal-impact").getByText(/2 other services/).waitFor();
+    await click('.removal-impact [data-file="shipping/listener.py"]');
+    await page.locator(".file-review mark").first().waitFor();
+    await click("#close");
+    await removal.fill("topic:missing");
+    await proposalForm.getByRole("button", {name:"Analyze proposal"}).click();
+    await results.locator(".removal-impact").getByText(/no visible declaration/).waitFor();
+    await removal.fill("");
+
     // A late proposal response must be ignored after switching to the file workflow.
     let releaseProposal;
     const holdProposal = new Promise(resolve => { releaseProposal = resolve; });

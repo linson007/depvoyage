@@ -28,7 +28,7 @@ def active(groups):
     return {(group["id"], group["active"]) for group in groups.values()}
 
 
-def callers(db, catalog, path, src, rel, target, line):
+def contract_nodes(db, path, src, rel, target, line):
     nodes = {target}
     if rel == "handles":
         nodes.update(
@@ -39,6 +39,11 @@ def callers(db, catalog, path, src, rel, target, line):
                 (path, src, line),
             )
         )
+    return nodes
+
+
+def callers(db, catalog, path, src, rel, target, line):
+    nodes = contract_nodes(db, path, src, rel, target, line)
     rows = []
     for node in sorted(nodes):
         for p, n, digest in db.execute(

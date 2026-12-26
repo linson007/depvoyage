@@ -174,6 +174,21 @@ Select a live tool with `--graphify-tool` or `--repowise-tool`. Each provider re
 
 Availability depends on the installed server, indexes and tool profile. A failed live query leaves native results intact. [Snapshot review](CONTEXT.md#review-a-change) can consume an optional Repowise breaking-change report.
 
+## Preview a contract removal
+
+Choose an exact indexed node from a citation or the graph. For example, in an initialized Commerce-style workspace run the following commands.
+
+```sh
+depvoyage plan_business_change --workspace shop "Allow partial order cancellation" --conditions paid --conditions before_dispatch --remove topic:order.cancelled
+depvoyage review --workspace shop --file orders/api.py --requirement "Allow partial order cancellation" --remove "route:POST /v1/orders/cancel"
+```
+
+In **Impact analysis → Describe a change**, use **Proposed removal**. For MCP pass `remove` to `plan_business_change` or to `review_change` with paths and a requirement. Use one `route:`, `scoped-route:`, `topic:` or `field:` identifier and a native-enabled mode. Run a field type proposal separately. The preview follows current visible dependencies, including service-specific HTTP links at matched handlers. It leaves files, routes and the index unchanged. The Git review uses the selected working or staged side. Use its base evidence for an already deleted contract.
+
+Check `removal.providers`, `required_by`, `impact.groups`, `impact.own_service_evidence` and `gaps`. A declared required field blocks the proposal. Other removals need at least confirmation. A policy can independently block the proposal. Verify that the candidate belongs to the requirement, especially with `outside_requirement_evidence`. Missing consumers, multiple declarations, incomplete field usage and unresolved calls need manual checks. A relationship can reflect an indirect dependency. Zero matches cannot establish that a contract is unused.
+
+The preview shows up to 20 declaration and 20 requirement citations, up to 100 starting nodes and the first 50 external services. Check limits and the returned `nodes` when following up with `impact_summary`. That tool infers the origin from its starting nodes, so its local versus external grouping can differ. Verify replacement contracts, callers and migrations with their owners before removal.
+
 ## Agent interface
 
 Use [stdio or the gateway](../README.md#connect-a-coding-agent). The default mode is native. In addition to the tools below, `locate_code`, `references`, `reconcile` and `investigate_change` accept a provider mode.

@@ -110,6 +110,20 @@ class ChangeReview(unittest.TestCase):
         for path in ("../file.py", "orders/api.py", "orders/missing.py", "orders/.git/test.py"):
             self.cli("review", "--file", path, ok=False)
 
+    def test_removal_preview(self):
+        text = self.cli(
+            "review",
+            "--file",
+            "orders/api.py",
+            "--requirement",
+            "Allow partial order cancellation",
+            "--remove",
+            "topic:order.cancelled",
+        )
+        self.assertIn("Proposed removal", text)
+        self.assertIn("Review with `warehouse`", text)
+        self.cli("review", "--remove", "topic:order.cancelled", ok=False)
+
     def test_templates(self):
         for client in ("codex", "cursor", "claude", "copilot"):
             text = self.cli("connect", "--instructions", client)
