@@ -12,6 +12,7 @@ const siteUrl = "https://linson007.github.io/depvoyage/";
 const read = (file) => readFileSync("../" + file, "utf8");
 const git = (...args) => execFileSync("git", args, { cwd: "..", encoding: "utf8" }).trim();
 const rev = git("rev-parse", "--short", "HEAD");
+const sourceRef = git("rev-parse", "HEAD");
 const files = new Set(git("ls-files").split("\n"));
 const [tools, compact, reviewTools] = JSON.parse(
   execFileSync(
@@ -201,21 +202,14 @@ function render(page) {
             "</li>",
         )
         .join("");
-      return (
-        '<h2 id="' +
-        name +
-        '">' +
-        name +
-        "</h2><p>" +
-        esc([description, argumentNotes[name]].filter(Boolean).join(" ")) +
-        "</p>" +
-        (fields ? "<ul>" + fields + "</ul>" : "<p>No arguments required.</p>")
-      );
+      const detail = esc([description, argumentNotes[name]].filter(Boolean).join(" "));
+      return `<h2 id="${name}" class="tool-name"><code>${name}</code></h2><p>${detail}</p>${
+        fields ? `<ul>${fields}</ul>` : "<p>No arguments required.</p>"
+      }`;
     });
     return (
-      "<h1>MCP tool reference</h1><p>These " +
-      tools.length +
-      ' read-only tools come from the current registry. <a href="docs.html#connect-a-coding-agent">Connect a coding agent</a> to get started. Omit both profile flags for the full registry.</p>' +
+      `<h1>MCP tool reference</h1><p>Find arguments and limits for all ${tools.length} read-only tools. Use Search to find a tool or an argument such as <code>expected_generation</code>. <a href="docs.html#connect-a-coding-agent">Connect a coding agent</a> to get started.</p>
+      <p>Choose the <a href="#review-tools">focused review profile</a> or <a href="#compact-mode">compact profile</a> for local use. Omit both profile flags for the full registry.</p>` +
       `<p>For tools with <code>offset</code> or <code>after</code>, pass the first response’s
       <code>snapshot_info.generation</code> as <code>expected_generation</code> on later pages.
       Restart from the first page if the snapshot changes.</p>` +
@@ -243,7 +237,7 @@ function render(page) {
   return html.replaceAll("<table>", '<div class="table"><table>').replaceAll("</table>", "</table></div>");
 }
 for (const page of catalog) page.html = render(page);
-const common = { catalog, repo, rev, esc, groups: Object.keys(groups), siteUrl };
+const common = { catalog, repo, rev, sourceRef, esc, groups: Object.keys(groups), siteUrl };
 const output = new Map();
 for (const page of catalog) {
   const deploymentsPage = page.base === "products"
@@ -288,14 +282,13 @@ for (const [url, label, title, frame, guide] of demos) {
   const tabs = demos.map(([path, name]) =>
     `<a href="${path}"${path === url ? ' aria-current="page"' : ""}>${name}</a>`).join("");
   search.push([title, "Interactive dashboard · Commerce demo", url]);
-  if (url !== "review-portal.html") {
+  if (url !== "review-portal.html")
     search.push(["API & events", "Exposed APIs, outbound calls and message topics · " + title, url + "?view=api"]);
-  }
   output.set(url, layout(common, {url, title, description: `Explore the ${title} with synthetic data from the read-only Commerce sample.`}, `
     <main id="main" class="demo-page">
-      <div class="demo-bar"><h1>Commerce demo<span class="demo-context"> · ${title}</span></h1>
+      <div class="demo-bar"><h1>Commerce demo<span class="visually-hidden"> · ${title}</span></h1>
         <nav aria-label="Switch demo">${tabs}</nav>
-        <p>Synthetic data · Read-only</p>
+        <p>Read-only sample</p>
         <a href="${guide}">Setup guide →</a>
       </div>
       <noscript><p>The interactive sample requires JavaScript. <a href="${guide}">Read the setup guide</a>.</p></noscript>
@@ -309,7 +302,14 @@ const comparison = {
   title: "DepVoyage vs Graphify vs Repowise",
   description: "Compare standalone checks and combined change analysis in an interactive five-repository benchmark.",
 };
-search.push([comparison.title, "Compare", comparison.url], ["Provider benchmarks", "Compare", "compare.html#benchmarks"]);
+search.push(
+  ["Review a partial cancellation", "Impact analysis · Commerce demo", "dashboard.html?view=impact"],
+  [comparison.title, "Compare", comparison.url],
+  ["Compare evidence for partial cancellation", "Compare", "compare.html#demo"],
+  ["Provider benchmarks", "Compare", "compare.html#benchmarks"],
+  ["Investigate a warehouse timeout", "Incidents · Commerce demo", "dashboard.html?view=traces"],
+  ["Try Team review", "Change review · Commerce demo", "dashboard.html?view=review"],
+);
 output.set(comparison.url, layout(common, comparison,
   compare(common, JSON.parse(read("benchmarks/comparison.json")), plans)));
 output.set(
@@ -319,13 +319,20 @@ output.set(
     null,
     home(
       common,
-      { full: tools.length, compact: compact.length, review: reviewTools.length },
+      tools.length,
       pages.get("CHANGELOG.md").headings[0],
       plans,
     ),
   ),
 );
-writeFileSync("dist/search.js", "window.sections=" + JSON.stringify(search) + ";");
+const suggested = [
+  ["Install DepVoyage", "Quick start", "docs.html#install-it-yourself"],
+  ["Connect a coding agent", "Quick start", "docs.html#connect-a-coding-agent"],
+  ["Review a partial cancellation", "Commerce demo", "dashboard.html?view=impact"],
+  ["MCP tool reference", "Reference", "tools.html"],
+  ["Teams vs Enterprise", "Deployments", "products.html"],
+];
+writeFileSync("dist/search.js", "window.siteSearch=" + JSON.stringify({ entries: search, suggested }) + ";");
 const publicUrls = [...output.keys()]
   .filter(url => !url.startsWith("commerce"))
   .map(url => `  <url><loc>${siteUrl}${url === "index.html" ? "" : url}</loc></url>`);

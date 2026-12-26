@@ -7,7 +7,7 @@ const labels = {
   combined: "All three",
 };
 
-export function compare({ repo }, { exports, modes }, plans) {
+export function compare({ repo, sourceRef }, { exports, modes }, plans) {
   const entries = Object.entries(labels);
   const report = ([mode, name]) => {
     const row = modes[mode];
@@ -39,18 +39,16 @@ export function compare({ repo }, { exports, modes }, plans) {
   };
   const score = checks => checks.filter(Boolean).length + "/" + checks.length;
   return `<main class="wrap comparison-page" id="main">
-    <div class="eyebrow">Tool comparison · Five fictional repositories</div>
     <h1>DepVoyage <em>vs</em> Graphify <em>vs</em> Repowise</h1>
-    <p class="intro">Which tool can help you review a change? Start with the question you need to answer.</p>
-    <div class="choices">
-      <div><a href="https://github.com/Graphify-Labs/graphify">Graphify on GitHub ↗</a><p>Explore connections between symbols, documents and subsystems in a knowledge graph.</p></div>
-      <div><a href="https://github.com/repowise-dev/repowise">Repowise on GitHub ↗</a><p>Check service contracts and find consumers affected by an API change.</p></div>
-      <div><a href="docs.html#quick-start">DepVoyage →</a><p>Trace callers locally or coordinate a release across service owners. <a href="products.html">Compare Teams vs Enterprise →</a></p></div>
-    </div>
+    <p class="intro">Compare the evidence each tool provides for one change across five fictional repositories.</p>
+    <nav class="compare-jumps" aria-label="On this page">
+      <a href="#demo">Try the comparison</a>
+      <a href="#standalone">Standalone results</a>
+      <a href="#benchmarks">Combined results and setup</a>
+    </nav>
     <section id="demo">
-      <div class="eyebrow">Interactive demo · Recorded results</div>
       <h2>Can a customer cancel one item after payment?</h2>
-      <p>Assume the order hasn’t shipped. Switch inputs to see which links DepVoyage finds. Export-only views use only imported relationships. <a href="#benchmarks">Fixture and versions</a> · <a href="#standalone">Direct tool checks ↓</a></p>
+      <p>Assume the order hasn’t shipped. Select a source to see which links it contributes in the recorded run. Export-only views show imported relationships.</p>
       <div class="lab">
         <fieldset class="source-group"><legend class="visually-hidden">Evidence sources</legend>
           <div class="lab-controls">${entries.map(([key, name]) =>
@@ -69,6 +67,11 @@ export function compare({ repo }, { exports, modes }, plans) {
         <tr><td>Repowise</td><td>${score(exports.repowise)}</td><td>Handler, two event subscriptions and warehouse POST in contracts.json. The warehouse subscription was missing.</td></tr>
         <tr><td>DepVoyage</td><td>${modes.native.hits.length}/6</td><td>All six links above with default parsers. The aliased TypeScript call was missing.</td></tr>
       </tbody></table></div>
+      <div class="choices">
+        <div><a href="docs.html#quick-start">DepVoyage quick start →</a><p>Trace callers locally or coordinate a release across service owners.</p></div>
+        <div><a href="https://github.com/Graphify-Labs/graphify">Graphify on GitHub ↗</a><p>Explore how symbols, documents and subsystems connect in a knowledge graph.</p></div>
+        <div><a href="https://github.com/repowise-dev/repowise">Repowise on GitHub ↗</a><p>Check service contracts and find consumers affected by an API change.</p></div>
+      </div>
     </section>
     <section id="benchmarks">
       <h2>What changes when you combine them?</h2>
@@ -84,7 +87,7 @@ export function compare({ repo }, { exports, modes }, plans) {
       <p>The sample trace records an HTTP 504 from the warehouse. <a href="providers.html#trace-a-failure-back-to-the-order-api">Follow the timeout back to the order API →</a></p>
       <h3>Reproduce the benchmark</h3>
       <p>Graphify 0.9.132 (code only) and Repowise 0.65.0 (mock embeddings, no prose) ran on the same curated Commerce fixture. DepVoyage used language parsers without the optional TypeScript compiler. The <a href="dashboard.html?view=review">Teams dashboard demo</a> uses a smaller Python sample with three services. Its counts differ from this five-repository lab.</p>
-      <p><a href="providers.html#reproduce-the-five-repository-lab">Run the lab →</a> · <a href="${repo}/blob/main/benchmarks/comparison.py">Export checks</a> · <a href="providers.html#comparison">Raw results and limitations</a></p>
+      <p><a href="providers.html#reproduce-the-five-repository-lab">Run the lab →</a> · <a href="${repo}/blob/${sourceRef}/benchmarks/comparison.py">Export checks</a> · <a href="providers.html#comparison">Raw results and limitations</a></p>
     </section>
   </main>`;
 }

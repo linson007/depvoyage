@@ -4,7 +4,7 @@
 
 DepVoyage gives coding agents a way to trace dependencies across repositories and partner APIs through MCP. Before writing code, your agent can flag declared business rules that block a change, identify affected teams and show the evidence behind each finding.
 
-[Project site](https://linson007.github.io/depvoyage/) · [Interactive demos](https://linson007.github.io/depvoyage/dashboard.html) · [Documentation](https://linson007.github.io/depvoyage/walkthrough.html) · [Project updates](CHANGELOG.md)
+[Project site](https://linson007.github.io/depvoyage/) · [Interactive demos](https://linson007.github.io/depvoyage/dashboard.html) · [Product walkthrough](https://linson007.github.io/depvoyage/walkthrough.html) · [MCP reference](https://linson007.github.io/depvoyage/tools.html) · [Project updates](CHANGELOG.md)
 
 Start with a change that crosses repositories. Verify the caller at its cited line, identify the owner and run the suggested tests. Partner decisions require maintained capability mappings and policy declarations. When a proposal has no mapping, review the suggested source files and confirm any draft route mapping with its owner. The planner never writes a rule.
 
@@ -23,7 +23,7 @@ The authenticated Enterprise portal is an optional self-hosted pilot with one ac
 
 ### Explore the dashboards
 
-Follow a cancellation from a [developer’s change review](https://linson007.github.io/depvoyage/dashboard.html?view=review) to the [Enterprise release overview](https://linson007.github.io/depvoyage/enterprise-dashboard.html) and the [service owner’s review portal](https://linson007.github.io/depvoyage/review-portal.html). The three read-only demos use the same fictional Commerce workspace. [Walk through the example](architecture/PRODUCTS.md#follow-one-commerce-release).
+Follow a cancellation from a [developer’s change review](https://linson007.github.io/depvoyage/dashboard.html?view=review) to the [Enterprise release overview](https://linson007.github.io/depvoyage/enterprise-dashboard.html) and the [service owner’s review portal](https://linson007.github.io/depvoyage/review-portal.html). Use the demo switcher to move between them. The three read-only demos use the same fictional Commerce workspace. [Walk through the example](architecture/PRODUCTS.md#follow-one-commerce-release).
 
 ## Quick start
 

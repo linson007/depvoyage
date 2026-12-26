@@ -9,7 +9,7 @@ const branch = icon(
 const cube = icon('<path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10"/>');
 const wave = icon('<path d="M2 12h4l4-9 4 18 4-9h4"/>');
 const network = `<section class="network" aria-label="Interactive order cancellation example">
-  <div class="panelbar"><span><i></i> CHANGE IMPACT</span><span>SELECT A NODE</span></div>
+  <div class="panelbar"><strong>Order cancellation</strong><span>Select a node</span></div>
   <div class="map">
     <svg class="routes" viewBox="0 0 500 280" preserveAspectRatio="none" aria-hidden="true">
       <path d="M250 54V115M250 145V169Q250 184 235 184H145Q130 184 130 199V230M250 169Q250 184 265 184H355Q370 184 370 199V230"/>
@@ -25,45 +25,44 @@ const network = `<section class="network" aria-label="Interactive order cancella
   <div class="caption" aria-live="polite">The declared warehouse policy allows only whole reservations. A partial release needs a policy change.</div>
 </section>`;
 
-export function home({ esc }, counts, latest, comparison) {
+export function home({ esc }, toolCount, latest, comparison) {
   return `<main id="main">
   <div class="hero wrap">
     <div class="pitch">
-      <div class="eyebrow"><span class="dot"></span> Your AI agent understands your code.</div>
-      <h1>Does it know what your change <em>could break?</em></h1>
-      <p>Trace a change across repositories to the source line and team that depend on it. To check partner rules, add a reviewed mapping and policy declaration.</p>
-      <div class="actions"><a class="cta" href="docs.html#quick-start">Get started ${arrow}</a><a class="secondary" href="dashboard.html">Explore demos ${arrow}</a></div>
+      <h1>See what your code change <em>could break.</em></h1>
+      <p>DepVoyage traces changes across repositories to affected callers, services and tests. Review the evidence in a local dashboard or bring it into your coding agent through MCP.</p>
+      <div class="actions"><a class="cta" href="#setup">Get started ${arrow}</a><a class="secondary" href="dashboard.html">Try the live demo ${arrow}</a></div>
     </div>
     ${network}
   </div>
-  <section class="wrap quick" id="setup">
+  <section class="wrap quick" id="setup" aria-labelledby="setup-title">
     <div>
-      <div class="eyebrow">Quick start</div>
-      <h2>Set it up in one line.</h2>
-      <p>Paste this into your coding agent inside your repository. Index locally and ask what a change could break. No API key required.</p>
+      <h2 id="setup-title">Set up DepVoyage</h2>
+      <p>Open your coding agent in a trusted repository and paste the prompt. DepVoyage indexes your code locally and requires no API key.</p>
       <div class="setup-links">
         <a href="setup.html">Read the setup prompt ${arrow}</a>
         <a href="docs.html#install-it-yourself">Install it yourself ${arrow}</a>
-        <a href="docs.html#connect-a-coding-agent">Connect your AI assistants ${arrow}</a>
-        <a href="docs.html#run-a-first-review">Review your first change ${arrow}</a>
-        <a href="docs.html#choose-what-to-index">Choose folders ${arrow}</a>
-        <a href="docs.html#choose-an-active-worktree">Select a Git worktree ${arrow}</a>
-        <a href="docs.html#upgrade-depvoyage">Upgrade DepVoyage ${arrow}</a>
-        <a href="readiness.html#compatibility-in-1x">1.x compatibility ${arrow}</a>
       </div>
     </div>
-    <div class="terminal"><div class="terminalbar">Agent prompt</div><pre><code>Read https://linson007.github.io/depvoyage/setup.md and set up DepVoyage in this repository.</code></pre></div>
+    <div class="terminal"><div class="terminalbar">Prompt for your coding agent</div><pre><code>Read https://linson007.github.io/depvoyage/setup.md and set up DepVoyage in this repository.</code></pre></div>
+    <details class="setup-options">
+      <summary>More setup options</summary>
+      <div class="setup-links">
+        <a href="docs.html#connect-a-coding-agent">Connect an agent ${arrow}</a>
+        <a href="docs.html#run-a-first-review">Run your first review ${arrow}</a>
+        <a href="docs.html#choose-what-to-index">Choose folders ${arrow}</a>
+        <a href="docs.html#choose-an-active-worktree">Select a Git worktree ${arrow}</a>
+        <a href="docs.html#select-a-workspace">Switch workspaces ${arrow}</a>
+        <a href="docs.html#upgrade-depvoyage">Upgrade DepVoyage ${arrow}</a>
+        <a href="readiness.html#compatibility-in-1x">Check 1.x compatibility ${arrow}</a>
+      </div>
+    </details>
   </section>
-  <div class="news"><div class="wrap"><strong>Latest update</strong><a href="changelog.html#${latest.id}">${esc(latest.label.replace(/^Unreleased · /, ""))} ${arrow}</a></div></div>
   <section class="wrap quick" id="dashboard" aria-labelledby="dashboard-title">
     <div>
-      <div class="eyebrow">Interactive dashboard</div>
-      <h2 id="dashboard-title">Follow an order cancellation.</h2>
-      <p>Follow a change from code review to release. Switch between three read-only demos without signing in or installing DepVoyage.</p>
-      <a href="dashboard.html">Open Teams dashboard ${arrow}</a>
-      <a href="enterprise-dashboard.html">Check release readiness ${arrow}</a>
-      <a href="review-portal.html">Inspect migration history ${arrow}</a>
-      <a href="docs.html#open-the-local-dashboard">Run locally on your code ${arrow}</a>
+      <h2 id="dashboard-title">Try it with sample code</h2>
+      <p>Follow an order cancellation in the read-only Commerce demo. Start with any task, then switch to Enterprise to see how teams coordinate a release.</p>
+      <a href="docs.html#open-the-local-dashboard">Open the dashboard on your code ${arrow}</a>
     </div>
     <div id="review">
       <a href="dashboard.html?view=files">${cube}<span>Review a file<small>Find callers and tests for orders/api.py</small></span>${arrow}</a>
@@ -72,33 +71,32 @@ export function home({ esc }, counts, latest, comparison) {
       <a href="dashboard.html?view=traces">${wave}<span>Investigate a failed request<small>Review the evidence for a warehouse timeout</small></span>${arrow}</a>
     </div>
   </section>
-  <section class="wrap quick" id="teams" aria-labelledby="teams-title">
-    <div>
-      <div class="eyebrow">DepVoyage Teams</div>
-      <h2 id="teams-title">Who calls the code you changed?</h2>
-      <p>Compare Git edits with HEAD, follow callers to source lines and check suggested tests. Save drafts privately to compare reviews before sharing Markdown.</p>
-      <a href="dashboard.html?view=review">Try Team review ${arrow}</a>
-      <a href="small-team.html#draft-a-team-review">Review your own code ${arrow}</a>
-      <a href="vscode.html">Review in VS Code ${arrow}</a>
+  <section class="wrap home-section" id="teams" aria-labelledby="teams-title">
+    <div class="section-heading">
+      <h2 id="teams-title">Choose a deployment</h2>
+      <a href="products.html">Compare Teams and Enterprise ${arrow}</a>
     </div>
-    <div>
-      <div class="eyebrow">DepVoyage Enterprise</div>
-      <h2>How much of the release plan has been reviewed?</h2>
-      <p>Compare published commits with the declared release scope. Collect migration evidence in a self-hosted pilot and check the plan in protected CI.</p>
-      <a href="enterprise-dashboard.html">Try Enterprise dashboard ${arrow}</a>
-      <a href="review-portal.html">Explore review portal ${arrow}</a>
-      <a href="enterprise.html">Set up a shared graph ${arrow}</a>
-      <a href="enterprise.html#choose-pr-gate-checks">Choose PR gate checks ${arrow}</a>
-    </div>
-    <div class="compare-products">
-      <strong>Both deployments are free and open source under the MIT license.</strong>
-      <a href="products.html">Compare Teams vs Enterprise ${arrow}</a>
+    <div class="deployment-cards">
+      <div>
+        <h3>Teams</h3>
+        <p>Review changes in local checkouts. Trace callers to source lines and find tests to run before merging.</p>
+        <a href="dashboard.html?view=review">Try Team review ${arrow}</a>
+        <a href="small-team.html#draft-a-team-review">Review your own code ${arrow}</a>
+        <a href="vscode.html">Review in VS Code ${arrow}</a>
+      </div>
+      <div>
+        <h3>Enterprise</h3>
+        <p>Coordinate a release across service owners with a shared graph, migration evidence and pull request checks.</p>
+        <a href="enterprise-dashboard.html">Try the release dashboard ${arrow}</a>
+        <a href="review-portal.html">Try the migration review portal ${arrow}</a>
+        <a href="enterprise.html">Set up a shared graph ${arrow}</a>
+        <a href="enterprise.html#choose-pr-gate-checks">Choose PR gate checks ${arrow}</a>
+      </div>
     </div>
   </section>
   <section class="wrap integrations" id="integrations" aria-labelledby="compare-title">
-    <div class="eyebrow">Already using Graphify or Repowise?</div>
-    <h2 id="compare-title">You’ve mapped your code. Now map the consequences.</h2>
-    <p>Can a customer cancel one item after payment? Use exports from either tool or both. Toggle each source to see what it reveals about the warehouse and carrier in this five-repository demo.</p>
+    <h2 id="compare-title">Add evidence from Graphify or Repowise</h2>
+    <p>Switch sources to see how existing exports change the evidence for a partial cancellation in this five-repository example.</p>
     <div class="compare">
       <fieldset class="inputs source-group"><legend class="visually-hidden">Evidence sources</legend>
         <div class="source"><span class="fixed">Always on</span><strong>DepVoyage</strong><p>Follows the order event to shipping and warehouse code, then checks the declared partner policy and team ownership.</p></div>
@@ -109,7 +107,7 @@ export function home({ esc }, counts, latest, comparison) {
         ${Object.entries(comparison)
           .map(
             ([mode, r]) => `<div data-mode="${mode}" ${mode === "combined" ? "" : "hidden"}>
-          <span class="eyebrow">Change plan · ${mode.replaceAll("+", " + ")}</span>
+          <span class="eyebrow">Partial cancellation plan</span>
           <h3>Blocked by warehouse policy</h3>
           <p>The WMS only accepts whole reservations. Ask Warehouse integrations to review partial releases.</p>
           <dl>${[
@@ -130,58 +128,31 @@ export function home({ esc }, counts, latest, comparison) {
     <div class="compare-links"><a href="compare.html">Compare all six configurations ${arrow}</a><a href="providers.html#use-existing-exports">Connect your exports ${arrow}</a><a href="providers.html#how-the-plan-is-built">Trace the evidence ${arrow}</a></div>
     <small>Recorded without the optional TypeScript compiler. Enabling it also resolves the shipping call. The blocker comes from a reviewed rule in this example.</small>
   </section>
-  <section class="wrap paths"><h2>Explore DepVoyage</h2>
-  <div class="cards">${[
-    [cube, "DepVoyage Teams", "Start with one checkout, then add callers across repositories.", "small-team.html"],
-    [branch, "Workspace selection", "Choose a saved index and refresh individual repositories.", "docs.html#select-a-workspace"],
-    [lens, "MCP profiles", `Choose ${counts.review} focused review tools or ${counts.compact} compact tools for local use.`, "tools.html#compact-mode"],
-    [
-      branch,
-      "Architecture",
-      "Follow a source snapshot through indexing, evidence storage and graph traversal.",
-      "system.html",
-    ],
-    [
-      cube,
-      "MCP tools",
-      `Explore all ${counts.full} read-only MCP tools, their arguments and limits.`,
-      "tools.html",
-    ],
-    [
-      wave,
-      "Incident analysis",
-      "Trace failed requests, spot resends and inspect the evidence for a likely cause.",
-      "investigation.html#automated-root-cause-analysis",
-    ],
-    [
-      lens,
-      "Agent context",
-      "Find a handler, trace its callers and read the source at the deployed commit.",
-      "context.html",
-    ],
-    [
-      icon('<path d="M5 3h14v18H5zM8 8h8M8 12h4M10 16l2 2 4-4"/>'),
-      "Change review",
-      "Compare two revisions and check API and event contracts before merging.",
-      "context.html#review-a-change",
-    ],
-    [
-      icon('<path d="M3 3v18h18M8 17v-5m5 5V6m5 11V9"/>'),
-      "Agent evaluation",
-      "Compare file accuracy and token use in the Spring PetClinic trials.",
-      "shadow.html",
-    ],
-  ]
-    .map(
-      ([svg, title, body, url]) =>
-        `<a href="${url}"><span>${svg}</span><h3>${title} ${arrow}</h3><p>${body}</p></a>`,
-    )
-    .join("")}</div></section></main>`;
+  <section class="wrap home-section" aria-labelledby="guides-title">
+    <div class="section-heading">
+      <h2 id="guides-title">Documentation and reference</h2>
+      <a href="walkthrough.html">Read the product walkthrough ${arrow}</a>
+    </div>
+    <ul class="resource-list">${[
+      ["Agent context", "Find callers, trace a deployed revision and cite evidence.", "context.html"],
+      ["Change review", "Check Git changes and API or event contracts before merging.", "context.html#review-a-change"],
+      ["Incident analysis", "Trace failed requests and check evidence for a likely cause.", "investigation.html#automated-root-cause-analysis"],
+      ["MCP tool reference", `Browse ${toolCount} tools, arguments and local profiles.`, "tools.html"],
+      ["System architecture", "Follow source through indexing, storage and graph traversal.", "system.html"],
+      ["Agent evaluation", "Review the Spring PetClinic results and their limits.", "shadow.html"],
+    ].map(([title, body, url]) => `<li><a href="${url}"><strong>${title}</strong><small>${body}</small>${arrow}</a></li>`).join("")}</ul>
+  </section>
+  <div class="news"><div class="wrap"><strong>Latest update</strong><a href="changelog.html#${latest.id}">${esc(latest.label.replace(/^Unreleased · /, ""))} ${arrow}</a></div></div>
+</main>`;
 }
 
-export function layout({ catalog, repo, rev, esc, groups, siteUrl }, page, customContent) {
+export function layout({ catalog, repo, rev, sourceRef, esc, groups, siteUrl }, page, customContent) {
   const current = (url) => (page?.url === url ? 'aria-current="page"' : "");
   const link = (url, label) => `<a ${current(url)} href="${url}">${esc(label)}</a>`;
+  const onGuide = page?.group && page.url !== "products.html";
+  const onDemo = ["dashboard.html", "enterprise-dashboard.html", "review-portal.html"].includes(page?.url);
+  const primaryLink = (url, label, active) =>
+    `<a ${current(url)}${active ? ' class="section-current"' : ""} href="${url}">${esc(label)}</a>`;
   const brand =
     '<a class="brand" href="index.html"><img src="mark.svg" width="33" height="33" alt="">DepVoyage</a>';
   const title = esc(page
@@ -196,9 +167,13 @@ export function layout({ catalog, repo, rev, esc, groups, siteUrl }, page, custo
           .join("")}</section>`,
     )
     .join("");
+  const anchors = (page?.headings ?? []).map(({ id, label }) => link("#" + id, label)).join("");
+  const guide = page?.html?.replace("</h1>", `</h1>${anchors
+    ? `<details class="compact-toc"><summary>On this page</summary><nav aria-label="On this page">${anchors}</nav></details>`
+    : ""}`);
   const description = esc(page
     ? page.description ?? page.label + " · DepVoyage documentation for developers and coding agents."
-    : "Help AI coding agents trace changes and investigate failures across repositories and partner APIs through MCP. Works with Graphify and Repowise.");
+    : "Trace changes across repositories to affected callers, services and tests with the DepVoyage dashboard or your coding agent through MCP.");
   const canonical = siteUrl + (page?.url ?? "");
   return `<!doctype html>
 <html lang="en"><head>
@@ -215,21 +190,22 @@ export function layout({ catalog, repo, rev, esc, groups, siteUrl }, page, custo
 <script defer src="app.js?v=${rev}"></script></head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header><div class="wrap top">${brand}<nav id="primary" aria-label="Main">
-${link("walkthrough.html", "Docs")}${link("products.html", "Deployments")}${link("dashboard.html", "Demos")}${link("compare.html", "Compare")}${link("providers.html", "Integrations")}${link("system.html", "Architecture")}${link("public-benchmark.html", "Benchmarks")}${link("changelog.html", "Updates")}
-</nav><button class="search" aria-label="Search documentation">${lens}<span>Search</span><kbd>/</kbd></button>
-<a class="github" href="${repo}">GitHub ${outward}</a>
-<button class="toggle" aria-label="Main menu" aria-expanded="false" aria-controls="primary">${icon('<path d="M3 5h18M3 12h18M3 19h18"/>', 22)}</button></div></header>
+<header><div class="wrap top">${brand}
+<button class="toggle" aria-label="Main menu" aria-expanded="false" aria-controls="primary">${icon('<path d="M3 5h18M3 12h18M3 19h18"/>', 22)}</button>
+<nav id="primary" aria-label="Main">
+${primaryLink("docs.html", "Docs", onGuide)}${primaryLink("dashboard.html", "Demos", onDemo)}${link("products.html", "Deployments")}${link("compare.html", "Compare tools")}${link(repo, "GitHub")}
+</nav><button class="search" aria-label="Search documentation" aria-keyshortcuts="/">${lens}<span>Search</span><kbd aria-hidden="true">/</kbd></button>
+</div></header>
 ${
   page && !customContent
     ? `<main id="main" class="docs wrap">
-<aside class="sidebar"><button aria-expanded="false" aria-controls="directory">Browse guides <span>+</span></button><nav id="directory" aria-label="Guides">${nav}</nav></aside>
-<article><div class="byline"><span>${page.group}</span><a href="${repo}/blob/main/${page.file === "tools" ? "depvoyage/graph.py" : page.file}">View source ${outward}</a></div>${page.html}</article>
-<aside class="toc">${page.headings.length ? "<h3>On this page</h3>" : ""}${page.headings.map(({ id, label }) => link("#" + id, label)).join("")}</aside>
+<aside class="sidebar"><button aria-expanded="false" aria-controls="directory">Browse guides</button><nav id="directory" aria-label="Guides">${nav}</nav></aside>
+<article><div class="byline"><span>${page.group}</span><a href="${repo}/blob/${sourceRef}/${page.file === "tools" ? "depvoyage/graph.py" : page.file}">View source ${outward}</a></div>${guide}</article>
+<aside class="toc">${anchors ? `<nav aria-label="On this page"><h3>On this page</h3>${anchors}</nav>` : ""}</aside>
 </main>`
     : customContent
 }
-<footer><div class="wrap">${brand}<a href="contributing.html">Contribute</a><a href="security.html">Security</a><a href="${repo}/blob/main/LICENSE">MIT license</a><a class="rev" href="${repo}/commit/${rev}">Build ${rev} ${outward}</a></div></footer>
-<dialog aria-label="Search documentation"><form method="dialog"><input aria-label="Search" placeholder="Search guides, tools and arguments…" type="search" autofocus><button>Close</button></form><p class="search-status" role="status"></p><div class="results"></div></dialog>
+<footer><div class="wrap">${brand}<a href="changelog.html">Updates</a><a href="public-benchmark.html">Benchmarks</a><a href="contributing.html">Contribute</a><a href="security.html">Security</a><a href="${repo}/blob/${sourceRef}/LICENSE">MIT license</a><a class="rev" href="${repo}/commit/${sourceRef}">Build ${rev} ${outward}</a></div></footer>
+<dialog aria-label="Search documentation"><form method="dialog"><input aria-label="Search" placeholder="Search guides, tools and arguments…" type="search" autofocus><button type="button" class="close-search">Close</button></form><p class="search-status" role="status"></p><div class="results"></div></dialog>
 </body></html>`;
 }

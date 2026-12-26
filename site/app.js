@@ -3,13 +3,24 @@ const all = (selector) => document.querySelectorAll(selector);
 
 for (const toggle of all("button[aria-controls]")) {
   const menu = document.getElementById(toggle.getAttribute("aria-controls"));
-  menu.addEventListener("click", (event) => {
-    if (event.target.closest("a") && menu.classList.contains("open")) toggle.click();
-  });
-  toggle.onclick = () => {
-    const open = menu.classList.toggle("open");
+  const setOpen = (open) => {
+    menu.classList.toggle("open", open);
     toggle.setAttribute("aria-expanded", String(open));
   };
+  toggle.onclick = () => setOpen(!menu.classList.contains("open"));
+  menu.addEventListener("click", (event) => {
+    if (event.target.closest("a")) setOpen(false);
+  });
+  if (menu.id !== "primary") continue;
+  document.addEventListener("click", (event) => {
+    if (!menu.contains(event.target) && !toggle.contains(event.target)) setOpen(false);
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !one("dialog").open && menu.classList.contains("open")) {
+      setOpen(false);
+      toggle.focus();
+    }
+  });
 }
 for (const node of all(".stepnode")) {
   node.onclick = () => {
@@ -17,7 +28,6 @@ for (const node of all(".stepnode")) {
     one(".caption").textContent = node.dataset.caption;
   };
 }
-one(".stepnode[aria-pressed=true]")?.click();
 for (const block of all("pre:has(> code)")) {
   const button = document.createElement("button");
   button.textContent = "Copy";
@@ -41,17 +51,40 @@ for (const block of all("pre:has(> code)")) {
 const dialog = one("dialog");
 const input = one("dialog input");
 const results = one(".results");
+const searchButton = one(".search");
+const searchStatus = one(".search-status");
 const searchable = text => text.toLowerCase().replace(/[_\s-]+/g, " ").trim();
-function filter() {
-  const query = searchable(input.value);
-  const flag = input.value.trim().startsWith("--");
-  const words = query.split(/\s+/);
-  results.replaceChildren();
-  for (const [title, group, url, fields = ""] of window.sections) {
-    if (flag && !searchable(fields).includes(query)) continue;
+function matches(rawQuery) {
+  const flagPattern = /(?:^|\s)--[\w-]+/g;
+  const flags = (rawQuery.match(flagPattern) ?? []).map(searchable);
+  const query = searchable(rawQuery.replace(flagPattern, " "));
+  if (!query && !flags.length) return [];
+  const words = query ? query.split(" ") : [];
+  const ranked = [];
+  for (const entry of window.siteSearch.entries) {
+    const [title, group, , fields = ""] = entry;
+    // Explicit flags and arguments match from the start of an indexed field.
+    const keys = flags.length ? fields.split(/\s+/).map(searchable) : [];
+    if (!flags.every(flag => keys.some(key => key.startsWith(flag)))) continue;
     const name = searchable(title);
-    const text = name + " " + searchable(group + " " + fields);
-    if (!words.every((word) => text.includes(word))) continue;
+    const category = searchable(group);
+    const includesWords = text => words.every(word => text.includes(word));
+    if (!includesWords(`${name} ${category} ${searchable(fields)}`)) continue;
+    const rank = !query ? 0
+      : name === query ? 4
+      : name.includes(query) ? 3
+      : includesWords(name) ? 2
+      : includesWords(category) ? 1 : 0;
+    const exactFlags = flags.filter(flag => keys.includes(flag)).length;
+    ranked.push({ entry, rank, exactFlags });
+  }
+  return ranked.sort((a, b) => b.rank - a.rank || b.exactFlags - a.exactFlags).map(result => result.entry);
+}
+function filter() {
+  const query = input.value.trim();
+  const entries = query ? matches(query) : window.siteSearch.suggested;
+  results.replaceChildren();
+  for (const [title, group, url] of entries) {
     const link = document.createElement("a");
     link.href = url;
     link.textContent = title;
@@ -59,27 +92,28 @@ function filter() {
     subtitle.textContent = group;
     link.append(subtitle);
     link.onclick = () => dialog.close();
-    if (name === query) results.prepend(link);
-    else results.append(link);
+    results.append(link);
   }
-  const count = results.children.length;
-  one(".search-status").textContent = count
-    ? `${count} ${count === 1 ? "result" : "results"}`
-    : "No matches. Try “gateway” or “impact”.";
+  const count = entries.length;
+  searchStatus.textContent = !query ? "Popular destinations"
+    : count ? `${count} ${count === 1 ? "result" : "results"}`
+    : "No matches. Try a guide title, tool name or flag.";
   results.scrollTop = 0;
 }
-one(".search").onclick = () => {
+searchButton.onclick = () => {
   input.value = "";
   filter();
   dialog.showModal();
   input.focus();
 };
 document.addEventListener("keydown", (event) => {
-  if (event.key === "/" && !dialog.open && !event.metaKey && !event.ctrlKey) {
+  if (event.key === "/" && !dialog.open && !event.metaKey && !event.ctrlKey && !event.altKey &&
+      !event.target.closest("input, textarea, select, [contenteditable]")) {
     event.preventDefault();
-    one(".search").click();
+    searchButton.click();
   }
 });
+one(".close-search").onclick = () => dialog.close();
 input.oninput = filter;
 input.onkeydown = (event) => {
   if (event.key === "Enter" || event.key === "ArrowDown") {
@@ -102,12 +136,21 @@ results.onkeydown = (event) => {
 dialog.onclick = (event) => {
   if (event.target === dialog) dialog.close();
 };
+one(".compact-toc")?.addEventListener("click", (event) => {
+  if (event.target.closest("a")) event.currentTarget.open = false;
+});
 function reveal() {
-  const heading = document.getElementById(decodeURIComponent(location.hash.slice(1)));
-  if (heading?.closest("details")) {
-    heading.closest("details").open = true;
-    heading.scrollIntoView();
+  let id;
+  try {
+    id = decodeURIComponent(location.hash.slice(1));
+  } catch {
+    return;
   }
+  const heading = document.getElementById(id);
+  const container = heading?.closest("details:not([open])");
+  if (!container) return;
+  container.open = true;
+  heading.scrollIntoView();
 }
 window.addEventListener("hashchange", reveal);
 reveal();

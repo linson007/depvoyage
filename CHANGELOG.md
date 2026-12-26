@@ -1,5 +1,10 @@
 # Project updates
 
+## v1.1.6 · Easier navigation on the project site · 26 December 2026
+
+- Start with [setup](https://linson007.github.io/depvoyage/#setup) or jump directly to a task in the [read-only Commerce demo](https://linson007.github.io/depvoyage/#dashboard).
+- Browse page sections on mobile and use search to find demo tasks, guides, MCP arguments and CLI flags. Guide source links point to the published build’s commit.
+
 ## v1.1.5 · Agent lookup and service evidence · 26 December 2026
 
 - Use [automatic lookup](architecture/CONTEXT.md#automatic-lookup) for frames, paths, topics, routes and prose. Look up `Class#method` and use `--kind functions` to rank multiple methods per file. Compact stdio includes `locate_code` as its twelfth tool. Existing default retrieval strategies remain available.
