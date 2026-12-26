@@ -1,0 +1,482 @@
+{
+  "depvoyage_base": "83db5de808ce4cf6c6ac6965d39dfb6b45941df1",
+  "working_tree": true,
+  "fineract": "c9fdd9e5541d499a4350437adb8ba1df03e1b7a4",
+  "scope": "Public shallow Git checkout, exploratory static analysis. Standard indexes retained source. Java compiler run without retained source before the history correction. Tasklet review repeated after refreshing history.",
+  "standard": {
+    "seconds": 156.99,
+    "MiB": 496.2,
+    "files": 8339,
+    "parse_errors": 0,
+    "unresolved_targets": 36,
+    "edges": 10359,
+    "java_calls": null,
+    "java_gaps": null,
+    "python_peak_MiB": 115.33,
+    "child_peak_MiB": 37.06
+  },
+  "concurrent_standard_seconds": [
+    84.64,
+    179.81
+  ],
+  "unchanged_refresh": {
+    "reindexed": 0,
+    "removed": 0,
+    "errors": [],
+    "seconds": 0.03
+  },
+  "java": {
+    "seconds": 315.7,
+    "MiB": 4732.06,
+    "files": 8339,
+    "parse_errors": 0,
+    "unresolved_targets": 13,
+    "edges": 404669,
+    "java_calls": 188824,
+    "java_gaps": 310959,
+    "python_peak_MiB": 1599.78,
+    "child_peak_MiB": 1867.91
+  },
+  "production_path_sample_and_reviews": {
+    "sample_files": 170,
+    "native": {
+      "files": 166,
+      "resolved": 950,
+      "unresolved": 23,
+      "tasklet_review": {
+        "paths": 1,
+        "services": 0,
+        "teams": 0,
+        "prior_callers": 0,
+        "related_policies": 0,
+        "blockers": [],
+        "tests": [],
+        "unknowns": [],
+        "gaps": [
+          "unresolved_calls"
+        ],
+        "policy_checked": false,
+        "partial": false,
+        "state": "UNKNOWN"
+      },
+      "before_boundary_fix_suggestions": 20
+    },
+    "unmapped": {
+      "paths": 0,
+      "services": 0,
+      "teams": 0,
+      "prior_callers": 0,
+      "related_policies": 0,
+      "blockers": [],
+      "tests": [],
+      "unknowns": [],
+      "gaps": [
+        "no_mapped_implementation",
+        "policy_needs_confirmation"
+      ],
+      "policy_checked": true,
+      "partial": false,
+      "state": "UNKNOWN"
+    },
+    "java": {
+      "files": 170,
+      "resolved": 973,
+      "unresolved": 0,
+      "tasklet_review": {
+        "paths": 1,
+        "services": 1,
+        "teams": 0,
+        "prior_callers": 0,
+        "related_policies": 0,
+        "blockers": [],
+        "tests": [
+          "fineract/fineract-provider/src/test/java/org/apache/fineract/infrastructure/event/external/jobs/SendAsynchronousEventsTaskletTest.java"
+        ],
+        "unknowns": [],
+        "gaps": [
+          "unresolved_calls",
+          "compiler_gaps",
+          "missing_owners"
+        ],
+        "policy_checked": false,
+        "partial": false,
+        "state": "UNKNOWN"
+      },
+      "before_boundary_fix_suggestions": 20,
+      "tasklet_fact": {
+        "path": "fineract/fineract-provider/src/test/java/org/apache/fineract/infrastructure/event/external/jobs/SendAsynchronousEventsTaskletTest.java",
+        "line": 158,
+        "digest": "a134428c0bcf11088aa961ff64d15bd387ccb0ecdcd4622ed01c1e891ca27af8"
+      }
+    }
+  },
+  "focused_mcp": {
+    "literal": "/v1/working-capital-loans",
+    "sample": 20,
+    "verified": 20
+  },
+  "compiler_module_509_files": {
+    "baseline": {
+      "seconds": 6.51,
+      "MiB": 233.8
+    },
+    "without_rowid": {
+      "seconds": 6.59,
+      "MiB": 193.6
+    },
+    "bulk_lookup": {
+      "seconds": 5.24,
+      "MiB": 179.6
+    },
+    "deduplicated_terms": {
+      "seconds": 4.89,
+      "MiB": 179.6
+    }
+  },
+  "matched_table_rows_and_sha256_prefixes": {
+    "edges": [
+      9207,
+      "f197e3a0d0ba"
+    ],
+    "words": [
+      168742,
+      "f5d887dd9d0e"
+    ],
+    "call_gaps": [
+      266,
+      "ee71d54bec75"
+    ],
+    "excerpts": [
+      5590,
+      "23a2036ea580"
+    ]
+  },
+  "pass_order": [
+    "descending PR number",
+    "ascending PR number"
+  ],
+  "prs": [
+    {
+      "number": 6153,
+      "base": "9d1aefe619450f4044209db3380d15d8c4627e47",
+      "merge": "355fd6fcb67f7255726ddbd94f10c66ed190b7db",
+      "gate_held": false,
+      "indexed": 3,
+      "coverage": {
+        "git": 3,
+        "reviewed": 3,
+        "omitted": 0
+      },
+      "incomplete": [],
+      "candidates": [],
+      "before": {
+        "paths": 2,
+        "tests": [],
+        "gaps": [
+          "unresolved_calls"
+        ],
+        "state": "UNKNOWN"
+      },
+      "incremental_head_seconds": [
+        3.149,
+        1.39
+      ]
+    },
+    {
+      "number": 6334,
+      "base": "0984841c1229e99e82d540f6b501ec73418d648d",
+      "merge": "ef8ae79d4e39cca9a503a19e62b94efc6c7140e2",
+      "gate_held": true,
+      "indexed": 0,
+      "coverage": {
+        "git": 4,
+        "reviewed": 0,
+        "omitted": 4
+      },
+      "incomplete": [
+        "unreviewed_paths"
+      ],
+      "candidates": [],
+      "before": null,
+      "incremental_head_seconds": [
+        1.751,
+        0.116
+      ]
+    },
+    {
+      "number": 6349,
+      "base": "bc7854d51ecc3ecbe33999e2bda14d23cb874e20",
+      "merge": "f1379a5dc4e1392b51f75eb6c5400f214f426e37",
+      "gate_held": true,
+      "indexed": 10,
+      "coverage": {
+        "git": 11,
+        "reviewed": 10,
+        "omitted": 1
+      },
+      "incomplete": [
+        "unreviewed_paths"
+      ],
+      "candidates": [],
+      "before": {
+        "paths": 7,
+        "tests": [
+          "fineract/fineract-working-capital-loan/src/test/java/org/apache/fineract/portfolio/workingcapitalloan/serialization/mapper/WorkingCapitalLoanAccountDataMapperTest.java"
+        ],
+        "gaps": [
+          "unresolved_calls"
+        ],
+        "state": "UNKNOWN"
+      },
+      "incremental_head_seconds": [
+        3.739,
+        1.46
+      ]
+    },
+    {
+      "number": 6350,
+      "base": "543ac2ebe1b9b0bd1ef5405cc335a0ae9ed7d962",
+      "merge": "57ae40de9312c9e732a4d3358d90e3d04ce60901",
+      "gate_held": false,
+      "indexed": 1,
+      "coverage": {
+        "git": 1,
+        "reviewed": 1,
+        "omitted": 0
+      },
+      "incomplete": [],
+      "candidates": [],
+      "before": {
+        "paths": 1,
+        "tests": [],
+        "gaps": [
+          "unresolved_calls"
+        ],
+        "state": "UNKNOWN"
+      },
+      "incremental_head_seconds": [
+        3.075,
+        0.731
+      ]
+    },
+    {
+      "number": 6869,
+      "base": "6bc104910ffa263e9324f7bef8cde29bf1abdff7",
+      "merge": "74473bf4d566350d814c62826b00b4876aa50780",
+      "gate_held": false,
+      "indexed": 3,
+      "coverage": {
+        "git": 3,
+        "reviewed": 3,
+        "omitted": 0
+      },
+      "incomplete": [],
+      "candidates": [],
+      "before": {
+        "paths": 1,
+        "tests": [],
+        "gaps": [
+          "unresolved_calls"
+        ],
+        "state": "UNKNOWN"
+      },
+      "incremental_head_seconds": [
+        3.386,
+        1.168
+      ]
+    },
+    {
+      "number": 7155,
+      "base": "d9f7d8a2a12aa057857bc275c3d20e112e15eee6",
+      "merge": "ee03ad63d8f343e188323bdf5fc0b00256e07264",
+      "gate_held": false,
+      "indexed": 7,
+      "coverage": {
+        "git": 7,
+        "reviewed": 7,
+        "omitted": 0
+      },
+      "incomplete": [],
+      "candidates": [
+        {
+          "category": "added_field",
+          "path": "fineract/fineract-avro-schemas/src/main/avro/workingcapitalloan/v1/WorkingCapitalLoanTransactionAdjustmentDataV1.avsc",
+          "line": 24,
+          "target": "field:fineract/fineract-avro-schemas/src/main/avro/workingcapitalloan/v1/WorkingCapitalLoanTransactionAdjustmentDataV1.avsc#org.apache.fineract.avro.workingcapitalloan.v1.WorkingCapitalLoanTransactionAdjustmentDataV1.customData"
+        },
+        {
+          "category": "added_field",
+          "path": "fineract/fineract-avro-schemas/src/main/avro/workingcapitalloan/v1/WorkingCapitalLoanTransactionDataV1.avsc",
+          "line": 163,
+          "target": "field:fineract/fineract-avro-schemas/src/main/avro/workingcapitalloan/v1/WorkingCapitalLoanTransactionDataV1.avsc#org.apache.fineract.avro.workingcapitalloan.v1.WorkingCapitalLoanTransactionDataV1.customData"
+        }
+      ],
+      "before": {
+        "paths": 5,
+        "tests": [
+          "fineract/fineract-working-capital-loan/src/test/java/org/apache/fineract/infrastructure/event/external/service/serialization/mapper/workingcapitalloan/WorkingCapitalLoanTransactionDataMapperTest.java",
+          "fineract/fineract-working-capital-loan/src/test/java/org/apache/fineract/infrastructure/event/external/service/serialization/serializer/workingcapitalloan/WorkingCapitalLoanAdjustTransactionBusinessEventSerializerTest.java"
+        ],
+        "gaps": [
+          "unresolved_calls"
+        ],
+        "state": "UNKNOWN"
+      },
+      "incremental_head_seconds": [
+        3.748,
+        1.323
+      ]
+    }
+  ],
+  "synthetic_release_benchmark": {
+    "first": {
+      "measured": {
+        "files_ms": 159.118,
+        "after_write_ms": 209.8,
+        "memory_mib": 43.1,
+        "impact_p95_ms": 123.807,
+        "pages_ms": 151.32,
+        "compact_bytes": 5476
+      },
+      "targets": {
+        "files_ms": 500,
+        "after_write_ms": 300,
+        "memory_mib": 250,
+        "impact_p95_ms": 20,
+        "pages_ms": 150,
+        "compact_bytes": 6000
+      },
+      "ci_limits": {
+        "files_ms": 1000,
+        "after_write_ms": 900,
+        "memory_mib": 250,
+        "impact_p95_ms": 200,
+        "pages_ms": 750,
+        "compact_bytes": 6000
+      }
+    },
+    "intermediate": {
+      "measured": {
+        "files_ms": 149.664,
+        "after_write_ms": 188.05,
+        "memory_mib": 42.9,
+        "impact_p95_ms": 52.018,
+        "pages_ms": 143.83,
+        "compact_bytes": 5476
+      },
+      "targets": {
+        "files_ms": 500,
+        "after_write_ms": 300,
+        "memory_mib": 250,
+        "impact_p95_ms": 20,
+        "pages_ms": 150,
+        "compact_bytes": 6000
+      },
+      "ci_limits": {
+        "files_ms": 1000,
+        "after_write_ms": 900,
+        "memory_mib": 250,
+        "impact_p95_ms": 200,
+        "pages_ms": 750,
+        "compact_bytes": 6000
+      }
+    },
+    "base": {
+      "measured": {
+        "files_ms": 184.271,
+        "after_write_ms": 236.37,
+        "memory_mib": 43.2,
+        "impact_p95_ms": 61.85,
+        "pages_ms": 153.17,
+        "compact_bytes": 5476
+      },
+      "targets": {
+        "files_ms": 500,
+        "after_write_ms": 300,
+        "memory_mib": 250,
+        "impact_p95_ms": 20,
+        "pages_ms": 150,
+        "compact_bytes": 6000
+      },
+      "ci_limits": {
+        "files_ms": 1000,
+        "after_write_ms": 900,
+        "memory_mib": 250,
+        "impact_p95_ms": 200,
+        "pages_ms": 750,
+        "compact_bytes": 6000
+      }
+    },
+    "repeat": {
+      "measured": {
+        "files_ms": 181.397,
+        "after_write_ms": 235.53,
+        "memory_mib": 42.2,
+        "impact_p95_ms": 55.928,
+        "pages_ms": 149.08,
+        "compact_bytes": 5476
+      },
+      "targets": {
+        "files_ms": 500,
+        "after_write_ms": 300,
+        "memory_mib": 250,
+        "impact_p95_ms": 20,
+        "pages_ms": 150,
+        "compact_bytes": 6000
+      },
+      "ci_limits": {
+        "files_ms": 1000,
+        "after_write_ms": 900,
+        "memory_mib": 250,
+        "impact_p95_ms": 200,
+        "pages_ms": 750,
+        "compact_bytes": 6000
+      }
+    }
+  },
+  "native_module_509_files": [
+    {
+      "revision": "83db5de",
+      "seconds": 5.08,
+      "MiB": 23.42
+    },
+    {
+      "revision": "working tree",
+      "seconds": 5.27,
+      "MiB": 25.18
+    },
+    {
+      "revision": "working tree",
+      "seconds": 5.31,
+      "MiB": 25.19
+    },
+    {
+      "revision": "83db5de",
+      "seconds": 5.04,
+      "MiB": 23.43
+    }
+  ],
+  "native_full_checkout_sequence": {
+    "standard": {
+      "revision": "working tree",
+      "seconds": 156.99,
+      "MiB": 496.2,
+      "edges": 10359,
+      "peak_python_MiB": 115.33
+    },
+    "original": {
+      "revision": "83db5de",
+      "seconds": 109.29,
+      "MiB": 497.55,
+      "edges": 9237,
+      "peak_python_MiB": 120.5
+    },
+    "repeat": {
+      "revision": "working tree",
+      "seconds": 102.35,
+      "MiB": 496.15,
+      "edges": 10359,
+      "peak_python_MiB": 120.14
+    }
+  }
+}

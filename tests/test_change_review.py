@@ -129,4 +129,9 @@ class ChangeReview(unittest.TestCase):
             text = self.cli("connect", "--instructions", client)
             self.assertIn("review_change", text)
             self.assertIn("file_at", text)
+            focused = self.cli("connect", "--review-tools", "--instructions", client)
+            self.assertIn("get_evidence", focused)
+            self.assertIn("search_code", focused)
+            for tool in graph.FUNCTIONS.keys() - graph.REVIEW_TOOLS:
+                self.assertNotIn(tool, focused.split())
         self.assertFalse((self.root / "AGENTS.md").exists())

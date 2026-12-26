@@ -271,6 +271,22 @@ class Reliability(unittest.TestCase):
         self.assertEqual({p for (p,) in db.execute(query)}, set(examples))
         self.assertIn("test_candidates", str(list(db.execute("EXPLAIN QUERY PLAN " + query))))
 
+    def test_naming_prefilter_keeps_unicode_history_and_annotations(self):
+        db, _ = self.build({"shop/strasse.py": "pass"})
+        extras = ["shop/test_Straße.py", "shop/Strasse.java", "other/test_strasse.py", "shop/test_peer.py"]
+        extras += [f"shop/test_unused_{i}.py" for i in range(500)]
+        db.executemany("INSERT INTO files VALUES (?,'',NULL)", [(p,) for p in extras])
+        db.execute("INSERT INTO bindings VALUES ('shop/Strasse.java','Test','java_test','works',5)")
+        for path in ("shop/strasse.py", "shop/test_peer.py"):
+            db.executemany("INSERT INTO history VALUES (?,?,1,NULL)", [(path, c) for c in ("a", "b")])
+        with patch.object(test_selection, "stem", wraps=test_selection.stem) as normalize:
+            result = graph.run(db, "impact_summary", paths=["shop/strasse.py"])
+        self.assertEqual(
+            {r["path"] for r in result["tests"]["candidates"]},
+            {"shop/test_Straße.py", "shop/test_peer.py", "shop/Strasse.java"},
+        )
+        self.assertLess(normalize.call_count, 10)
+
     def test_discovery_is_only_a_draft(self):
         db, _ = self.build({"orders/api.py": ROUTE})
         result = graph.run(db, "plan_business_change", requirement="GET /health")

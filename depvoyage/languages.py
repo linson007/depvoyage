@@ -68,7 +68,7 @@ def string(node):
 LISTENERS = ("KafkaListener", "RabbitListener")
 
 
-def annotations(node, evaluate=string):
+def annotations(node, evaluate=string, route_hints=None):
     for child in node.named_children:
         if child.type == "modifiers":
             for item in child.named_children:
@@ -95,6 +95,9 @@ def annotations(node, evaluate=string):
                         items = [entry for entry in items if "comment" not in entry.type]
                         break
                     line = item.start_point.row + 1
+                    if route_hints and name.rpartition(".")[2] == "Path" and item.start_byte in route_hints:
+                        yield name, route_hints[item.start_byte], line
+                        continue
                     if len(items) > 1 and name == "RequestMapping" and node.type == "class_declaration":
                         items = [None]
                     if not items:
@@ -102,6 +105,49 @@ def annotations(node, evaluate=string):
                     for entry in items:
                         value = evaluate(entry) if entry else None
                         yield name, None if value and values.UNKNOWN in value else value, line
+
+
+REST_PACKAGES = {"jakarta.ws.rs", "javax.ws.rs"}
+REST_VERBS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}
+
+
+def rest_imports(root):
+    imports = {}
+    wildcards = set()
+    for node in root.named_children:
+        if node.type == "import_declaration":
+            package, _, name = text(node).split(None, 1)[-1].rstrip(";").strip().rpartition(".")
+            if name == "*":
+                wildcards.add(package)
+            else:
+                imports[name] = package
+        elif node.type in {"annotation_type_declaration", "class_declaration", "interface_declaration"}:
+            imports[text(field(node, "name"))] = ""
+    if len(wildcards) == 1 and wildcards <= REST_PACKAGES:
+        package = wildcards.pop()
+        for name in REST_VERBS | {"Path"}:
+            imports.setdefault(name, package)
+    return imports
+
+
+def rest_annotations(items, imports):
+    for name, value, line in items:
+        package, _, short = name.rpartition(".")
+        if (package or imports.get(short)) in REST_PACKAGES:
+            yield short, value, line
+
+
+def resource_route(scope, prefix, items):
+    methods = [(verb, line) for verb, _, line in items if verb in REST_VERBS]
+    if not methods:
+        return
+    verb, line = methods[0]
+    suffix = next((value for name, value, _ in items if name == "Path"), "")
+    if len(methods) != 1 or prefix is None or suffix is None or "$" in prefix + suffix:
+        yield scope, "handles", f"unresolved:{scope}:{line}", line
+        return
+    route = "/".join(part.strip("/") for part in (prefix, suffix) if part.strip("/"))
+    yield scope, "handles", f"route:{verb} /{route}", line
 
 
 def request_verb(options, evaluate):
@@ -422,7 +468,7 @@ def check_syntax(path, tree):
         )
 
 
-def parse(path, source, regions=None, flows=None, ports=None):
+def parse(path, source, regions=None, flows=None, ports=None, route_hints=None):
     language = {
         ".java": "java",
         ".go": "go",
@@ -466,6 +512,14 @@ def parse(path, source, regions=None, flows=None, ports=None):
         constants(path, resolver.exported(path), ports)
     web = Web(path, language, tree.root_node, evaluate, ports)
 
+    rest = rest_imports(tree.root_node) if language == "java" else {}
+    if route_hints and not source.isascii():
+        # javac uses UTF-16 offsets, Tree-sitter uses UTF-8 byte offsets.
+        raw = source.encode("utf-16-le")
+        route_hints = {
+            len(raw[: offset * 2].decode("utf-16-le").encode()): value
+            for offset, value in route_hints.items()
+        }
     clients = {"restTemplate"}
     publishers = {"kafkaTemplate", "streamBridge"}
     if language == "java":
@@ -482,7 +536,7 @@ def parse(path, source, regions=None, flows=None, ports=None):
                     text(field(v, "name")) for v in decl.named_children if v.type == "variable_declarator"
                 )
 
-    def visit(node, scope, base=""):
+    def visit(node, scope, base="", resource=False):
         line = node.start_point.row + 1
         if regions is not None:
             kind = REGION_TYPES.get(node.type)
@@ -500,7 +554,17 @@ def parse(path, source, regions=None, flows=None, ports=None):
             if language == "java":
                 if ports is not None:
                     java_test_bindings(node, ports)
-                for name, value, n in annotations(node, evaluate):
+                items = list(annotations(node, evaluate, route_hints))
+                if node.type == "class_declaration":
+                    resource = next((v for k, v, _ in rest_annotations(items, rest) if k == "Path"), False)
+                elif (
+                    node.type == "method_declaration"
+                    and resource is not False
+                    and node.parent.parent.type == "class_declaration"
+                ):
+                    yield from resource_route(scope, resource, list(rest_annotations(items, rest)))
+                    resource = False
+                for name, value, n in items:
                     if name == "RequestMapping" and node.type == "class_declaration":
                         base = value
                     if name == "Table" and node.type == "class_declaration" and value:
@@ -585,7 +649,7 @@ def parse(path, source, regions=None, flows=None, ports=None):
                             n,
                         )
         for child in node.named_children:
-            yield from visit(child, scope, base)
+            yield from visit(child, scope, base, resource)
 
     return visit(tree.root_node, language + ":" + path)
 

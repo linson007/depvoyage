@@ -142,6 +142,7 @@ REMOVED = {
     "declares_avro": "removed_avro_record",
 }
 ADDED = {
+    "declares_field": "added_field",
     "requires": "added_requirement",
     "owned_by": "added_owner",
     "accepts_body": "added_body",

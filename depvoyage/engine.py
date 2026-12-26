@@ -171,6 +171,7 @@ def initialize_schema(db: sqlite3.Connection) -> None:
         CREATE TABLE IF NOT EXISTS history(path TEXT,commit_id TEXT,at INTEGER,subject TEXT);
         CREATE INDEX IF NOT EXISTS history_commit ON history(commit_id,path);
         CREATE INDEX IF NOT EXISTS history_path ON history(path);
+        CREATE TABLE IF NOT EXISTS git_inventory(prefix TEXT, key BLOB, object BLOB, PRIMARY KEY(prefix,key)) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS revisions(prefix TEXT PRIMARY KEY, head TEXT);
         CREATE TABLE IF NOT EXISTS excerpts(path TEXT, line INTEGER, body TEXT, PRIMARY KEY(path,line));
         CREATE TABLE IF NOT EXISTS call_gaps(path TEXT PRIMARY KEY, total INTEGER, samples TEXT);
@@ -190,7 +191,7 @@ def initialize_schema(db: sqlite3.Connection) -> None:
         CREATE INDEX IF NOT EXISTS outgoing ON edges(src);
         CREATE INDEX IF NOT EXISTS incoming ON edges(dst);
         CREATE INDEX IF NOT EXISTS origin ON edges(path);
-        CREATE TABLE IF NOT EXISTS words(path TEXT, term TEXT, node TEXT, PRIMARY KEY(path,term,node));
+        CREATE TABLE IF NOT EXISTS words(path TEXT, term TEXT, node TEXT, PRIMARY KEY(path,term,node)) WITHOUT ROWID;
         CREATE INDEX IF NOT EXISTS symbol_names ON regions(name,path,start);
         CREATE INDEX IF NOT EXISTS errors ON files(error) WHERE error IS NOT NULL;
         CREATE INDEX IF NOT EXISTS unresolved_edges ON edges(path) WHERE dst GLOB 'unresolved:*';
@@ -267,7 +268,7 @@ def index(
             if not profile.replace("-", "").replace("_", "").isalnum():
                 raise ValueError("Expected one Spring profile name")
             version += ":profile=" + profile
-        version += f":py{sys.version_info.major}.{sys.version_info.minor}:src-imports1:java-tests1"
+        version += f":py{sys.version_info.major}.{sys.version_info.minor}:src-imports1:java-tests1:rest-avro1"
         if skip != SKIP:
             version += ":filters=" + hashlib.sha256(json.dumps(sorted(skip)).encode()).hexdigest()
         if region_chunks:
@@ -349,6 +350,7 @@ def index(
                 "spring_settings",
                 "spring_specs",
                 "revisions",
+                "git_inventory",
                 "history",
                 "changes_at_head",
                 "edges",
@@ -364,6 +366,11 @@ def index(
             ):
                 db.execute(f"DELETE FROM {table}")
             db.execute("INSERT OR REPLACE INTO metadata VALUES('extractors',?)", (version,))
+        # On a fresh compiler build, sort the wide search index once. Readers
+        # see both the data and the lookup index at the same commit.
+        bulk_lookup = bool(compilers) and not db.execute("SELECT 1 FROM words LIMIT 1").fetchone()
+        if bulk_lookup:
+            db.execute("DROP INDEX lookup")
         previous_contracts = change_evidence.capture(db, stage, old_metadata, folder_selection, version)
         context.configure(db, code)
         if git_mode or not fast:
@@ -383,6 +390,7 @@ def index(
                 clear(db, INCIDENTS)
         else:
             db.execute("DELETE FROM revisions")
+            db.execute("DELETE FROM git_inventory")
             db.execute("DELETE FROM occurrences")
             db.execute("DELETE FROM changes_at_head")
             if stage is not None:
@@ -407,6 +415,8 @@ def index(
                     only=only,
                 )
 
+        if bulk_lookup:
+            db.execute("CREATE INDEX lookup ON words(term,node)")
         resolve_changes(db, folder_selection, old_metadata, stage, changed or removed, profile, job)
         change_evidence.save(db, previous_contracts)
         model_key = semantic.REVISION if embeddings else "disabled"
@@ -585,7 +595,7 @@ def refresh_git(db, root, compilers, java_modules=False, pins=(), skip=SKIP, che
     revisions = dict(db.execute("SELECT prefix,head FROM revisions"))
     # A filesystem index or a switch between single and multiple checkouts
     # has a different path namespace. Reconcile all paths in that case.
-    reset = not revisions or ("" in revisions) != ("" in repos)
+    reset = not git_sources.inventory_available(db, revisions) or ("" in revisions) != ("" in repos)
     stale = set()
     if reset or revisions.keys() - repos.keys():
         stale = {
@@ -594,7 +604,10 @@ def refresh_git(db, root, compilers, java_modules=False, pins=(), skip=SKIP, che
             if reset or path.partition("/")[0] + "/" not in repos
         }
     changed = removed = 0
+    if reset:
+        db.execute("DELETE FROM git_inventory")
     for removed_prefix in revisions.keys() - repos.keys():
+        db.execute("DELETE FROM git_inventory WHERE prefix=?", (removed_prefix,))
         db.execute("DELETE FROM occurrences WHERE prefix=?", (removed_prefix,))
         db.execute("DELETE FROM changes_at_head WHERE prefix=?", (removed_prefix,))
         if removed_prefix:
@@ -622,7 +635,7 @@ def refresh_git(db, root, compilers, java_modules=False, pins=(), skip=SKIP, che
             stale.update(path for (path,) in db.execute("SELECT path FROM files") if path.startswith(prefix))
         git_sources.index_changes(db, repo, prefix, head, skip)
         git_sources.index_history(db, repo, prefix, head, skip, context.active(db))
-        entries = git_sources.changes(repo, previous, head, skip)
+        entries = git_sources.changes(repo, previous, head, skip, inventory=db, prefix=prefix)
         if compilers:
             entries = list(entries)
             dirty = {
@@ -699,6 +712,11 @@ def parse_file(path, data, extra=(), profile=None):
         if path.endswith(".incident.jsonl"):
             records = list(incidents.records(source))
         options = {"profile": profile} if profile else {}
+        if extra and path.endswith(".java"):
+            hints = {int(src): dst[1:] for src, rel, dst, _ in extra if rel == "java_path_hint"}
+            if hints:
+                options["route_hints"] = hints
+                extra = [edge for edge in extra if edge[1] != "java_path_hint"]
         edges = extract(path, source, regions, ports, flows, **options)
         if profile and edges and not deployment.manifest(path):
             settings, edges = edges, []
@@ -778,17 +796,24 @@ def store_parsed(db, path, digest, parsed, gaps=None):
             db.executemany(
                 "INSERT OR IGNORE INTO words VALUES(?,?,?)", ((path, t, node) for t in graph.terms(node))
             )
+    indexed_nodes: set[str] = set()
     for src, rel, dst, line in edges:
         db.execute("INSERT OR IGNORE INTO excerpts VALUES(?,?,?)", (path, line, lines[line - 1][:400]))
-        store_edge(db, path, src, rel, dst, line)
+        store_edge(db, path, src, rel, dst, line, indexed_nodes=indexed_nodes)
 
 
-def store_edge(db, path, src, rel, dst, line):
+def store_edge(db, path, src, rel, dst, line, *, indexed_nodes=None):
     db.execute("INSERT INTO edges VALUES(?,?,?,?,?)", (path, src, rel, dst, line))
     semantic.record(db, path, src, rel, dst, line)
     for node in (src, dst):
         if key := context.endpoint_key(node, rel):
             db.execute("INSERT OR IGNORE INTO words VALUES(?,?,?)", (path, key, node))
+        # Endpoint keys above can depend on the relation. Ordinary words only
+        # depend on the node and need inserting once per source file.
+        if indexed_nodes is not None:
+            if node in indexed_nodes:
+                continue
+            indexed_nodes.add(node)
         db.executemany(
             "INSERT OR IGNORE INTO words VALUES(?,?,?)", ((path, t, node) for t in graph.terms(node))
         )
@@ -868,7 +893,9 @@ def dispatch(db, request, *, compact=False, review_tools=False):
                 arguments = params.get("arguments", {})
                 if not isinstance(arguments, dict):
                     raise TypeError("Expected an argument object")
-                output = graph.run(db, params["name"], **arguments)
+                # Only the local focused profile has no file_at. Never infer
+                # source access from an excerpt grant on the gateway.
+                output = graph.run_tool(db, params["name"], arguments, retained=review_tools)
                 reply["result"] = {"content": [{"type": "text", "text": json.dumps(output)}]}
             except sqlite3.Error:
                 reply["result"] = {

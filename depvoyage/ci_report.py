@@ -3,13 +3,21 @@
 from xml.etree import ElementTree as ET
 
 
+def path_summary(report):
+    coverage = report.get("path_coverage")
+    if coverage is None:
+        return "Git path coverage unverified. Compare the original diff with the indexed changes."
+    noun = "path" if coverage["git"] == 1 else "paths"
+    return f"{coverage['git']} Git {noun} changed · {coverage['reviewed']} reviewed · {coverage['omitted']} omitted."
+
+
 def checks(report):
     """These four checks are also the exit criteria for depvoyage-pr --gate."""
     return [
         (
             "Traversal and snapshot",
             len(report["incomplete"]),
-            "Check missing contracts and refresh stale or incomplete graphs.",
+            "Check omitted paths, missing contracts and graph freshness.",
         ),
         ("Changed files", len(report["changed_parse_errors"]), "Fix parse errors in the proposed changes."),
         ("Visible graph", report["graph_parse_errors"], "Inspect parse failures that could hide consumers."),
@@ -26,7 +34,8 @@ def summary(report):
     lines = [
         f"## DepVoyage · {outcome}",
         "",
-        f"{report['changed_files']} changed files · {len(report['services'])} candidate services · {len(report['teams'])} known teams",
+        path_summary(report),
+        f"{report['changed_files']} indexed changes · {len(report['services'])} candidate services · {len(report['teams'])} known teams",
         "",
         "| Check | Flags | Follow-up |",
         "| --- | ---: | --- |",
@@ -57,4 +66,5 @@ def junit(report):
         item = ET.SubElement(root, "testcase", classname="DepVoyage.review", name=name)
         if count:
             ET.SubElement(item, "failure", message=f"{count} review flags", type="ReviewRequired").text = hint
+    ET.SubElement(root, "system-out").text = path_summary(report)
     return ET.tostring(root, encoding="unicode") + "\n"

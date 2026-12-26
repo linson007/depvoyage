@@ -204,6 +204,7 @@ function render(page) {
       `<h2 id="review-tools">Review tools</h2>
       <p>For a focused local client, use <code>depvoyage connect --workspace shop --review-tools --print</code>.
       Start with <code>index_status</code> and supply paths or a mapped requirement to <code>review_change</code>.
+      Verify retained search hits with <code>get_evidence</code> using the returned path, line and digest.
       This profile retains the same workspace permissions.</p>
       <p>${reviewTools.map(name=>`<a href="#${name}"><code>${name}</code></a>`).join(" · ")}</p>
       <h2 id="compact-mode">Compact mode</h2>

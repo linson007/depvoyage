@@ -1,5 +1,14 @@
 # Project updates
 
+## v1.1.1 · Git coverage and Java review improvements · 26 December 2026
+
+- [Check changed Cucumber features](architecture/ENTERPRISE.md#check-cucumber-steps) against Java step definitions in a private PR report. The optional hints preserve the original path coverage and gate decision.
+- [Replay pinned Fineract changes](architecture/READINESS.md#verify-pinned-git-changes) and compare the incremental index with a fresh build. Single-name test recommendations skip unrelated filename parsing while retaining history and direct references.
+- [PR reports](architecture/ENTERPRISE.md#publish-checks-and-merge-request-notes) count tracked Git paths missed by the index. The optional gate holds incomplete Git comparisons. Shallow clone boundaries no longer create spurious co-change recommendations.
+- [Java analysis](architecture/COMPILER.md#java-method-resolution) recognizes Jakarta REST and JAX-RS routes. Compiler indexing builds the search index in bulk and new databases use less space for repeated terms.
+- Avro comparisons retain field names for complex types and PR reports flag added fields. The [focused agent profile](architecture/CONTEXT.md#review-changed-files-with-an-agent) can verify retained search hits and generate instructions for its eight tools.
+- Refresh both pinned Git indexes before comparing them. The first refresh rebuilds extracted facts and starts a new managed comparison baseline. Existing databases remain readable.
+
 ## v1.1.0 · Compare changes and verify evidence · 26 December 2026
 
 - [Review the Git base and proposed files](architecture/SMALL_TEAM.md#review-git-edits) in the CLI or local dashboard. Reviewers can save private drafts, compare snapshots, expand caller chains and inspect runtime observations.

@@ -90,6 +90,40 @@ class AnalyzeJava extends TreePathScanner<Void, Void> {
         System.out.println(encode(path)+"\t"+encode(from)+"\t"+relation+"\t"+encode(to)+"\t"+line);
     }
 
+    // Only literal concatenation and local, compiler-attributed String constants.
+    // The Python reader checks the annotation import before using a hint.
+    private String pathValue(TreePath path, int depth) {
+        if (depth > 16) return null;
+        Tree tree = path.getLeaf();
+        if (tree instanceof LiteralTree literal && literal.getValue() instanceof String s) return s;
+        if (tree instanceof BinaryTree sum && tree.getKind() == Tree.Kind.PLUS) {
+            String left = pathValue(new TreePath(path, sum.getLeftOperand()), depth+1);
+            String right = pathValue(new TreePath(path, sum.getRightOperand()), depth+1);
+            return left == null || right == null ? null : left + right;
+        }
+        if ((tree instanceof MemberSelectTree || tree instanceof IdentifierTree)
+                && trees.getElement(path) instanceof VariableElement field
+                && trees.getPath(field) != null && field.getConstantValue() instanceof String s) return s;
+        return null;
+    }
+
+    public Void visitAnnotation(AnnotationTree node, Void ignored) {
+        String type = node.getAnnotationType().toString();
+        if ((type.equals("Path") || type.equals("jakarta.ws.rs.Path") || type.equals("javax.ws.rs.Path"))
+                && node.getArguments().size() == 1) {
+            TreePath path = new TreePath(getCurrentPath(), node.getArguments().get(0));
+            if (path.getLeaf() instanceof AssignmentTree pair)
+                path = new TreePath(path, pair.getExpression());
+            String value = pathValue(path, 0);
+            if (value != null && value.length() <= 512) {
+                CompilationUnitTree unit = getCurrentPath().getCompilationUnit();
+                long offset = trees.getSourcePositions().getStartPosition(unit, node);
+                emit(node, Long.toString(offset), "java_path_hint", "/" + value);
+            }
+        }
+        return super.visitAnnotation(node, ignored);
+    }
+
     void flow(ExpressionTree expression, String target) {
         if (expression == null || target == null) return;
         new TreePathScanner<Void, Void>() {

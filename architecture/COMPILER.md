@@ -74,6 +74,10 @@ The class query includes imported constructor calls, direct `isinstance` and `is
 
 Add `--java` to `depvoyage index` or `depvoyage-sync` with a JDK 17+ installation available on PATH and the language dependencies installed. It can be combined with `--typescript`. Changing compiler flags rebuilds the extraction index.
 
+The Java parser combines class and method `@Path` values with standard HTTP annotations such as `@GET`. It checks for `jakarta.ws.rs` or `javax.ws.rs` qualification, explicit imports or a single unambiguous wildcard import. A verb on a resource with an unknown path produces an unresolved target. With `--java`, javac also supplies constant strings from the same compilation group, including concatenations. Treat the resulting routes as inferred. Custom verbs, inheritance, subresource locators, runtime registration and deployment prefixes need separate verification.
+
+New SQLite databases store search terms directly under their composite key. Fresh compiler builds create the term lookup index once in the same transaction. Existing indexes retain their original table layout. To measure storage savings, build a separate fresh index with the same flags and revision.
+
 [The Java helper](../depvoyage/compiler/AnalyzeJava.java) calls javac's parse and analyze phases within one top-level folder at a time. Use `--java-modules` to compile conventional `src/<set>/java` trees separately, or repeat `--java-group` to compile selected source sets together. See the [source-set example](PUBLIC_BENCHMARK.md#java-source-sets). It uses an empty project classpath and source path with annotation processing disabled. It does not execute the project's build or generate bytecode. A user with access to an indexed folder can see method names and source references within that folder.
 
 - `java_calls` records a resolved local target. When a class declares multiple methods with the same name, the node includes parameter types to distinguish overloads.

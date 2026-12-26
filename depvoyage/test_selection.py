@@ -166,16 +166,23 @@ def recommendations(db, catalog, paths, rows, limit=20):
             if path in annotated and (catalog.root(path), target.casefold()) in java_names:
                 add(path, 30, f"Spring test targets {target}", line)
         peers = {path: n for path, _, n in cochanges(db, paths)}
+        # Normalization strips only prefixes and suffixes. For a single name
+        # reject obvious mismatches before classifying and parsing each path.
+        # Use Python casefold here too, since SQLite lower() is ASCII-only.
+        targets = {name for _, name in names}
+        required = next(iter(targets)) if len(targets) == 1 else None
         filenames = db.execute(
             f"SELECT path FROM files WHERE {CANDIDATE_SQL} AND (error IS NULL OR path LIKE '%.java')"
         )
         for path in annotated.union(p for (p,) in filenames):
+            if path not in peers and (not targets or (required and required not in path.casefold())):
+                continue
             if not is_test(path, annotated):
                 continue
             if path in peers:
                 add(path, 100 - min(peers[path], 20), f"Changed together in {peers[path]} commits")
-            elif (catalog.root(path), stem(path)) in names:
-                match = names[catalog.root(path), stem(path)].rpartition("/")[2]
+            elif (name := stem(path)) in targets and (catalog.root(path), name) in names:
+                match = names[catalog.root(path), name].rpartition("/")[2]
                 add(path, 110, f"Matching filename for {match} in the same service")
     candidates = []
     for path in sorted(ranks, key=lambda p: (ranks[p][0], p)):

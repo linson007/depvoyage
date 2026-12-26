@@ -107,15 +107,21 @@ def fact(db, row, revisions):
     return result
 
 
-def get_evidence(db, path, line, digest):
+def get_evidence(db, path, line, digest, *, retained=False):
     row = db.execute(
         """SELECT body FROM excerpts JOIN files USING(path)
                         WHERE path=? AND line=? AND digest=?""",
         (path, line, digest),
     ).fetchone()
-    if not row:
-        raise ValueError("Evidence unavailable or changed. Refresh the query.")
-    return {"untrusted_excerpt": row[0]}
+    if row:
+        return {"untrusted_excerpt": row[0]}
+    if retained and db.execute("SELECT 1 FROM files WHERE path=? AND digest=?", (path, digest)).fetchone():
+        try:
+            hit = file_at(db, path, digest, line=line, count=1)
+        except ValueError:
+            raise ValueError("No retained excerpt at this line. Check source coverage.") from None
+        return {"untrusted_excerpt": hit["untrusted_lines"][0], "truncated": hit["clipped"]}
+    raise ValueError("Evidence unavailable or changed. Refresh the query.")
 
 
 def slice_boundary(node, relation, direction):
@@ -961,6 +967,12 @@ def restrict(db, prefixes):
 
 
 def run(db, name, **args):
+    return run_tool(db, name, args)
+
+
+def run_tool(db, name, arguments, *, retained=False):
+    """Keep server-side source access separate from validated client arguments."""
+    args = dict(arguments)
     schema = next(t["inputSchema"] for t in TOOLS if t["name"] == name)
     if not set(schema["required"]) <= args.keys() <= schema["properties"].keys():
         raise ValueError("Unexpected or missing arguments")
@@ -984,7 +996,10 @@ def run(db, name, **args):
     def execute():
         if "expected_generation" in args:
             evidence.verify(db, args.pop("expected_generation"))
-        result = FUNCTIONS[name](db, **args)
+        if retained and name == "get_evidence":
+            result = get_evidence(db, **args, retained=True)
+        else:
+            result = FUNCTIONS[name](db, **args)
         if (
             isinstance(result, dict)
             and name != "investigate_change"

@@ -304,6 +304,8 @@ async function checkDemo(page) {
     compare: "Requires local Git branches",
     packages: "The Commerce sample has no package manifests",
   };
+  // The static nav exists before the iframe's deferred scripts populate the registry.
+  await demo.locator("#review-order").waitFor({state:"attached"});
   const {local, visible} = await demo.locator("nav").evaluate(nav => ({
     local: Object.keys(pages),
     visible: [...nav.querySelectorAll("button")].map(button => button.dataset.page),

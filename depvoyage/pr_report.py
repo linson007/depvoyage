@@ -207,7 +207,13 @@ def build(base, head, run) -> dict:
     services, notes, errors, unresolved, indexed, compiler_gaps = dependents(
         run, before | after, own, snapshot=graph_snapshot
     )
+    coverage = comparison["path_coverage"]
+    if coverage and coverage["omitted"]:
+        notes.append("unreviewed_paths")
+    elif coverage is None and (comparison["base_revisions"] or comparison["head_revisions"]):
+        notes.append("unverified_paths")
     return {
+        "path_coverage": coverage,
         "snapshot_info": comparison["snapshot_info"],
         "graph_snapshot": graph_snapshot or None,
         "base_revisions": comparison["base_revisions"],
@@ -244,7 +250,7 @@ def code(value, limit=120):
 
 def markdown(report, rows=40, repository_url=None) -> str:
     services = report["services"]
-    lines = [MARKER, "## Dependency impact", ""]
+    lines = [MARKER, "## Dependency impact", "", ci_report.path_summary(report), ""]
     if services:
         teams = f"{len(report['teams'])} known team{'s' * (len(report['teams']) != 1)}"
         lines.append(
@@ -350,6 +356,11 @@ def run():
     parser.add_argument("--output", type=Path, help="Write Markdown here instead of standard output")
     parser.add_argument("--json", type=Path, help="Write the full report")
     parser.add_argument(
+        "--cucumber-repo",
+        type=Path,
+        help="Add local Java step hints for changed Git features to --json. Requires --git --code indexes.",
+    )
+    parser.add_argument(
         "--gate",
         action="store_true",
         help="Exit 2 when results are incomplete or lack an owner",
@@ -374,6 +385,8 @@ def run():
     parser.add_argument("--gitlab-mr", metavar="PROJECT!IID", help="Update a count-only GitLab note")
     parser.add_argument("--repository-url", help="Link private Markdown findings to this GitHub repository")
     args = parser.parse_args()
+    if args.cucumber_repo and not args.json:
+        parser.error("--cucumber-repo requires --json for private step hints")
     if args.summary_only and args.post:
         parser.error("--summary-only cannot post a detailed comment.")
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY") if args.job_summary else None
@@ -410,6 +423,10 @@ def run():
                 report = build(base, head, shared)
         else:
             report = build(base, head, remote(args.hub_url, os.environ["DEPVOYAGE_TOKEN"]))
+        if args.cucumber_repo:
+            from depvoyage import cucumber
+
+            report["cucumber"] = cucumber.compare(args.cucumber_repo, base, head, report)
     body = markdown(report, repository_url=args.repository_url)
     if args.json:
         args.json.write_text(json.dumps(report, indent=2) + "\n")

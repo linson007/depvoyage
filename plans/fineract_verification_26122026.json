@@ -1,0 +1,593 @@
+{
+  "depvoyage_base": "83db5de808ce4cf6c6ac6965d39dfb6b45941df1",
+  "working_tree": true,
+  "scope": "Development regression checks only. Consecutive commits were selected from the pinned first-parent history. No independent impact labels or runtime tests.",
+  "totals": {
+    "coverage": {
+      "git": 146,
+      "reviewed": 116,
+      "omitted": 30
+    },
+    "held": 8,
+    "changes": 36
+  },
+  "pilot": [
+    {
+      "pr": 6153,
+      "coverage": {
+        "git": 3,
+        "reviewed": 3,
+        "omitted": 0
+      },
+      "held": false,
+      "candidates": 0,
+      "cucumber": {},
+      "base": "9d1aefe619450f4044209db3380d15d8c4627e47",
+      "head": "355fd6fcb67f7255726ddbd94f10c66ed190b7db"
+    },
+    {
+      "pr": 6334,
+      "coverage": {
+        "git": 4,
+        "reviewed": 0,
+        "omitted": 4
+      },
+      "held": true,
+      "candidates": 0,
+      "cucumber": {
+        "base": {
+          "steps": {
+            "inferred": 1781
+          },
+          "verified_definition_lines": 96,
+          "unsupported_definitions": 22
+        },
+        "head": {
+          "steps": {
+            "inferred": 1781
+          },
+          "verified_definition_lines": 96,
+          "unsupported_definitions": 22
+        }
+      },
+      "base": "0984841c1229e99e82d540f6b501ec73418d648d",
+      "head": "ef8ae79d4e39cca9a503a19e62b94efc6c7140e2"
+    },
+    {
+      "pr": 6349,
+      "coverage": {
+        "git": 11,
+        "reviewed": 10,
+        "omitted": 1
+      },
+      "held": true,
+      "candidates": 0,
+      "cucumber": {
+        "base": {
+          "steps": {
+            "inferred": 73
+          },
+          "verified_definition_lines": 26,
+          "unsupported_definitions": 22
+        },
+        "head": {
+          "steps": {
+            "inferred": 166
+          },
+          "verified_definition_lines": 31,
+          "unsupported_definitions": 22
+        }
+      },
+      "base": "bc7854d51ecc3ecbe33999e2bda14d23cb874e20",
+      "head": "f1379a5dc4e1392b51f75eb6c5400f214f426e37"
+    },
+    {
+      "pr": 6350,
+      "coverage": {
+        "git": 1,
+        "reviewed": 1,
+        "omitted": 0
+      },
+      "held": false,
+      "candidates": 0,
+      "cucumber": {},
+      "base": "543ac2ebe1b9b0bd1ef5405cc335a0ae9ed7d962",
+      "head": "57ae40de9312c9e732a4d3358d90e3d04ce60901"
+    },
+    {
+      "pr": 6869,
+      "coverage": {
+        "git": 3,
+        "reviewed": 3,
+        "omitted": 0
+      },
+      "held": false,
+      "candidates": 0,
+      "cucumber": {},
+      "base": "6bc104910ffa263e9324f7bef8cde29bf1abdff7",
+      "head": "74473bf4d566350d814c62826b00b4876aa50780"
+    },
+    {
+      "pr": 7155,
+      "coverage": {
+        "git": 7,
+        "reviewed": 7,
+        "omitted": 0
+      },
+      "held": false,
+      "candidates": 2,
+      "cucumber": {},
+      "base": "d9f7d8a2a12aa057857bc275c3d20e112e15eee6",
+      "head": "ee03ad63d8f343e188323bdf5fc0b00256e07264"
+    }
+  ],
+  "additional_first_parent": [
+    {
+      "base": "25f3aa41501c88865836b89d0d5d93632367efd4",
+      "head": "a2771d80f53de6eb21f7a78f62c8560b262ff3f7",
+      "coverage": {
+        "git": 5,
+        "reviewed": 5,
+        "omitted": 0
+      },
+      "held": false,
+      "incomplete": [],
+      "candidates": 0,
+      "pr": 7206
+    },
+    {
+      "base": "a2771d80f53de6eb21f7a78f62c8560b262ff3f7",
+      "head": "e005d789ace7af7fe87523884ac8371951715c7a",
+      "coverage": {
+        "git": 17,
+        "reviewed": 0,
+        "omitted": 17
+      },
+      "held": true,
+      "incomplete": [
+        "unreviewed_paths"
+      ],
+      "candidates": 0,
+      "pr": 7491
+    },
+    {
+      "base": "e005d789ace7af7fe87523884ac8371951715c7a",
+      "head": "fcd1da2dcec14fd057570dac6734633343ffdfbb",
+      "coverage": {
+        "git": 2,
+        "reviewed": 1,
+        "omitted": 1
+      },
+      "held": true,
+      "incomplete": [
+        "unreviewed_paths"
+      ],
+      "candidates": 0,
+      "pr": 7439
+    },
+    {
+      "base": "fcd1da2dcec14fd057570dac6734633343ffdfbb",
+      "head": "8ebaece15ff8174ea253b274525ec85677d7216b",
+      "coverage": {
+        "git": 2,
+        "reviewed": 2,
+        "omitted": 0
+      },
+      "held": false,
+      "incomplete": [],
+      "candidates": 0,
+      "pr": 7331
+    },
+    {
+      "base": "8ebaece15ff8174ea253b274525ec85677d7216b",
+      "head": "4893bad4221a5034028c61246bf90965be7f4885",
+      "coverage": {
+        "git": 2,
+        "reviewed": 2,
+        "omitted": 0
+      },
+      "held": false,
+      "incomplete": [],
+      "candidates": 0,
+      "pr": 7441
+    },
+    {
+      "base": "4893bad4221a5034028c61246bf90965be7f4885",
+      "head": "03ae1bbc01a8c91e7a138755738a8e5ce99be18a",
+      "coverage": {
+        "git": 2,
+        "reviewed": 2,
+        "omitted": 0
+      },
+      "held": false,
+      "incomplete": [],
+      "candidates": 0,
+      "pr": 7442
+    },
+    {
+      "base": "03ae1bbc01a8c91e7a138755738a8e5ce99be18a",
+      "head": "7b93d2b7009ad95bbafda560e5f72b24a51b64cb",
+      "coverage": {
+        "git": 1,
+        "reviewed": 1,
+        "omitted": 0
+      },
+      "held": false,
+      "incomplete": [],
+      "candidates": 0,
+      "pr": 7443
+    },
+    {
+      "base": "7b93d2b7009ad95bbafda560e5f72b24a51b64cb",
+      "head": "fd23d35280b911acd961ac127f4ea17052ab60c5",
+      "coverage": {
+        "git": 2,
+        "reviewed": 2,
+        "omitted": 0
+      },
+      "held": false,
+      "incomplete": [],
+      "candidates": 0,
+      "pr": 7472
+    },
+    {
+      "base": "fd23d35280b911acd961ac127f4ea17052ab60c5",
+      "head": "c778233a2eff99b91241f5dbc7537dc71c525c1e",
+      "coverage": {
+        "git": 4,
+        "reviewed": 4,
+        "omitted": 0
+      },
+      "held": false,
+      "incomplete": [],
+      "candidates": 0,
+      "pr": 7486
+    },
+    {
+      "base": "c778233a2eff99b91241f5dbc7537dc71c525c1e",
+      "head": "e496423e288816769ede722852ae8aaf3fd6b45d",
+      "coverage": {
+        "git": 2,
+        "reviewed": 2,
+        "omitted": 0
+      },
+      "held": false,
+      "incomplete": [],
+      "candidates": 0,
+      "pr": 7487
+    },
+    {
+      "base": "e496423e288816769ede722852ae8aaf3fd6b45d",
+      "head": "5637c1b2e05ebb45e8fcd58ff79575d3830f6d50",
+      "coverage": {
+        "git": 5,
+        "reviewed": 5,
+        "omitted": 0
+      },
+      "held": false,
+      "incomplete": [],
+      "candidates": 0,
+      "pr": 7493
+    },
+    {
+      "base": "5637c1b2e05ebb45e8fcd58ff79575d3830f6d50",
+      "head": "e2eb416458a58ccc9c9a4782267a049938e2b590",
+      "coverage": {
+        "git": 2,
+        "reviewed": 2,
+        "omitted": 0
+      },
+      "held": false,
+      "incomplete": [],
+      "candidates": 0,
+      "pr": 7507
+    },
+    {
+      "base": "e2eb416458a58ccc9c9a4782267a049938e2b590",
+      "head": "918aaa774df86f0edb02d7142b8a7dbacee1a69e",
+      "coverage": {
+        "git": 3,
+        "reviewed": 3,
+        "omitted": 0
+      },
+      "held": false,
+      "incomplete": [],
+      "candidates": 0,
+      "pr": 7404
+    },
+    {
+      "base": "918aaa774df86f0edb02d7142b8a7dbacee1a69e",
+      "head": "d297d384ee1bd6a12e4061fa96b35187f85678fd",
+      "coverage": {
+        "git": 10,
+        "reviewed": 6,
+        "omitted": 4
+      },
+      "held": true,
+      "incomplete": [
+        "unreviewed_paths"
+      ],
+      "candidates": 0,
+      "pr": 7518
+    },
+    {
+      "base": "d297d384ee1bd6a12e4061fa96b35187f85678fd",
+      "head": "48aac3b66c4c50fcd547737cb9dd98e5f30d0cb5",
+      "coverage": {
+        "git": 1,
+        "reviewed": 1,
+        "omitted": 0
+      },
+      "held": false,
+      "incomplete": [],
+      "candidates": 0,
+      "pr": 7520
+    },
+    {
+      "base": "48aac3b66c4c50fcd547737cb9dd98e5f30d0cb5",
+      "head": "30a2120593b826231d35f06dc9a99b9bd33c1889",
+      "coverage": {
+        "git": 1,
+        "reviewed": 0,
+        "omitted": 1
+      },
+      "held": true,
+      "incomplete": [
+        "unreviewed_paths"
+      ],
+      "candidates": 0,
+      "pr": 7512
+    },
+    {
+      "base": "30a2120593b826231d35f06dc9a99b9bd33c1889",
+      "head": "926fde3817cce6362ffcb3ddba22898e064f7c19",
+      "coverage": {
+        "git": 2,
+        "reviewed": 2,
+        "omitted": 0
+      },
+      "held": false,
+      "incomplete": [],
+      "candidates": 0,
+      "pr": 7454
+    },
+    {
+      "base": "926fde3817cce6362ffcb3ddba22898e064f7c19",
+      "head": "864a53bd6567f83e31484c0c0c13410693bbe42d",
+      "coverage": {
+        "git": 3,
+        "reviewed": 3,
+        "omitted": 0
+      },
+      "held": false,
+      "incomplete": [],
+      "candidates": 0,
+      "pr": 7240
+    },
+    {
+      "base": "864a53bd6567f83e31484c0c0c13410693bbe42d",
+      "head": "6c49f743984440727cedd53a45bb2f0318cad416",
+      "coverage": {
+        "git": 4,
+        "reviewed": 3,
+        "omitted": 1
+      },
+      "held": true,
+      "incomplete": [
+        "unreviewed_paths"
+      ],
+      "candidates": 0,
+      "pr": 7259
+    },
+    {
+      "base": "6c49f743984440727cedd53a45bb2f0318cad416",
+      "head": "44e9cb4218db7cf9f410ac82503dd854cae9160e",
+      "coverage": {
+        "git": 15,
+        "reviewed": 15,
+        "omitted": 0
+      },
+      "held": false,
+      "incomplete": [],
+      "candidates": 0,
+      "pr": 7471
+    },
+    {
+      "base": "44e9cb4218db7cf9f410ac82503dd854cae9160e",
+      "head": "16f76d1e795af553b736556417ca4b16dceb4ee6",
+      "coverage": {
+        "git": 1,
+        "reviewed": 1,
+        "omitted": 0
+      },
+      "held": false,
+      "incomplete": [],
+      "candidates": 0,
+      "pr": 7525
+    },
+    {
+      "base": "16f76d1e795af553b736556417ca4b16dceb4ee6",
+      "head": "29b51cb58251d556bb1e430d255533b930ddd4a6",
+      "coverage": {
+        "git": 1,
+        "reviewed": 1,
+        "omitted": 0
+      },
+      "held": false,
+      "incomplete": [],
+      "candidates": 0,
+      "pr": 7527
+    },
+    {
+      "base": "29b51cb58251d556bb1e430d255533b930ddd4a6",
+      "head": "2074c926e1f6c625316d23a0f352231faad9bbd9",
+      "coverage": {
+        "git": 2,
+        "reviewed": 2,
+        "omitted": 0
+      },
+      "held": false,
+      "incomplete": [],
+      "candidates": 0,
+      "pr": 7499
+    },
+    {
+      "base": "2074c926e1f6c625316d23a0f352231faad9bbd9",
+      "head": "e5ec253443cffa869d8f7bc546186ea8b3f05d90",
+      "coverage": {
+        "git": 2,
+        "reviewed": 2,
+        "omitted": 0
+      },
+      "held": false,
+      "incomplete": [],
+      "candidates": 0,
+      "pr": 7501
+    },
+    {
+      "base": "e5ec253443cffa869d8f7bc546186ea8b3f05d90",
+      "head": "c8a89f404d0d1c35d50598d561109ebf4239451e",
+      "coverage": {
+        "git": 10,
+        "reviewed": 10,
+        "omitted": 0
+      },
+      "held": false,
+      "incomplete": [],
+      "candidates": 0,
+      "pr": 7274
+    },
+    {
+      "base": "c8a89f404d0d1c35d50598d561109ebf4239451e",
+      "head": "75fe68e7702015291ef51044008a75ace61ecdc2",
+      "coverage": {
+        "git": 7,
+        "reviewed": 7,
+        "omitted": 0
+      },
+      "held": false,
+      "incomplete": [],
+      "candidates": 0,
+      "pr": 7288
+    },
+    {
+      "base": "75fe68e7702015291ef51044008a75ace61ecdc2",
+      "head": "eb410b2eed57fcf79d5b67c98bde76e9065a826a",
+      "coverage": {
+        "git": 2,
+        "reviewed": 2,
+        "omitted": 0
+      },
+      "held": false,
+      "incomplete": [],
+      "candidates": 0,
+      "pr": 7297
+    },
+    {
+      "base": "eb410b2eed57fcf79d5b67c98bde76e9065a826a",
+      "head": "49846d7fa941aa80b6e07f9babdfceb74c93f030",
+      "coverage": {
+        "git": 4,
+        "reviewed": 4,
+        "omitted": 0
+      },
+      "held": false,
+      "incomplete": [],
+      "candidates": 0,
+      "pr": 7310
+    },
+    {
+      "base": "49846d7fa941aa80b6e07f9babdfceb74c93f030",
+      "head": "f5b8eaa776e76317848f18c2e30fe9cccf95282e",
+      "coverage": {
+        "git": 1,
+        "reviewed": 0,
+        "omitted": 1
+      },
+      "held": true,
+      "incomplete": [
+        "unreviewed_paths"
+      ],
+      "candidates": 0,
+      "pr": 7396
+    },
+    {
+      "base": "f5b8eaa776e76317848f18c2e30fe9cccf95282e",
+      "head": "c9fdd9e5541d499a4350437adb8ba1df03e1b7a4",
+      "coverage": {
+        "git": 2,
+        "reviewed": 2,
+        "omitted": 0
+      },
+      "held": false,
+      "incomplete": [],
+      "candidates": 0,
+      "pr": 7431
+    }
+  ],
+  "identical_after_incremental_refresh": [
+    "files",
+    "edges",
+    "bindings",
+    "excerpts",
+    "words",
+    "git_inventory",
+    "history",
+    "changes_at_head",
+    "retained source by path and chunk offset"
+  ],
+  "unchanged_refresh": {
+    "reindexed": 0,
+    "removed": 0,
+    "errors": []
+  },
+  "synthetic": {
+    "targets": {
+      "files_ms": 500,
+      "after_write_ms": 300,
+      "memory_mib": 250,
+      "impact_p95_ms": 20,
+      "pages_ms": 150,
+      "compact_bytes": 6000
+    },
+    "ci_limits": {
+      "files_ms": 1000,
+      "after_write_ms": 900,
+      "memory_mib": 250,
+      "impact_p95_ms": 200,
+      "pages_ms": 750,
+      "compact_bytes": 6000
+    },
+    "runs": [
+      {
+        "files_ms": 101.877,
+        "after_write_ms": 124.22,
+        "memory_mib": 41.1,
+        "impact_p95_ms": 12.028,
+        "pages_ms": 64.19,
+        "compact_bytes": 5476
+      },
+      {
+        "files_ms": 81.76,
+        "after_write_ms": 107.49,
+        "memory_mib": 41.0,
+        "impact_p95_ms": 10.616,
+        "pages_ms": 63.11,
+        "compact_bytes": 5476
+      },
+      {
+        "files_ms": 83.61,
+        "after_write_ms": 111.74,
+        "memory_mib": 41.0,
+        "impact_p95_ms": 12.939,
+        "pages_ms": 60.61,
+        "compact_bytes": 5476
+      }
+    ]
+  },
+  "discovery": {
+    "passed": 517,
+    "skipped": 110,
+    "failed": 0
+  }
+}

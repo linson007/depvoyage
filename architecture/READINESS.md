@@ -43,6 +43,24 @@ The last command generates one topic with an independent subscriber file per ser
 
 For a starting list, run `python3 -m benchmarks.benchmark_cases mine /path/to/repository --after 2026-01-01 --count 25` on an approved local history. Confirm the proposed pairs independently. Before measuring adoption, freeze at least 30 historical changes across teams. Include genuine no-impact cases, duplicate route names, missing parsers and dynamic calls. Have owners label callers, owners, tests and expected unknowns without seeing predictions. Hold back those labels from reviewers. Rotate editor search, ordinary agent search, compact MCP, full MCP and dashboard review across comparable tasks. Track setup time, time to first verified external caller, omitted and incorrect callers, unsupported assurances and reviewer corrections. Record model, tool, grant and snapshot versions. Keep the study private and advisory. Synthetic latency cannot establish reviewer productivity.
 
+### Verify pinned Git changes
+
+Use the [Fineract regression runner](../benchmarks/benchmark_fineract.py) from a source checkout with Python 3.13, Git, SQLite FTS5, the [language dependencies](../requirements/languages.txt) and several GiB of temporary disk space. The fetch commands download public objects. The verification runs offline against the pinned commits, without starting Fineract or executing Gradle.
+
+```sh
+repo=$(mktemp -d)
+git init -q "$repo"
+git -C "$repo" remote add origin https://github.com/apache/fineract.git
+git -C "$repo" fetch --no-tags --depth=2 origin $(python3 -m benchmarks.benchmark_fineract "$repo" --commits)
+git -C "$repo" fetch --no-tags --depth=32 origin $(python3 -m benchmarks.benchmark_fineract "$repo" --recent --commits)
+python3 -m benchmarks.benchmark_fineract "$repo"
+python3 -m benchmarks.benchmark_fineract "$repo" --recent
+```
+
+The default six cases check first parents, exact changed paths, PR gate outcomes, Avro additions and cited Cucumber definitions. Use `--reverse` to change replay order. The separate `--recent` set covers 30 consecutive first-parent changes ending at a fixed revision. It checks reviewed file digests against Git, accounts for omissions, compares the final incremental graph and search sources with a clean build and checks an unchanged refresh. A failed invariant stops the run. Delete the disposable repository after verification.
+
+These are development regressions. The matches measure consistency with Git and the recorded expectations. Use different, independently labeled cases for the paired study below.
+
 ### Score independently labeled reviews
 
 Use one approved private index per snapshot and one JSON object per line in a separate labels file. This example matches the Commerce fixture.

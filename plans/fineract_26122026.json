@@ -1,0 +1,579 @@
+{
+  "depvoyage": "83db5de808ce4cf6c6ac6965d39dfb6b45941df1",
+  "fineract": "c9fdd9e5541d499a4350437adb8ba1df03e1b7a4",
+  "scope": "Exploratory first-parent replay. Co-edited tests are comparison points, not independent labels. Git checkout is shallow.",
+  "prs": [
+    {
+      "number": 6153,
+      "base": "9d1aefe619450f4044209db3380d15d8c4627e47",
+      "merge": "355fd6fcb67f7255726ddbd94f10c66ed190b7db",
+      "paths": [
+        "fineract/fineract-provider/src/main/java/org/apache/fineract/portfolio/search/service/SearchReadServiceImpl.java",
+        "fineract/fineract-provider/src/main/java/org/apache/fineract/portfolio/search/starter/SearchConfiguration.java",
+        "fineract/fineract-provider/src/test/java/org/apache/fineract/portfolio/search/service/SearchReadServiceImplTest.java"
+      ],
+      "omitted": [],
+      "candidates": [],
+      "gate_held": false,
+      "incomplete": [],
+      "external": 0,
+      "missing_checks": [],
+      "inputs": [
+        "fineract/fineract-provider/src/main/java/org/apache/fineract/portfolio/search/service/SearchReadServiceImpl.java",
+        "fineract/fineract-provider/src/main/java/org/apache/fineract/portfolio/search/starter/SearchConfiguration.java"
+      ],
+      "git_changed": 3,
+      "indexed_changed": 3,
+      "native_refresh_seconds": 0.731,
+      "native_summary": {
+        "paths": 2,
+        "services": 0,
+        "teams": 0,
+        "prior_callers": 0,
+        "related_policies": 0,
+        "blockers": [],
+        "tests": [],
+        "unknowns": [],
+        "gaps": [
+          "unresolved_calls"
+        ],
+        "policy_checked": false,
+        "partial": false,
+        "state": "UNKNOWN"
+      },
+      "scoped_files": 18,
+      "scoped_native": {
+        "totals": {
+          "services": 0,
+          "teams": 0,
+          "files": 0,
+          "unowned_services": 0,
+          "own_service_files": 0
+        },
+        "warnings": [],
+        "existing_edited_tests": [],
+        "recommended_edited_tests": [],
+        "recommendations": [],
+        "java_call_edges": 0
+      },
+      "scoped_javac": {
+        "totals": {
+          "services": 0,
+          "teams": 0,
+          "files": 0,
+          "unowned_services": 0,
+          "own_service_files": 2
+        },
+        "warnings": [
+          "compiler_gaps"
+        ],
+        "existing_edited_tests": [],
+        "recommended_edited_tests": [],
+        "recommendations": [],
+        "java_call_edges": 83
+      }
+    },
+    {
+      "number": 6334,
+      "base": "0984841c1229e99e82d540f6b501ec73418d648d",
+      "merge": "ef8ae79d4e39cca9a503a19e62b94efc6c7140e2",
+      "paths": [
+        "fineract/fineract-e2e-tests-runner/src/test/resources/features/WorkingCapitalBreachReschedule.feature",
+        "fineract/fineract-e2e-tests-runner/src/test/resources/features/WorkingCapitalDelinquencyDisable.feature",
+        "fineract/fineract-e2e-tests-runner/src/test/resources/features/WorkingCapitalDelinquencyReschedule.feature",
+        "fineract/fineract-e2e-tests-runner/src/test/resources/features/WorkingCapitalLoanScheduleBusinessEvents.feature"
+      ],
+      "omitted": [
+        "fineract/fineract-e2e-tests-runner/src/test/resources/features/WorkingCapitalBreachReschedule.feature",
+        "fineract/fineract-e2e-tests-runner/src/test/resources/features/WorkingCapitalDelinquencyDisable.feature",
+        "fineract/fineract-e2e-tests-runner/src/test/resources/features/WorkingCapitalDelinquencyReschedule.feature",
+        "fineract/fineract-e2e-tests-runner/src/test/resources/features/WorkingCapitalLoanScheduleBusinessEvents.feature"
+      ],
+      "candidates": [],
+      "gate_held": false,
+      "incomplete": [],
+      "external": 0,
+      "missing_checks": [],
+      "inputs": [],
+      "git_changed": 4,
+      "indexed_changed": 0,
+      "native_refresh_seconds": 0.752,
+      "local_cli_limitations": [
+        "visible_index_only",
+        "unsupported_paths"
+      ]
+    },
+    {
+      "number": 6349,
+      "base": "bc7854d51ecc3ecbe33999e2bda14d23cb874e20",
+      "merge": "f1379a5dc4e1392b51f75eb6c5400f214f426e37",
+      "paths": [
+        "fineract/fineract-e2e-tests-runner/src/test/resources/features/WorkingCapitalLoanDetails.feature",
+        "fineract/fineract-working-capital-loan/src/main/java/org/apache/fineract/portfolio/workingcapitalloan/api/WorkingCapitalLoanApiResourceSwagger.java",
+        "fineract/fineract-working-capital-loan/src/main/java/org/apache/fineract/portfolio/workingcapitalloan/data/WorkingCapitalLoanCollectionData.java",
+        "fineract/fineract-working-capital-loan/src/main/java/org/apache/fineract/portfolio/workingcapitalloan/domain/WorkingCapitalLoanTransactionFinder.java",
+        "fineract/fineract-working-capital-loan/src/main/java/org/apache/fineract/portfolio/workingcapitalloan/repository/WorkingCapitalLoanTransactionRepository.java",
+        "fineract/fineract-working-capital-loan/src/main/java/org/apache/fineract/portfolio/workingcapitalloan/serialization/mapper/WorkingCapitalLoanAccountDataMapper.java",
+        "fineract/fineract-working-capital-loan/src/main/java/org/apache/fineract/portfolio/workingcapitalloan/serialization/serializer/WorkingCapitalLoanBusinessEventSerializer.java",
+        "fineract/fineract-working-capital-loan/src/main/java/org/apache/fineract/portfolio/workingcapitalloan/service/WorkingCapitalLoanDelinquencyReadPlatformServiceImpl.java",
+        "fineract/fineract-working-capital-loan/src/test/java/org/apache/fineract/portfolio/workingcapitalloan/domain/WorkingCapitalLoanTransactionFinderTest.java",
+        "fineract/fineract-working-capital-loan/src/test/java/org/apache/fineract/portfolio/workingcapitalloan/serialization/mapper/WorkingCapitalLoanAccountDataMapperTest.java",
+        "fineract/fineract-working-capital-loan/src/test/java/org/apache/fineract/portfolio/workingcapitalloan/service/WorkingCapitalLoanDelinquencyReadPlatformServiceImplTest.java"
+      ],
+      "omitted": [
+        "fineract/fineract-e2e-tests-runner/src/test/resources/features/WorkingCapitalLoanDetails.feature"
+      ],
+      "candidates": [],
+      "gate_held": false,
+      "incomplete": [],
+      "external": 0,
+      "missing_checks": [],
+      "inputs": [
+        "fineract/fineract-working-capital-loan/src/main/java/org/apache/fineract/portfolio/workingcapitalloan/api/WorkingCapitalLoanApiResourceSwagger.java",
+        "fineract/fineract-working-capital-loan/src/main/java/org/apache/fineract/portfolio/workingcapitalloan/data/WorkingCapitalLoanCollectionData.java",
+        "fineract/fineract-working-capital-loan/src/main/java/org/apache/fineract/portfolio/workingcapitalloan/domain/WorkingCapitalLoanTransactionFinder.java",
+        "fineract/fineract-working-capital-loan/src/main/java/org/apache/fineract/portfolio/workingcapitalloan/repository/WorkingCapitalLoanTransactionRepository.java",
+        "fineract/fineract-working-capital-loan/src/main/java/org/apache/fineract/portfolio/workingcapitalloan/serialization/mapper/WorkingCapitalLoanAccountDataMapper.java",
+        "fineract/fineract-working-capital-loan/src/main/java/org/apache/fineract/portfolio/workingcapitalloan/serialization/serializer/WorkingCapitalLoanBusinessEventSerializer.java",
+        "fineract/fineract-working-capital-loan/src/main/java/org/apache/fineract/portfolio/workingcapitalloan/service/WorkingCapitalLoanDelinquencyReadPlatformServiceImpl.java"
+      ],
+      "git_changed": 11,
+      "indexed_changed": 10,
+      "native_refresh_seconds": 0.91,
+      "native_summary": {
+        "paths": 7,
+        "services": 0,
+        "teams": 0,
+        "prior_callers": 0,
+        "related_policies": 0,
+        "blockers": [],
+        "tests": [
+          "fineract/fineract-working-capital-loan/src/test/java/org/apache/fineract/portfolio/workingcapitalloan/serialization/mapper/WorkingCapitalLoanAccountDataMapperTest.java"
+        ],
+        "unknowns": [],
+        "gaps": [
+          "unresolved_calls"
+        ],
+        "policy_checked": false,
+        "partial": false,
+        "state": "UNKNOWN"
+      },
+      "scoped_files": 573,
+      "scoped_native": {
+        "totals": {
+          "services": 0,
+          "teams": 0,
+          "files": 0,
+          "unowned_services": 0,
+          "own_service_files": 0
+        },
+        "warnings": [],
+        "existing_edited_tests": [
+          "fineract-working-capital-loan/src/test/java/org/apache/fineract/portfolio/workingcapitalloan/serialization/mapper/WorkingCapitalLoanAccountDataMapperTest.java"
+        ],
+        "recommended_edited_tests": [
+          "fineract-working-capital-loan/src/test/java/org/apache/fineract/portfolio/workingcapitalloan/serialization/mapper/WorkingCapitalLoanAccountDataMapperTest.java"
+        ],
+        "recommendations": [
+          "WorkingCapitalLoanAccountDataMapperTest.java"
+        ],
+        "java_call_edges": 0
+      },
+      "scoped_javac": {
+        "totals": {
+          "services": 0,
+          "teams": 0,
+          "files": 0,
+          "unowned_services": 0,
+          "own_service_files": 63
+        },
+        "warnings": [
+          "compiler_gaps"
+        ],
+        "existing_edited_tests": [
+          "fineract-working-capital-loan/src/test/java/org/apache/fineract/portfolio/workingcapitalloan/serialization/mapper/WorkingCapitalLoanAccountDataMapperTest.java"
+        ],
+        "recommended_edited_tests": [
+          "fineract-working-capital-loan/src/test/java/org/apache/fineract/portfolio/workingcapitalloan/serialization/mapper/WorkingCapitalLoanAccountDataMapperTest.java"
+        ],
+        "recommendations": [
+          "WorkingCapitalLoanDataValidatorWriteOffDateTest.java",
+          "WorkingCapitalLoanAccountDataMapperTest.java",
+          "WorkingCapitalLoanBreachScheduleServiceImplTest.java",
+          "WorkingCapitalLoanDelinquencyReprocessClassificationTest.java",
+          "WorkingCapitalLoanWriteOffWriteServiceTest.java",
+          "WorkingCapitalLoanDataValidatorDiscountTest.java",
+          "WorkingCapitalLoanWrittenOffLockTest.java",
+          "GetWorkingCapitalLoanTransactionByExternalIdCommandStrategyTest.java",
+          "GetWorkingCapitalLoanTransactionByExternalLoanIdAndTransactionIdCommandStrategyTest.java",
+          "GetWorkingCapitalLoanTransactionByIdCommandStrategyTest.java",
+          "GetWorkingCapitalLoanTransactionByLoanIdAndExternalTransactionIdCommandStrategyTest.java",
+          "WorkingCapitalLoanBreachResetServiceImplTest.java",
+          "WorkingCapitalLoanDelinquencyDisableWriteServiceTest.java",
+          "GetWorkingCapitalLoanByExternalIdCommandStrategyTest.java",
+          "GetWorkingCapitalLoanByIdCommandStrategyTest.java"
+        ],
+        "java_call_edges": 3839
+      }
+    },
+    {
+      "number": 6350,
+      "base": "543ac2ebe1b9b0bd1ef5405cc335a0ae9ed7d962",
+      "merge": "57ae40de9312c9e732a4d3358d90e3d04ce60901",
+      "paths": [
+        "fineract/fineract-working-capital-loan/src/main/java/org/apache/fineract/portfolio/workingcapitalloan/mapper/ProjectedAmortizationScheduleMapper.java"
+      ],
+      "omitted": [],
+      "candidates": [],
+      "gate_held": false,
+      "incomplete": [],
+      "external": 0,
+      "missing_checks": [],
+      "inputs": [
+        "fineract/fineract-working-capital-loan/src/main/java/org/apache/fineract/portfolio/workingcapitalloan/mapper/ProjectedAmortizationScheduleMapper.java"
+      ],
+      "git_changed": 1,
+      "indexed_changed": 1,
+      "native_refresh_seconds": 2.99,
+      "native_summary": {
+        "paths": 1,
+        "services": 0,
+        "teams": 0,
+        "prior_callers": 0,
+        "related_policies": 0,
+        "blockers": [],
+        "tests": [],
+        "unknowns": [],
+        "gaps": [
+          "unresolved_calls"
+        ],
+        "policy_checked": false,
+        "partial": false,
+        "state": "UNKNOWN"
+      },
+      "scoped_files": 564,
+      "scoped_native": {
+        "totals": {
+          "services": 0,
+          "teams": 0,
+          "files": 0,
+          "unowned_services": 0,
+          "own_service_files": 0
+        },
+        "warnings": [],
+        "existing_edited_tests": [],
+        "recommended_edited_tests": [],
+        "recommendations": [],
+        "java_call_edges": 0
+      },
+      "scoped_javac": {
+        "totals": {
+          "services": 0,
+          "teams": 0,
+          "files": 0,
+          "unowned_services": 0,
+          "own_service_files": 3
+        },
+        "warnings": [
+          "compiler_gaps"
+        ],
+        "existing_edited_tests": [],
+        "recommended_edited_tests": [],
+        "recommendations": [],
+        "java_call_edges": 3595
+      }
+    },
+    {
+      "number": 6869,
+      "base": "6bc104910ffa263e9324f7bef8cde29bf1abdff7",
+      "merge": "74473bf4d566350d814c62826b00b4876aa50780",
+      "paths": [
+        "fineract/fineract-core/src/main/java/org/apache/fineract/infrastructure/event/external/exception/ExternalEventMarkAsSentException.java",
+        "fineract/fineract-core/src/main/java/org/apache/fineract/infrastructure/event/external/jobs/SendAsynchronousEventsTasklet.java",
+        "fineract/fineract-provider/src/test/java/org/apache/fineract/infrastructure/event/external/jobs/SendAsynchronousEventsTaskletTest.java"
+      ],
+      "omitted": [],
+      "candidates": [],
+      "gate_held": false,
+      "incomplete": [],
+      "external": 0,
+      "missing_checks": [],
+      "inputs": [
+        "fineract/fineract-core/src/main/java/org/apache/fineract/infrastructure/event/external/jobs/SendAsynchronousEventsTasklet.java"
+      ],
+      "git_changed": 3,
+      "indexed_changed": 3,
+      "native_refresh_seconds": 1.003,
+      "native_summary": {
+        "paths": 1,
+        "services": 0,
+        "teams": 0,
+        "prior_callers": 0,
+        "related_policies": 0,
+        "blockers": [],
+        "tests": [],
+        "unknowns": [],
+        "gaps": [
+          "unresolved_calls"
+        ],
+        "policy_checked": false,
+        "partial": false,
+        "state": "UNKNOWN"
+      },
+      "scoped_files": 149,
+      "scoped_native": {
+        "totals": {
+          "services": 0,
+          "teams": 0,
+          "files": 0,
+          "unowned_services": 0,
+          "own_service_files": 0
+        },
+        "warnings": [
+          "unresolved_calls"
+        ],
+        "existing_edited_tests": [
+          "fineract-provider/src/test/java/org/apache/fineract/infrastructure/event/external/jobs/SendAsynchronousEventsTaskletTest.java"
+        ],
+        "recommended_edited_tests": [],
+        "recommendations": [],
+        "java_call_edges": 0
+      },
+      "scoped_javac": {
+        "totals": {
+          "services": 1,
+          "teams": 0,
+          "files": 1,
+          "unowned_services": 1,
+          "own_service_files": 1
+        },
+        "warnings": [
+          "unresolved_calls",
+          "compiler_gaps",
+          "missing_owners"
+        ],
+        "existing_edited_tests": [
+          "fineract-provider/src/test/java/org/apache/fineract/infrastructure/event/external/jobs/SendAsynchronousEventsTaskletTest.java"
+        ],
+        "recommended_edited_tests": [
+          "fineract-provider/src/test/java/org/apache/fineract/infrastructure/event/external/jobs/SendAsynchronousEventsTaskletTest.java"
+        ],
+        "recommendations": [
+          "SendAsynchronousEventsTaskletTest.java"
+        ],
+        "java_call_edges": 302
+      },
+      "tasklet_call_lines": [
+        155,
+        178,
+        195,
+        217,
+        233
+      ]
+    },
+    {
+      "number": 7155,
+      "base": "d9f7d8a2a12aa057857bc275c3d20e112e15eee6",
+      "merge": "ee03ad63d8f343e188323bdf5fc0b00256e07264",
+      "paths": [
+        "fineract/fineract-avro-schemas/src/main/avro/workingcapitalloan/v1/WorkingCapitalLoanTransactionAdjustmentDataV1.avsc",
+        "fineract/fineract-avro-schemas/src/main/avro/workingcapitalloan/v1/WorkingCapitalLoanTransactionDataV1.avsc",
+        "fineract/fineract-working-capital-loan/src/main/java/org/apache/fineract/infrastructure/event/external/service/serialization/mapper/workingcapitalloan/WorkingCapitalLoanTransactionDataMapper.java",
+        "fineract/fineract-working-capital-loan/src/main/java/org/apache/fineract/infrastructure/event/external/service/serialization/serializer/workingcapitalloan/WorkingCapitalLoanAdjustTransactionBusinessEventSerializer.java",
+        "fineract/fineract-working-capital-loan/src/main/java/org/apache/fineract/infrastructure/event/external/service/serialization/serializer/workingcapitalloan/WorkingCapitalLoanTransactionBusinessEventSerializer.java",
+        "fineract/fineract-working-capital-loan/src/test/java/org/apache/fineract/infrastructure/event/external/service/serialization/serializer/workingcapitalloan/WorkingCapitalLoanAdjustTransactionBusinessEventSerializerTest.java",
+        "fineract/fineract-working-capital-loan/src/test/java/org/apache/fineract/infrastructure/event/external/service/serialization/serializer/workingcapitalloan/WorkingCapitalLoanTransactionBusinessEventSerializerTest.java"
+      ],
+      "omitted": [],
+      "candidates": [],
+      "gate_held": false,
+      "incomplete": [],
+      "external": 0,
+      "missing_checks": [
+        "fineract/fineract-avro-schemas/src/main/avro/workingcapitalloan/v1/WorkingCapitalLoanTransactionAdjustmentDataV1.avsc",
+        "fineract/fineract-avro-schemas/src/main/avro/workingcapitalloan/v1/WorkingCapitalLoanTransactionDataV1.avsc"
+      ],
+      "inputs": [
+        "fineract/fineract-avro-schemas/src/main/avro/workingcapitalloan/v1/WorkingCapitalLoanTransactionAdjustmentDataV1.avsc",
+        "fineract/fineract-avro-schemas/src/main/avro/workingcapitalloan/v1/WorkingCapitalLoanTransactionDataV1.avsc",
+        "fineract/fineract-working-capital-loan/src/main/java/org/apache/fineract/infrastructure/event/external/service/serialization/mapper/workingcapitalloan/WorkingCapitalLoanTransactionDataMapper.java",
+        "fineract/fineract-working-capital-loan/src/main/java/org/apache/fineract/infrastructure/event/external/service/serialization/serializer/workingcapitalloan/WorkingCapitalLoanAdjustTransactionBusinessEventSerializer.java",
+        "fineract/fineract-working-capital-loan/src/main/java/org/apache/fineract/infrastructure/event/external/service/serialization/serializer/workingcapitalloan/WorkingCapitalLoanTransactionBusinessEventSerializer.java"
+      ],
+      "git_changed": 7,
+      "indexed_changed": 7,
+      "native_refresh_seconds": 0.997,
+      "native_summary": {
+        "paths": 5,
+        "services": 0,
+        "teams": 0,
+        "prior_callers": 0,
+        "related_policies": 0,
+        "blockers": [],
+        "tests": [
+          "fineract/fineract-working-capital-loan/src/test/java/org/apache/fineract/infrastructure/event/external/service/serialization/mapper/workingcapitalloan/WorkingCapitalLoanTransactionDataMapperTest.java",
+          "fineract/fineract-working-capital-loan/src/test/java/org/apache/fineract/infrastructure/event/external/service/serialization/serializer/workingcapitalloan/WorkingCapitalLoanAdjustTransactionBusinessEventSerializerTest.java"
+        ],
+        "unknowns": [],
+        "gaps": [
+          "unresolved_calls"
+        ],
+        "policy_checked": false,
+        "partial": false,
+        "state": "UNKNOWN"
+      },
+      "scoped_files": 722,
+      "scoped_native": {
+        "totals": {
+          "services": 0,
+          "teams": 0,
+          "files": 0,
+          "unowned_services": 0,
+          "own_service_files": 0
+        },
+        "warnings": [],
+        "existing_edited_tests": [
+          "fineract-working-capital-loan/src/test/java/org/apache/fineract/infrastructure/event/external/service/serialization/serializer/workingcapitalloan/WorkingCapitalLoanAdjustTransactionBusinessEventSerializerTest.java"
+        ],
+        "recommended_edited_tests": [
+          "fineract-working-capital-loan/src/test/java/org/apache/fineract/infrastructure/event/external/service/serialization/serializer/workingcapitalloan/WorkingCapitalLoanAdjustTransactionBusinessEventSerializerTest.java"
+        ],
+        "recommendations": [
+          "WorkingCapitalLoanTransactionDataMapperTest.java",
+          "WorkingCapitalLoanAdjustTransactionBusinessEventSerializerTest.java"
+        ],
+        "java_call_edges": 0
+      },
+      "scoped_javac": {
+        "totals": {
+          "services": 0,
+          "teams": 0,
+          "files": 0,
+          "unowned_services": 0,
+          "own_service_files": 4
+        },
+        "warnings": [
+          "compiler_gaps"
+        ],
+        "existing_edited_tests": [
+          "fineract-working-capital-loan/src/test/java/org/apache/fineract/infrastructure/event/external/service/serialization/serializer/workingcapitalloan/WorkingCapitalLoanAdjustTransactionBusinessEventSerializerTest.java"
+        ],
+        "recommended_edited_tests": [
+          "fineract-working-capital-loan/src/test/java/org/apache/fineract/infrastructure/event/external/service/serialization/serializer/workingcapitalloan/WorkingCapitalLoanAdjustTransactionBusinessEventSerializerTest.java"
+        ],
+        "recommendations": [
+          "WorkingCapitalLoanTransactionDataMapperTest.java",
+          "WorkingCapitalLoanAdjustTransactionBusinessEventSerializerTest.java"
+        ],
+        "java_call_edges": 7325
+      }
+    }
+  ],
+  "native": {
+    "mib": 492.28,
+    "edges": 9237,
+    "languages": {
+      "avro": 103,
+      "gradle": 54,
+      "java": 8112,
+      "other": 70
+    },
+    "test_files": 1551,
+    "gaps": null,
+    "relations": {
+      "call_controls": 166,
+      "call_flows_to": 271,
+      "call_returns_to": 3,
+      "calls": 131,
+      "calls_get": 1,
+      "calls_post": 11,
+      "consumes": 1,
+      "controls": 1315,
+      "declares_avro": 102,
+      "declares_field": 1494,
+      "declares_type": 1494,
+      "defines_table": 246,
+      "depends_on": 23,
+      "flows_to": 2292,
+      "handles": 4,
+      "implemented_by": 15,
+      "mentions": 567,
+      "publishes": 10,
+      "reads_table": 308,
+      "requests_version": 3,
+      "resolves_to": 6,
+      "returns_to": 117,
+      "selects_workload": 3,
+      "service_dns": 3,
+      "writes_table": 651
+    },
+    "files": 8339,
+    "parse_errors": 0,
+    "unresolved_targets": 13,
+    "source_search": true,
+    "enabled_compilers": [],
+    "seconds": 47.65,
+    "second_cold_run": {
+      "index": {
+        "reindexed": 8339,
+        "removed": 0,
+        "errors": []
+      },
+      "seconds": 66.224,
+      "max_process_rss_mib": 115.59,
+      "db_mib": 492.29
+    },
+    "no_change_refresh_seconds": 0.575
+  },
+  "java": {
+    "mib": 6124.61,
+    "edges": 403547,
+    "languages": {
+      "avro": 103,
+      "gradle": 54,
+      "java": 8112,
+      "other": 70
+    },
+    "test_files": 1551,
+    "gaps": 310959,
+    "relations": {
+      "call_controls": 166,
+      "call_flows_to": 271,
+      "call_returns_to": 3,
+      "calls": 131,
+      "calls_get": 1,
+      "calls_post": 11,
+      "consumes": 1,
+      "controls": 1315,
+      "declares_avro": 102,
+      "declares_field": 1494,
+      "declares_type": 1494,
+      "defines_table": 246,
+      "depends_on": 23,
+      "flows_to": 2292,
+      "handles": 4,
+      "implemented_by": 15,
+      "java_calls": 188824,
+      "java_flows": 133315,
+      "java_overrides": 4747,
+      "java_returns": 67424,
+      "mentions": 567,
+      "publishes": 10,
+      "reads_table": 308,
+      "requests_version": 3,
+      "resolves_to": 6,
+      "returns_to": 117,
+      "selects_workload": 3,
+      "service_dns": 3,
+      "writes_table": 651
+    },
+    "files": 8339,
+    "parse_errors": 0,
+    "unresolved_targets": 13,
+    "source_search": false,
+    "enabled_compilers": [
+      ".java"
+    ],
+    "seconds": 503.94
+  }
+}

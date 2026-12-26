@@ -166,9 +166,30 @@ The report covers what static analysis can see. An empty report does not mean a 
 
 With `--gate`, the command exits 2 for an unknown starting point, incomplete traversal, stale repositories in the impact set, changed files with parse errors, parse errors anywhere in the visible graph queried for impact or missing owners. A broken subscriber can lose its only edge. This wider parse check can also hold on unrelated failures. Unresolved calls, compiler diagnostics and aggregate count limitations remain advisory here. Without the flag, the same gaps appear in the report.
 
+For two private `--git` snapshots, `path_coverage` counts changed Git paths, reviewed paths and omissions. Renames count as removal and addition. A reviewed path appears in the indexed comparison. Files that failed to parse in the proposed snapshot remain outside this count. JUnit includes the counts in the suite output even when all checks pass. A changed unsupported file, excluded path or mode-only edit can be omitted. Reports expose omission counts without the skipped names. The optional PR gate holds on `unreviewed_paths` or, for Git comparisons missing a usable inventory, `unverified_paths`. Filesystem-only comparisons label Git coverage unverified without an additional hold.
+
+Refresh both revisions with the same current extractor and indexing options before comparing. Keep the previous snapshots separately if you need the older baseline. This refresh rebuilds the extracted facts. A shallow checkout omits boundary commits from co-change suggestions, so fetch more history when those suggestions matter.
+
 Review the visible parse errors before upgrading a required PR job. Use the [separate governance gate](#enforce-the-release-policy) with an explicit release inventory for release decisions. A scoped PR result cannot establish complete inventory coverage.
 
 A unique route that retains the same service boundary, method and normalized path appears under `route_moves`. Ambiguous matches remain candidates for review. Large local PRs read a single graph snapshot and merge affected paths across batches. Each batch of up to 100 nodes traverses the graph once. Citations are read as pages are consumed. No results are shared across connections or grants. Reports return at most 5,000 other services and flag omitted pages or groups with `service_limit`. With `nodes` grouped by service, `impact_summary` accepts `detail="files"` and returns whole `member_paths` lists within a 2,048-path page budget. Remote PRs use the aggregate interface for compatibility. When a repeated group lacks identities, its `files` count is a lower bound marked `files_lower_bound`. Retry if the graph generation changes between pages or batches. A replica can keep the same oldest timestamp while newer shards change. Multi-request remote reports without a generation report `unverified_snapshot` and hold with `--gate`. Refresh or synchronize after upgrading. Team grouping counts files and selects citations for that specific owner. A jointly owned file can appear in multiple groups.
+
+### Check Cucumber steps
+
+When a PR changes tracked `.feature` files, add Java step hints to the private JSON report. Use the language dependencies and two private `--git --code` indexes of the same single repository. Point the option at that Git root with both commits available. The shared graph can still supply impact analysis.
+
+```sh
+depvoyage-pr base.sqlite head.sqlite --graph graph.sqlite \
+  --cucumber-repo /path/to/repo --json private-review.json --summary-only --gate
+```
+
+An omitted feature still holds the gate. Inspect `cucumber.base` and `cucumber.head` separately. Each side scans all recognized English steps in the changed files, including unchanged lines and background steps. A tag-only change can have identical matches. Verify tags, tables, hooks, scenario outlines and runner configuration separately. An empty `cucumber` object means no tracked feature paths changed.
+
+Each step lists its line and up to two Java candidates with path, line and digest. A single candidate is `inferred`. Two or more are `ambiguous`. A missing candidate is `unresolved`. Placeholders such as `<quantity>` and step text over 2,048 characters are `unsupported`. A feature with no recognized steps reports `no_recognized_steps`. All other feature scans are partial.
+
+The reader recognizes literal `io.cucumber.java.en` annotations, simple quoted strings, words, common numbers and one optional alphabetic ending. It skips custom parameters, regular expressions, dynamic annotation values and other unsupported patterns. The `unsupported_definitions` count only covers recognized annotations in retained Java. Runtime glue selection and bindings still need a Cucumber run. The command stops on non-regular features, more than 100 changed features, or over 8 MiB of feature input or 5,000 step lines per side.
+
+Only enable this flag for authorized local reviews. It reads committed feature blobs, including tracked features outside normal parser coverage, and retained Java source. Private JSON identifies source locations. Count-only outputs and posted comments omit these hints.
 
 ### Count-only CI reports
 

@@ -660,10 +660,10 @@ def manifest(path, source):
         yield src, rel, dst, n
 
 
-def compiled(path, source, regions=None, flows=None, ports=None):
+def compiled(path, source, regions=None, flows=None, ports=None, route_hints=None):
     from depvoyage.languages import parse
 
-    return parse(path, source, regions, flows, ports)
+    return parse(path, source, regions, flows, ports, route_hints)
 
 
 def kotlin(path, source):
@@ -736,6 +736,26 @@ def avro_lines(source):
     return lines
 
 
+def avro_type(spec, depth=0):
+    """Summarize the type only. Never serialize nested defaults, docs or field values."""
+    if depth >= 12:
+        return None
+    if isinstance(spec, str):
+        return spec if re.fullmatch(r"[.\w]{1,256}", spec) else None
+    if isinstance(spec, list) and 0 < len(spec) <= 32:
+        parts = [avro_type(branch, depth + 1) for branch in spec]
+        if all(parts):
+            label = "|".join(parts)
+            return label if len(label) <= 400 else None
+    if isinstance(spec, dict):
+        kind = spec.get("type")
+        if kind in ("map", "array"):
+            inner = avro_type(spec.get("values" if kind == "map" else "items"), depth + 1)
+            return f"{kind}<{inner}>" if inner else None
+        return avro_type(kind, depth + 1)
+    return None
+
+
 def avro_schema(path, source):
     """Index the schema identity and digest for offline compatibility checks."""
     document = json.loads(source)
@@ -753,17 +773,10 @@ def avro_schema(path, source):
                 for item in fields:
                     if isinstance(item, dict) and isinstance(item.get("name"), str) and "type" in item:
                         label = item["name"]
-                        typ = item["type"]
-                        # Never put nested defaults or documentation in a graph node.
-                        if isinstance(typ, dict):
-                            typ = typ.get("type")
-                        if isinstance(typ, list) and all(isinstance(v, str) for v in typ):
-                            typ = "|".join(typ)
-                        if not isinstance(typ, str) or not re.fullmatch(r"[.\w|]+", typ):
-                            continue
                         line = locations.get(label, 1)
                         yield "avro:" + full, "declares_field", f"field:{path}#{full}.{label}", line
-                        yield f"field:{path}#{full}.{label}", "declares_type", "type:" + typ, line
+                        if typ := avro_type(item["type"]):
+                            yield f"field:{path}#{full}.{label}", "declares_type", "type:" + typ, line
 
 
 REGISTRY = {
@@ -848,7 +861,7 @@ def supported(path):
     return handler(path) is not None
 
 
-def extract(path, source, regions=None, ports=None, flows=None, *, profile=None):
+def extract(path, source, regions=None, ports=None, flows=None, *, profile=None, route_hints=None):
     fn = handler(path)
     if fn in (spring_application, properties):
         selected = PROFILE_FILE.fullmatch(Path(path).name)
@@ -864,7 +877,7 @@ def extract(path, source, regions=None, ports=None, flows=None, *, profile=None)
 
         module(path, source, ports)
     if fn is compiled:
-        return list(fn(path, source, regions, flows, ports))
+        return list(fn(path, source, regions, flows, ports, route_hints))
     if fn is javascript:
         return list(fn(path, source, ports))
     if fn in (services.declarations, services.codeowners, services.backstage, schemas.helm):

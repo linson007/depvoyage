@@ -12,7 +12,7 @@ from collections import defaultdict
 from contextlib import closing
 from pathlib import Path
 
-from depvoyage import behavior, compatibility, context, engine, evidence, grading
+from depvoyage import behavior, compatibility, context, engine, evidence, git_sources, grading
 from depvoyage.publish_index import reader
 from depvoyage.relations import ADDED, REMOVED
 from depvoyage.services import Catalog
@@ -183,6 +183,7 @@ def compare(base, head, report=None, checks=(), *, live=None, guards=False):
             if (related := context.review_neighbors(head, item)) is not None
         ],
         "changed": changed,
+        "path_coverage": git_sources.path_coverage(base, head, changed),
         "route_moves": moves,
         "parse_errors": errors,
         "resolved_parse_errors": sorted(old_errors.keys() & new.keys()),

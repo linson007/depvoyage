@@ -241,6 +241,10 @@ Review compares supported working files, including untracked files outside Git i
 
 For [pull request impact](architecture/ENTERPRISE.md#report-on-pull-requests), run `depvoyage-pr base.sqlite head.sqlite --graph graph.sqlite`. The local command reuses one traversal per contract batch across pages. Remote pages still verify the graph generation. Use `--summary-only` for count-only logs, `--job-summary` for GitHub Actions and `--junit review.xml` for a CI test report. Include `--gate` to exit 2 on review flags.
 
+Refresh both `--git` indexes with matching options before a PR comparison. Check the reviewed and omitted path counts. The optional gate now holds Git reviews when a tracked change is missing from the indexed comparison or when the Git inventory cannot be verified.
+
+For Java Cucumber projects, [check step definitions](architecture/ENTERPRISE.md#check-cucumber-steps) in a private PR report. To verify indexing and path coverage across real commits, [run the pinned Fineract checks](architecture/READINESS.md#verify-pinned-git-changes).
+
 ### Team and Enterprise change reviews
 
 If your CLI lacks these commands, [upgrade DepVoyage](#upgrade-depvoyage). No index migration is required. **Teams** drafts a private Markdown checklist with owners, sample caller citations, suggested tests and coverage gaps. **Enterprise** adds a [repository revision and sync check](architecture/ENTERPRISE.md#check-expected-revisions) for authorized query host operators.
@@ -311,6 +315,8 @@ depvoyage serve --workspace shop --compact
 ```
 
 For eight review tools use `depvoyage connect --workspace shop --review-tools --print`. Existing full and compact clients keep their tools. For paged queries supporting `expected_generation`, pass the first response's `snapshot_info.generation` on subsequent pages. Restart the query if it changes.
+
+Print matching project instructions with `depvoyage connect --workspace shop --review-tools --instructions codex`. With source retention enabled, this local profile can use `get_evidence` to verify a `search_code` match by path, line and digest.
 
 The last command starts an MCP stdio server. For a new local review client, run `depvoyage init --yes --client codex --compact` from the intended workspace, or inspect `depvoyage connect --workspace shop --compact --print`. Existing client entries are preserved. Omit `--compact` for the full registry. Use **Integrations → Copy compact configuration** for the same 11-tool interface in a local agent. Compact mode limits tool discovery and calls. It preserves full access to the selected local index. Use the [gateway](GATEWAY.md) for scoped team access.
 
@@ -728,9 +734,9 @@ Direct dependency edges cover literal requirements, PEP 621 project dependencies
 - **gRPC** links Go clients to registered Go methods and selected JavaScript `addService` handlers through the fully qualified service and method. It uses checked-in `*_grpc.pb.go` constants and a root or nested `go.mod`. Protobuf service declarations add contract evidence. Dynamic dispatch and generated files missing from the checkout can leave gaps.
 - **Spring Feign** recognizes literal service names and optional paths on `@FeignClient` interfaces with supported verb mappings. A configured URL or dynamic host stays unresolved. A matching Spring service name and controller in the conventional Java layout can supply the handler. Bare verb annotations inherit the class route. Use `--springdoc` for [revision-bound generated contracts](architecture/CONTEXT.md#run-compatibility-checks-in-ci).
 - **Spring YAML** reads scalar topic and URL settings in `application.yml` and `application.yaml`. Use `--spring-profile qa` for a simple in-file selector and matching `application-qa.yml`, `.yaml` or `.properties` overrides. Environment overrides and compound selectors need verification.
-- **Maven and Avro** connect literal compile/runtime coordinates in `pom.xml` and identify named top-level records in `.avsc`. Parent builds, dependency management and runtime compatibility require external evidence. A package match can cross versions.
+- **Maven and Avro** connect literal compile/runtime coordinates in `pom.xml` and identify named top-level records, field additions and bounded union, map and array types in `.avsc`. Parent builds, dependency management and runtime compatibility require external evidence. A package match can cross versions.
 - **Spring WebClient** matches a builder call with a literal URI or string field default to the HTTP verb, service name and normalized controller path. Runtime configuration and proxy rewrites may change the destination. [See the supported forms and limitations](architecture/PUBLIC_BENCHMARK.md#service-resolution).
-- **HTTP wrappers** with `--java` can connect a literal hostname and route from a URI getter to a wrapper using Spring RequestEntity and exchange. Explicit Spring RequestMapping verbs and selected Go kit registrations can supply the handler. These are [inferred service links](architecture/PUBLIC_BENCHMARK.md#how-a-service-link-is-inferred).
+- **HTTP wrappers** with `--java` can connect a literal hostname and route from a URI getter to a wrapper using Spring RequestEntity and exchange. Explicit Spring RequestMapping verbs, Jakarta REST or JAX-RS resource methods and selected Go kit registrations can supply the handler. These are [inferred service links](architecture/PUBLIC_BENCHMARK.md#how-a-service-link-is-inferred).
 - **Commerce workflows** include Python imports called inside methods of top-level classes and, with `--typescript`, selected named Medusa SDK step and workflow calls. Dynamic dispatch and arbitrary factories remain unresolved.
 - **Kubernetes** follows literal workload addresses through TCP Service ports and selectors in conventional manifest folders. It uses static files only. See [deployment discovery](architecture/PUBLIC_BENCHMARK.md#deployment-discovery) for scope and exclusions.
 - **Configuration** connects literal `${key}` and Python os.getenv references to application.properties keys ending in .topic, _TOPIC, .url or _URL. Keep files in the same directory or use the conventional src/main/java and src/main/resources layout. No process secrets are read. Config links can be followed in either direction.

@@ -1,8 +1,12 @@
 """Read committed source blobs without walking worktrees."""
 
+import hashlib
 import re
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from heapq import merge
+from itertools import groupby
+from operator import itemgetter
 from pathlib import Path
 
 from depvoyage.extractors import supported
@@ -37,7 +41,11 @@ def heads(repos):
         return dict(zip(repos, workers.map(revision, repos.values())))
 
 
-def changes(repo, previous, head, skip):
+def path_key(path):
+    return hashlib.sha256(path).digest()
+
+
+def tracked_changes(repo, previous, head):
     if previous:
         raw = git(
             repo, "diff", "--raw", "--no-abbrev", "--no-renames", "--no-ext-diff", "-z", previous, head, "--"
@@ -45,12 +53,61 @@ def changes(repo, previous, head, skip):
         items = iter(raw.split(b"\0")[:-1])
         for header, name in zip(items, items):
             _, mode, _, oid, _ = header.split()
-            yield from entry(name, mode, oid, skip)
+            yield name, mode, oid
     else:
         for record in git(repo, "ls-tree", "-rz", head).split(b"\0")[:-1]:
             header, name = record.split(b"\t", 1)
             mode, _, oid = header.split()
-            yield from entry(name, mode, oid, skip)
+            yield name, mode, oid
+
+
+def changes(repo, previous, head, skip, *, inventory=None, prefix=""):
+    """Count even excluded paths, without storing their names or reading their contents."""
+    if inventory is not None:
+        if not previous:
+            inventory.execute("DELETE FROM git_inventory WHERE prefix=?", (prefix,))
+        inventory.execute("INSERT OR REPLACE INTO git_inventory VALUES(?,?,?)", (prefix, b"", head))
+    for name, mode, oid in tracked_changes(repo, previous, head):
+        if inventory is not None:
+            key = path_key(prefix.encode() + name)
+            if mode == b"000000":
+                inventory.execute("DELETE FROM git_inventory WHERE prefix=? AND key=?", (prefix, key))
+            else:
+                inventory.execute(
+                    "INSERT OR REPLACE INTO git_inventory VALUES(?,?,?)", (prefix, key, mode + oid)
+                )
+        yield from entry(name, mode, oid, skip)
+
+
+def inventory_available(db, revisions):
+    from depvoyage.change_evidence import restricted
+
+    if (
+        not revisions
+        or restricted(db)
+        or not db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='git_inventory'"
+        ).fetchone()
+    ):
+        return False
+    return dict(db.execute("SELECT prefix, object FROM git_inventory WHERE key=X''")) == revisions
+
+
+def path_coverage(base, head, changed):
+    """Compare private pinned Git inventories independently of parser support."""
+    for db in (base, head):
+        if not inventory_available(db, dict(db.execute("SELECT prefix,head FROM revisions"))):
+            return None
+    reviewed = {path_key(p.encode()) for p in changed}
+    total = covered = 0
+    sql = "SELECT prefix,key,object FROM git_inventory WHERE key!=X'' ORDER BY prefix,key"
+    key = itemgetter(0, 1)
+    rows = merge(base.execute(sql), head.execute(sql), key=key)
+    for (_, digest), entries in groupby(rows, key):
+        if next(entries) != next(entries, None):
+            total += 1
+            covered += digest in reviewed
+    return dict(git=total, reviewed=covered, omitted=total - covered)
 
 
 def entry(name, mode, oid, skip):
@@ -161,6 +218,9 @@ def index_history(db, repo, prefix, head, skip, subjects):
         db.execute("DELETE FROM history WHERE path>=? AND path<?", (prefix, prefix[:-1] + "0"))
     else:
         db.execute("DELETE FROM history")
+    # A shallow boundary looks like an initial commit adding every file.
+    # Two boundary parents of a merge otherwise make unrelated tests co-change.
+    shallow = git(repo, "rev-parse", "--is-shallow-repository").strip() == b"true"
     raw = git(
         repo,
         "-c",
@@ -168,6 +228,7 @@ def index_history(db, repo, prefix, head, skip, subjects):
         "log",
         "-n200",
         "--no-merges",
+        *(["--min-parents=1"] if shallow else []),
         "--no-renames",
         "--no-show-signature",
         "--format=%x00%H%x09%ct%x09%s",
