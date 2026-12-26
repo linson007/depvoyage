@@ -18,6 +18,8 @@ The SQLite tools implement these workflows in the existing engine. Local queries
 
 ## Review changed files with an agent
 
+After `index_status` and `list_files`, call `review_change` with `{"paths":["orders/api.py"],"requirement":"Allow partial order cancellation","conditions":["paid"]}`. Only paths are required. Use `impact.groups` for up to 200 services, inspect `gaps`, `policy.checks` and `next_steps`, then verify cited digests. Rules come from visible native declarations. The requirement is evaluated independently of file selection. Missing declarations leave uncertainty. The tool cannot inspect Git edits or run tests. For the same indexed result run `depvoyage review_change orders/api.py --workspace shop`. Use the following individual tools when you need pagination or when the combined review is unavailable.
+
 After [installing DepVoyage](../README.md#install-it-yourself), run `depvoyage workspaces list` and verify the root. Start a local MCP client with `depvoyage serve --workspace shop --compact` as its server command, replacing `shop` with your workspace. For a new client, try `depvoyage connect --workspace shop --compact --print`. Use **Integrations → Copy compact configuration** for a ready-made entry. Omit `--compact` for specialist tools such as `python_impact` and `find_path`. The compact option changes which tools the client can call. It leaves folder access unchanged.
 
 | Step | MCP tool and example arguments | What to verify |

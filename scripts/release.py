@@ -8,8 +8,8 @@ from pathlib import Path
 
 # The last main commit before this series. Start a new series by
 # setting the anchor to the previous main tip and changing the patch baseline.
-ANCHOR = "17bf892ec0994db82d884a76dc848a7bd9d44db3"
-SERIES = "0.11"
+ANCHOR = "da4160e3a36b78d74fdd886a64e33006cbb50fd4"
+SERIES = "0.12"
 FIRST_PATCH = 0
 
 

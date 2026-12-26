@@ -120,7 +120,7 @@ export function home({ repo, esc }, count, latest, comparison) {
   <div class="cards">${[
     [cube, "DepVoyage Teams", "Start with one checkout, then add callers across repositories.", "small-team.html"],
     [branch, "Workspace selection", "Choose a saved index and refresh individual repositories.", "docs.html#select-a-workspace"],
-    [lens, "Compact MCP", "Connect an agent with ten tools for everyday reviews.", "tools.html#compact-mode"],
+    [lens, "Compact MCP", "Connect an agent with eleven tools for everyday reviews.", "tools.html#compact-mode"],
     [
       branch,
       "Architecture",

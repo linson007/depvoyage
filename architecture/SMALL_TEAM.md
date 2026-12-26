@@ -70,6 +70,12 @@ Every entry must be a distinct immediate Git checkout. The root's loose files st
 
 When setup finds a linked producer and a caller in a different file, it prints a review command and caller line. Open the citation to check the dependency before relying on it.
 
+## Review Git edits
+
+Run `depvoyage review --workspace shop --repo orders --base main --explain` before refreshing to compare selected working files with a local branch tip. Use a full commit ID for a reproducible base. For a commit preview use `depvoyage review --workspace shop --staged --json`. Use `depvoyage worktrees list` for repository names. With multiple checkouts, select one for a custom base. Unborn branches require a first commit. Resolve conflicts and avoid symlinks.
+
+Each side reparses up to 100 selected paths in a temporary copy without compiler enrichment. Remaining files come from the saved index and can differ from either revision. The comparison needs disk space for a copy. File reads are sequential, so pause concurrent edits. Check `before`, `changes`, `impact`, `deleted_paths` and `gaps` together. A deletion can appear as an unknown current path. Moves may look like a removal and addition. An empty selection reports only input metadata. No tests run and an advisory report can exit zero with gaps. Use branch comparison for two full revisions or Team review for non-Git folders.
+
 ## Draft a Team review
 
 [Open Team review](https://linson007.github.io/depvoyage/dashboard.html?view=review) to inspect the Commerce example. The demo switcher lets you [follow the release](PRODUCTS.md#follow-one-commerce-release) into the Enterprise dashboard and portal. Draft editing and downloads are available locally.

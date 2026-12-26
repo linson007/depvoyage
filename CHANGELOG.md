@@ -1,5 +1,11 @@
 # Project updates
 
+## v0.12.0 · Git and agent reviews · 26 December 2026
+
+- [Review working or staged changes](architecture/SMALL_TEAM.md#review-git-edits) with `depvoyage review`. Compare contract candidates and callers without replacing the saved workspace.
+- [Review indexed files](architecture/CONTEXT.md#review-changed-files-with-an-agent) with `review_change` in full or compact MCP. Optionally check declared policies. Review combined tool grants before restarting shared servers. No index migration.
+- Print opt-in project prompts with `depvoyage connect --instructions`. Existing client settings stay intact.
+
 ## v0.11.0 · Previous callers and consistent review pages · 26 December 2026
 
 - [Team review](architecture/SMALL_TEAM.md#draft-a-team-review) distinguishes previous callers of missing routes and event publications from current dependents. File impact and MCP expose the same private evidence. Refresh the managed workspace before editing to establish the initial snapshot.

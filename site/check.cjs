@@ -177,6 +177,7 @@ const { chromium } = require("playwright-core"),
     await page.goto(base);
     await page.click('.cards a[href="tools.html#compact-mode"]');
     await page.waitForURL("**/tools.html#compact-mode");
+    assert.match(await page.locator("#review_change + p + ul").innerText(), /paths · array of strings · 1–100 items/);
     await page.click('article a[href="#impact_summary"]');
     await page.waitForURL("**/tools.html#impact_summary");
     assert.match(await page.locator("#impact_summary + p + ul").innerText(), /paths · array of strings · 1–100 items/);

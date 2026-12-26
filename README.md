@@ -207,6 +207,19 @@ depvoyage list_files --workspace shop --folder orders --query pricing
 depvoyage impact_summary --workspace shop --paths orders/api.py --paths orders/src/pricing.py
 ```
 
+### Review Git changes before refreshing
+
+Run these in a trusted, initialized Git workspace with at least one commit per active checkout.
+
+```sh
+depvoyage review --explain
+depvoyage review --staged --json
+depvoyage review --repo orders --base main --requirement "Allow partial order cancellation" --conditions paid
+depvoyage connect --instructions codex
+```
+
+Review compares supported working files, including untracked files outside Git ignores, against HEAD. Use `--staged` for the Git index, or repeat `--file orders/api.py` with exact workspace paths to select files explicitly. The temporary comparison uses the saved workspace for everything else. Check [scope and limits](architecture/SMALL_TEAM.md#review-git-edits) before sharing. The last command prints an optional project prompt. Choose `codex`, `claude`, `cursor` or `copilot`. It writes no settings.
+
 ### Team and Enterprise change reviews
 
 If your CLI lacks these commands, [upgrade DepVoyage](#upgrade-depvoyage). No index migration is required. **Teams** drafts a private Markdown checklist with owners, sample caller citations, suggested tests and coverage gaps. **Enterprise** adds a [repository revision and sync check](architecture/ENTERPRISE.md#check-expected-revisions) for authorized query host operators.
@@ -274,7 +287,7 @@ depvoyage list_symbols --workspace shop --query cancel
 depvoyage serve --workspace shop --compact
 ```
 
-The last command starts an MCP stdio server. For a new local review client, run `depvoyage init --yes --client codex --compact` from the intended workspace, or inspect `depvoyage connect --workspace shop --compact --print`. Existing client entries are preserved. Omit `--compact` for the full registry. Use **Integrations → Copy compact configuration** for the same 10-tool interface in a local agent. Compact mode limits tool discovery and calls. It preserves full access to the selected local index. Use the [gateway](GATEWAY.md) for scoped team access.
+The last command starts an MCP stdio server. For a new local review client, run `depvoyage init --yes --client codex --compact` from the intended workspace, or inspect `depvoyage connect --workspace shop --compact --print`. Existing client entries are preserved. Omit `--compact` for the full registry. Use **Integrations → Copy compact configuration** for the same 11-tool interface in a local agent. Compact mode limits tool discovery and calls. It preserves full access to the selected local index. Use the [gateway](GATEWAY.md) for scoped team access.
 
 ## Explore services and packages
 
@@ -359,7 +372,7 @@ Find in files searches the retained snapshot. Refresh the workspace after editin
 
 **Combined result** The agent sees 19 relationships supported by 26 citations. The warehouse rule blocks a partial release. Three carrier endpoints still need confirmation. These are results for the [fictional five-repository lab](architecture/PROVIDERS.md#what-changes-with-each-input).
 
-DepVoyage also runs independently. The native engine indexes local sources in SQLite and exposes 36 read-only MCP tools. No LLM or hosted database is required. For many teams and repositories, see the [shared service graph](architecture/ENTERPRISE.md).
+DepVoyage also runs independently. The native engine indexes local sources in SQLite and exposes 37 read-only MCP tools. No LLM or hosted database is required. For many teams and repositories, see the [shared service graph](architecture/ENTERPRISE.md).
 
 **Status** Local developer preview. DepVoyage finds candidate relationships. Review the cited evidence before treating a dependency as real.
 
@@ -577,6 +590,7 @@ The table covers the full source registry. The [generated MCP reference](https:/
 | `workspace_report` | optional section, query, offset and limit | Health, debt, changes, architecture, folders or a Markdown guide for visible files |
 | `list_symbols` | optional query, path, offset and limit | Named declarations with source locations and candidate IDs for expand_node |
 | `list_files` | optional query, folder, status, offset and limit | Visible paths, test labels and method locations, service owners, source availability, digests and diagnostics |
+| `review_change` | paths, optional requirement and conditions | One indexed review with [owners, callers, suggested tests and policy checks](architecture/CONTEXT.md#review-changed-files-with-an-agent) |
 | `impact_summary` | node, nodes, path, paths or service, optional depth, group_by, offset, limit and detail (files for nodes grouped by service) | [Total affected services and teams](architecture/ENTERPRISE.md#ask-who-is-affected), with evidence and paging |
 | `list_services` | optional query, offset and limit | Services with their folders, hosts and owners |
 | `package_usage` | package, optional offset and limit | Repositories that depend on a package and the versions they request |

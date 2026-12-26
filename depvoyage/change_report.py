@@ -169,7 +169,7 @@ def names(values):
     return ", ".join(map(code, values)) or "none found"
 
 
-def markdown(report: ReviewReport, *, provenance=False) -> str:
+def markdown(report: ReviewReport, *, provenance=False, scope_note=None) -> str:
     impact = report["impact"]
     totals = impact["totals"]
     lines = [
@@ -195,7 +195,9 @@ def markdown(report: ReviewReport, *, provenance=False) -> str:
     ]
     analysis = impact["analysis"]
     snapshot = report.get("snapshot")
-    if snapshot and snapshot["files"]:
+    if scope_note:
+        notes = [scope_note]
+    elif snapshot and snapshot["files"]:
         notes = [
             f"Indexed evidence · {code(snapshot['indexed'])} · selected indexed files checked at draft time."
         ]

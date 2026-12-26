@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from itertools import chain
 
 from depvoyage import change_evidence, investigation, py_links, regions
+from depvoyage.change_review import review_change
 from depvoyage.context import file_at, find_symbol, locate_code, reconcile, references, search_code
 from depvoyage.flow import inspect_flow
 from depvoyage.impact import impact_summary, list_files, list_services, package_usage, stale_repositories
@@ -773,9 +774,20 @@ TOOLS = [
         {"node": STRING, "mode": MODE},
         ["node"],
     ),
+    tool(
+        review_change,
+        "Review 1–100 indexed paths in one snapshot. Returns owners, callers, tests, gaps and next steps. Supply requirement for declared native policies. Check cited digests and verify working files separately.",
+        {
+            "paths": {"type": "array", "items": STRING, "minItems": 1, "maxItems": 100},
+            "requirement": STRING,
+            "conditions": CONDITIONS,
+        },
+        ["paths"],
+    ),
 ]
 COMPACT = frozenset(
     {
+        "review_change",
         "index_status",
         "workspace_report",
         "list_files",
@@ -791,6 +803,7 @@ COMPACT = frozenset(
 FUNCTIONS = {
     fn.__name__: fn
     for fn in (
+        review_change,
         workspace_report,
         list_symbols,
         locate_code,

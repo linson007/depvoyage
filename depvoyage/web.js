@@ -613,7 +613,7 @@ function tools() {
       "<p>Copy this configuration into your coding agent. The stdio server starts when the agent connects. This grants read access to the whole selected index. Keep private paths out of shared settings. Check the executable and database paths on the client machine, then run index_status after connecting.</p>" +
         raw({ mcpServers: { depvoyage: info.mcp } }) +
         '<button id="copy">Copy configuration</button>' +
-        `<p>Compact mode offers 10 common tools with the same index access. Use a gateway for folder grants.</p>
+        `<p>Compact mode offers 11 common tools with the same index access. Use a gateway for folder grants.</p>
         <details><summary>Compact tools</summary><p>${esc(info.compact.join(", "))}</p></details>
         <button data-copy="${esc(JSON.stringify({mcpServers:{depvoyage:{...info.mcp,args:[...info.mcp.args,"--compact"]}}}, null, 2))}">Copy compact configuration</button>`,
     )

@@ -77,6 +77,8 @@ Impact responses summarize visible parse errors and compiler gaps separately fro
 
 ## Limit tools and check service health
 
+Grant `review_change` only to readers authorized for both change impact and declared policy evidence in their visible folders. The combined tool includes these results even if the individual tool names are absent. For impact alone grant `impact_summary`. Restart after upgrading and check discovery under each grant.
+
 A UID or federated subject may keep its existing folder array for all tools or use an object like this one.
 
 ```json
