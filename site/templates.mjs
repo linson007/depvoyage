@@ -25,7 +25,7 @@ const network = `<section class="network" aria-label="Interactive order cancella
   <div class="caption" aria-live="polite">The declared warehouse policy allows only whole reservations. A partial release needs a policy change.</div>
 </section>`;
 
-export function home({ repo, esc }, count, latest, comparison) {
+export function home({ esc }, counts, latest, comparison) {
   return `<main id="main">
   <div class="hero wrap">
     <div class="pitch">
@@ -37,10 +37,21 @@ export function home({ repo, esc }, count, latest, comparison) {
     ${network}
   </div>
   <section class="wrap quick" id="setup">
-    <div><div class="eyebrow">Quick start</div><h2>Set it up in one line.</h2><p>Paste this into your coding agent inside your repository. Index locally and ask what a change could break. No API key required.</p><a href="docs.html#install-it-yourself">Install it yourself ${arrow}</a> · <a href="docs.html#upgrade-depvoyage">Upgrade DepVoyage ${arrow}</a>
-      <p>Working across repositories? <a href="docs.html#choose-what-to-index">Choose folders ${arrow}</a> · <a href="docs.html#choose-an-active-worktree">Select a Git worktree ${arrow}</a></p>
-      <a href="docs.html#connect-a-coding-agent">Connect your AI assistants ${arrow}</a>
-      <p><a href="docs.html#run-a-first-review">Review your first change ${arrow}</a> · <a href="readiness.html#compatibility-in-1x">1.x compatibility ${arrow}</a></p></div>
+    <div>
+      <div class="eyebrow">Quick start</div>
+      <h2>Set it up in one line.</h2>
+      <p>Paste this into your coding agent inside your repository. Index locally and ask what a change could break. No API key required.</p>
+      <div class="setup-links">
+        <a href="setup.html">Read the setup prompt ${arrow}</a>
+        <a href="docs.html#install-it-yourself">Install it yourself ${arrow}</a>
+        <a href="docs.html#connect-a-coding-agent">Connect your AI assistants ${arrow}</a>
+        <a href="docs.html#run-a-first-review">Review your first change ${arrow}</a>
+        <a href="docs.html#choose-what-to-index">Choose folders ${arrow}</a>
+        <a href="docs.html#choose-an-active-worktree">Select a Git worktree ${arrow}</a>
+        <a href="docs.html#upgrade-depvoyage">Upgrade DepVoyage ${arrow}</a>
+        <a href="readiness.html#compatibility-in-1x">1.x compatibility ${arrow}</a>
+      </div>
+    </div>
     <div class="terminal"><div class="terminalbar">Agent prompt</div><pre><code>Read https://linson007.github.io/depvoyage/setup.md and set up DepVoyage in this repository.</code></pre></div>
   </section>
   <div class="news"><div class="wrap"><strong>Latest update</strong><a href="changelog.html#${latest.id}">${esc(latest.label.replace(/^Unreleased · /, ""))} ${arrow}</a></div></div>
@@ -65,9 +76,10 @@ export function home({ repo, esc }, count, latest, comparison) {
     <div>
       <div class="eyebrow">DepVoyage Teams</div>
       <h2 id="teams-title">Who calls the code you changed?</h2>
-      <p>Review a change across local checkouts. Follow callers to source lines, choose tests and share an edited Markdown draft with your team.</p>
+      <p>Compare Git edits with HEAD, follow callers to source lines and check suggested tests. Save drafts privately to compare reviews before sharing Markdown.</p>
       <a href="dashboard.html?view=review">Try Team review ${arrow}</a>
       <a href="small-team.html#draft-a-team-review">Review your own code ${arrow}</a>
+      <a href="vscode.html">Review in VS Code ${arrow}</a>
     </div>
     <div>
       <div class="eyebrow">DepVoyage Enterprise</div>
@@ -76,6 +88,7 @@ export function home({ repo, esc }, count, latest, comparison) {
       <a href="enterprise-dashboard.html">Try Enterprise dashboard ${arrow}</a>
       <a href="review-portal.html">Explore review portal ${arrow}</a>
       <a href="enterprise.html">Set up a shared graph ${arrow}</a>
+      <a href="enterprise.html#choose-pr-gate-checks">Choose PR gate checks ${arrow}</a>
     </div>
     <div class="compare-products">
       <strong>Both deployments are free and open source under the MIT license.</strong>
@@ -121,7 +134,7 @@ export function home({ repo, esc }, count, latest, comparison) {
   <div class="cards">${[
     [cube, "DepVoyage Teams", "Start with one checkout, then add callers across repositories.", "small-team.html"],
     [branch, "Workspace selection", "Choose a saved index and refresh individual repositories.", "docs.html#select-a-workspace"],
-    [lens, "Compact MCP", "Choose eight review tools, eleven compact tools or the full registry.", "tools.html#compact-mode"],
+    [lens, "MCP profiles", `Choose ${counts.review} focused review tools or ${counts.compact} compact tools for local use.`, "tools.html#compact-mode"],
     [
       branch,
       "Architecture",
@@ -131,7 +144,7 @@ export function home({ repo, esc }, count, latest, comparison) {
     [
       cube,
       "MCP tools",
-      "Explore " + count + " read-only MCP tools and the compact local configuration.",
+      `Explore all ${counts.full} read-only MCP tools, their arguments and limits.`,
       "tools.html",
     ],
     [
@@ -217,6 +230,6 @@ ${
     : customContent
 }
 <footer><div class="wrap">${brand}<a href="contributing.html">Contribute</a><a href="security.html">Security</a><a href="${repo}/blob/main/LICENSE">MIT license</a><a class="rev" href="${repo}/commit/${rev}">Build ${rev} ${outward}</a></div></footer>
-<dialog aria-label="Search documentation"><form method="dialog"><input aria-label="Search" placeholder="Search headings and MCP tools…" type="search" autofocus><button>Close</button></form><p class="search-status" role="status"></p><div class="results"></div></dialog>
+<dialog aria-label="Search documentation"><form method="dialog"><input aria-label="Search" placeholder="Search guides, tools and arguments…" type="search" autofocus><button>Close</button></form><p class="search-status" role="status"></p><div class="results"></div></dialog>
 </body></html>`;
 }

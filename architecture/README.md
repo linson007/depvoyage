@@ -9,7 +9,10 @@ Already using Graphify or Repowise and still piecing together changes or failure
 | Choose between DepVoyage, Repowise, Graphify and text search | [Product comparison](../README.md#depvoyage-vs-repowise-vs-graphify) |
 | Verify one checkout and add its callers | [Small-team setup](SMALL_TEAM.md) |
 | Review a file and choose tests | [Commerce demo](../README.md#review-files-before-changing-them) or [agent walkthrough](CONTEXT.md#review-changed-files-with-an-agent) |
-| Compare dashboard, CLI and MCP workflows | [Small-team usability review and Repowise comparison](USER_WORKFLOWS.md) |
+| Compare working files, staged changes or indexed contracts | [Choose a review workflow](../README.md#choose-a-review-workflow) · [VS Code extension](../editors/vscode/README.md) |
+| Revisit earlier results | [Compare saved reviews](SMALL_TEAM.md#compare-saved-reviews) |
+| Set pull request checks in CI | [PR gates](ENTERPRISE.md#choose-pr-gate-checks) · [Count-only reports](ENTERPRISE.md#count-only-ci-reports) |
+| Compare dashboard, CLI and MCP workflows | [Historical usability review and Repowise comparison](USER_WORKFLOWS.md) |
 | Understand the product in five minutes | [Follow a customer request](#follow-a-customer-request) |
 | Plan a change with optional Graphify and Repowise exports | [Provider adapters, policy registry and dashboard](PROVIDERS.md) |
 | Find a caller or review a pinned change | [Agent context and contract checks](CONTEXT.md) |
@@ -19,7 +22,7 @@ Already using Graphify or Repowise and still piecing together changes or failure
 | Explore nested code decisions | [Directional slices](SLICES.md) |
 | Start with business language | [Local semantic discovery](DISCOVERY.md) |
 | Run one graph for many teams | [Shared service graph](ENTERPRISE.md) |
-| Assess adoption across e-commerce platforms | [Enterprise gaps, measurements and rollout plan](ENTERPRISE_REVIEW.md) |
+| Assess adoption across e-commerce platforms | [Historical Enterprise review and rollout plan](ENTERPRISE_REVIEW.md) |
 | Connect an identity provider | [Federated access](IDENTITY.md) |
 | Reproduce a public cross-repository result | [PetClinic benchmark](EVALUATION.md) |
 | See progress and remaining work | [Engineering roadmap](ROADMAP.md) |

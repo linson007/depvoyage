@@ -26,6 +26,8 @@ const groups = {
     "architecture/README.md": "Product walkthrough",
     PRODUCTS: "Teams vs Enterprise",
     SMALL_TEAM: "DepVoyage Teams",
+    "editors/vscode/README.md": "VS Code extension",
+    "setup.md": "Agent setup prompt",
     CONTEXT: "Agent context",
     tools: "MCP reference",
     "CHANGELOG.md": "Project updates",
@@ -47,8 +49,8 @@ const groups = {
     "SECURITY.md": "Security",
   },
   Evaluate: {
-    USER_WORKFLOWS: "Usability review",
-    ENTERPRISE_REVIEW: "Enterprise review",
+    USER_WORKFLOWS: "Usability review (historical)",
+    ENTERPRISE_REVIEW: "Enterprise review (historical)",
     ACCURACY: "Accuracy & limits",
     SHADOW: "Agent evaluation",
     PUBLIC_BENCHMARK: "Public benchmarks",
@@ -56,12 +58,13 @@ const groups = {
     TEAM: "Team load tests",
   },
   Project: { ROADMAP: "Roadmap", "CONTRIBUTING.md": "Contributing" },
+  "Engineering appendix": { REGRESSIONS: "Compiler regressions" },
 };
 const pages = new Map();
 function register(group, key, label) {
   const file = key.includes(".") || key === "tools" ? key : "architecture/" + key + ".md";
   const base =
-    { "README.md": "docs", "architecture/README.md": "walkthrough" }[file] ??
+    { "README.md": "docs", "architecture/README.md": "walkthrough", "editors/vscode/README.md": "vscode" }[file] ??
     path.basename(file, ".md").toLowerCase().replaceAll("_", "-");
   if (!/^[a-z0-9-]+$/.test(base) || base === "index" || [...pages.values()].some((p) => p.base === base))
     throw new Error("Invalid or duplicate page name " + file);
@@ -69,7 +72,6 @@ function register(group, key, label) {
 }
 for (const [group, items] of Object.entries(groups))
   for (const [key, label] of Object.entries(items)) register(group, key, label);
-register("Engineering appendix", "REGRESSIONS", "Compiler regressions");
 Object.assign(pages.get("architecture/PRODUCTS.md"), {
   description: "Compare local change review in DepVoyage Teams with shared release readiness, migration tracking and governance in Enterprise.",
 });
@@ -98,6 +100,12 @@ const esc = (s) =>
   s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const catalog = [...pages.values()];
 const search = [];
+// These combinations are checked by the handlers after schema validation.
+const argumentNotes = {
+  impact_summary: "Choose exactly one of node, nodes, path, paths or service. File detail requires nodes grouped by service.",
+  review_change: "Supply paths, a requirement or both. Conditions and removal previews require a requirement.",
+  plan_business_change: "Use field and new_type together or request a removal. Both operations need a mode that includes native facts.",
+};
 function describeField(spec) {
   const number = value => value.toLocaleString("en-US");
   const details = [spec.items ? "array of " + spec.items.type + "s" : spec.type];
@@ -110,11 +118,13 @@ function describeField(spec) {
     if (max != null)
       details.push((min == null ? "up to " + number(max) : number(min) + "–" + number(max)) + unit);
   }
-  return esc(details.join(" · "));
+  if (spec.items) details.push("each " + describeField(spec.items));
+  return details.join(" · ");
 }
 
 function render(page) {
   const slugger = new GithubSlugger();
+  let section;
   const md = new Marked({
     walkTokens(token) {
       if (!["link", "image"].includes(token.type)) return;
@@ -146,7 +156,8 @@ function render(page) {
         const id = slugger.slug(label);
         if (depth === 1) page.title = label;
         if (depth === 2) page.headings.push({ id, label });
-        search.push([label, page.label, page.url + "#" + id]);
+        section = [label, page.label, page.url + "#" + id, ""];
+        search.push(section);
         return (
           "<h" + depth + ' id="' + esc(id) + '">' + this.parser.parseInline(tokens) + "</h" + depth + ">\n"
         );
@@ -155,6 +166,10 @@ function render(page) {
         if (lang === "mermaid") {
           page.diagrams = true;
           return '<div class="diagram"><pre class="mermaid">' + esc(text) + "</pre></div>";
+        }
+        if (section && ["sh", "bash", "shell"].includes(lang)) {
+          const flags = text.match(/--[a-z][\w-]*/g) ?? [];
+          section[3] += " " + [...new Set(flags)].join(" ");
         }
         return "<pre><code>" + esc(text) + "</code></pre>";
       },
@@ -174,14 +189,14 @@ function render(page) {
     const rows = [...tools].sort((a, b) => a.name.localeCompare(b.name)).map((tool) => {
       const { name, description, inputSchema: schema } = tool;
       page.headings.push({ id: name, label: name });
-      search.push([name, description, "tools.html#" + name]);
+      search.push([name, description, "tools.html#" + name, Object.keys(schema.properties).join(" ")]);
       const fields = Object.entries(schema.properties)
         .map(
           ([field, spec]) =>
             "<li><code>" +
             esc(field) +
             "</code> · " +
-            describeField(spec) +
+            esc(describeField(spec)) +
             (schema.required.includes(field) ? " · required" : " · optional") +
             "</li>",
         )
@@ -192,7 +207,7 @@ function render(page) {
         '">' +
         name +
         "</h2><p>" +
-        esc(description) +
+        esc([description, argumentNotes[name]].filter(Boolean).join(" ")) +
         "</p>" +
         (fields ? "<ul>" + fields + "</ul>" : "<p>No arguments required.</p>")
       );
@@ -200,11 +215,15 @@ function render(page) {
     return (
       "<h1>MCP tool reference</h1><p>These " +
       tools.length +
-      ' read-only tools come from the current registry. <a href="docs.html#connect-a-coding-agent">Connect a coding agent</a> to get started.</p>' +
+      ' read-only tools come from the current registry. <a href="docs.html#connect-a-coding-agent">Connect a coding agent</a> to get started. Omit both profile flags for the full registry.</p>' +
+      `<p>For tools with <code>offset</code> or <code>after</code>, pass the first response’s
+      <code>snapshot_info.generation</code> as <code>expected_generation</code> on later pages.
+      Restart from the first page if the snapshot changes.</p>` +
       `<h2 id="review-tools">Review tools</h2>
-      <p>For a focused local client, use <code>depvoyage connect --workspace shop --review-tools --print</code>.
+      <p>Preview the ${reviewTools.length}-tool local profile with <code>depvoyage connect --workspace shop --review-tools --print</code>.
       Start with <code>index_status</code> and supply paths or a mapped requirement to <code>review_change</code>.
-      Verify retained search hits with <code>get_evidence</code> using the returned path, line and digest.
+      Only this profile lets <code>get_evidence</code> read a retained search hit when no fact excerpt exists.
+      Supply the returned path, line and digest.
       This profile retains the same workspace permissions.</p>
       <p>${reviewTools.map(name=>`<a href="#${name}"><code>${name}</code></a>`).join(" · ")}</p>
       <h2 id="compact-mode">Compact mode</h2>
@@ -215,7 +234,7 @@ function render(page) {
       Use <a href="gateway.html">gateway grants</a> to restrict access.</p>
       <p>${compactLinks.join(" · ")}</p>
       <p><a href="context.html#review-changed-files-with-an-agent">Review changed files with an agent</a>
-      or omit <code>--compact</code> for the full list below.</p>` +
+      or check the <a href="context.html#proposal-limits">limits of proposal simulations</a>.</p>` +
       rows.join("")
     );
   }
@@ -300,7 +319,7 @@ output.set(
     null,
     home(
       common,
-      tools.length,
+      { full: tools.length, compact: compact.length, review: reviewTools.length },
       pages.get("CHANGELOG.md").headings[0],
       plans,
     ),

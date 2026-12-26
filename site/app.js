@@ -41,13 +41,16 @@ for (const block of all("pre:has(> code)")) {
 const dialog = one("dialog");
 const input = one("dialog input");
 const results = one(".results");
+const searchable = text => text.toLowerCase().replace(/[_\s-]+/g, " ").trim();
 function filter() {
-  const query = input.value.toLowerCase().trim().replaceAll("_", " ");
+  const query = searchable(input.value);
+  const flag = input.value.trim().startsWith("--");
   const words = query.split(/\s+/);
   results.replaceChildren();
-  for (const [title, group, url] of window.sections) {
-    const name = title.toLowerCase().replaceAll("_", " ");
-    const text = name + " " + group.toLowerCase().replaceAll("_", " ");
+  for (const [title, group, url, fields = ""] of window.sections) {
+    if (flag && !searchable(fields).includes(query)) continue;
+    const name = searchable(title);
+    const text = name + " " + searchable(group + " " + fields);
     if (!words.every((word) => text.includes(word))) continue;
     const link = document.createElement("a");
     link.href = url;

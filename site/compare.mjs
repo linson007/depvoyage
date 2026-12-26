@@ -83,7 +83,7 @@ export function compare({ repo }, { exports, modes }, plans) {
       <h3>What if cancellation fails?</h3>
       <p>The sample trace records an HTTP 504 from the warehouse. <a href="providers.html#trace-a-failure-back-to-the-order-api">Follow the timeout back to the order API →</a></p>
       <h3>Reproduce the benchmark</h3>
-      <p>Graphify 0.9.132 (code only) and Repowise 0.65.0 (mock embeddings, no prose) ran on the same curated Commerce fixture. DepVoyage used language parsers without the optional TypeScript compiler.</p>
+      <p>Graphify 0.9.132 (code only) and Repowise 0.65.0 (mock embeddings, no prose) ran on the same curated Commerce fixture. DepVoyage used language parsers without the optional TypeScript compiler. The <a href="dashboard.html?view=review">Teams dashboard demo</a> uses a smaller Python sample with three services. Its counts differ from this five-repository lab.</p>
       <p><a href="providers.html#reproduce-the-five-repository-lab">Run the lab →</a> · <a href="${repo}/blob/main/benchmarks/comparison.py">Export checks</a> · <a href="providers.html#comparison">Raw results and limitations</a></p>
     </section>
   </main>`;

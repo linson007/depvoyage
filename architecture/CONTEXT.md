@@ -18,26 +18,35 @@ The SQLite tools implement these workflows in the existing engine. Local queries
 
 ## Review changed files with an agent
 
-After `index_status` and `list_files`, call `review_change` with `{"paths":["orders/api.py"],"requirement":"Allow partial order cancellation","conditions":["paid"]}`. Supply 1–100 paths or a requirement. A requirement alone uses visible mapped contract declarations to suggest paths and marks missing implementation evidence. Add `remove` with a requirement to [preview retiring a contract](PROVIDERS.md#preview-a-contract-removal). Use `impact.groups` for up to 200 services, inspect `gaps`, `policy.checks` and `next_steps`, then verify cited digests. Rules come from visible native declarations. The requirement is evaluated independently of file selection. Missing declarations leave uncertainty. The tool cannot inspect Git edits or run tests. For the same indexed result run `depvoyage review_change orders/api.py --workspace shop`. Use the following individual tools when you need pagination or when the combined review is unavailable.
+Start with `index_status`. Find paths with `list_files` in full or compact mode, or `search_code` in the focused profile. Call `review_change` with `{"paths":["orders/api.py"],"requirement":"Allow partial order cancellation","conditions":["paid"]}`. Supply 1–100 paths or a requirement. A requirement alone uses visible mapped contract declarations to suggest paths and marks missing implementation evidence. Add `remove` with a requirement to [preview retiring a contract](PROVIDERS.md#preview-a-contract-removal). Use `impact.groups` for up to 200 services, inspect `gaps`, `policy.checks` and `next_steps`, then verify cited digests. Rules come from visible native declarations. The requirement is evaluated independently of file selection. Missing declarations leave uncertainty. The tool cannot inspect Git edits or run tests. For the same indexed result run `depvoyage review_change orders/api.py --workspace shop --requirement "Allow partial order cancellation" --conditions paid`. Use the [compact workflow](#compact-mcp-workflow) for paged impact queries.
 
 ### Focused review profile
 
 Use `depvoyage connect --workspace shop --review-tools --print` for a new client. The eight tools are `index_status`, `search_code`, `review_change`, `explain_dependency`, `get_evidence`, `suggest_tests`, `check_policy` and `diagnose_incident`. Full discovery remains the default. Tool selection leaves workspace permissions unchanged.
 
-Generate project guidance for this profile with `depvoyage connect --workspace shop --review-tools --instructions codex`. Substitute `claude`, `cursor` or `copilot` as needed. For local focused clients, pass the exact `path`, `line` and `digest` from a search hit to `get_evidence`. If there is no fact excerpt, it can read that line from retained source within the visible scope. The fallback returns at most 400 characters and flags truncation. It never opens the checkout. Refresh a stale hit and inspect source retention if a line is unavailable.
+Generate project guidance for this profile with `depvoyage connect --workspace shop --review-tools --instructions codex`. The command prints suggested instructions without editing files. Substitute `claude`, `cursor` or `copilot` as needed. Copilot is an instruction target only. For local focused clients, pass the exact `path`, `line` and `digest` from a search hit to `get_evidence`. If there is no fact excerpt, it can read that line from retained source within the visible scope. The fallback returns at most 400 characters and flags truncation. It never opens the checkout. Refresh a stale hit and inspect source retention if a line is unavailable.
 
 ```sh
 depvoyage review_change --workspace shop --requirement "Allow partial order cancellation" --conditions paid --conditions before_dispatch
 depvoyage review_change orders/api.py --workspace shop --analysis_mode compare
 ```
 
-In MCP use `analysis_mode` with `before` for current indexed dependencies, `proposed` for indexed exposure and requirement checks or `compare` for changes since the last managed refresh that touched files. Compare uses the prior generation for up to 100 touched files and 2,000 contract facts, reporting up to 200 changes. Check `uncompared_paths`. Standalone and scoped readers have no private baseline. No-op refreshes preserve it. An edit elsewhere replaces it. Prior removed callers have separate retention. Use [Git comparison](SMALL_TEAM.md#review-git-edits) for the exact proposed bytes.
+In `review_change`, `analysis_mode` defaults to `before` for paths alone and `proposed` when a requirement is supplied. Both read the current index. A requirement triggers policy evaluation in any mode. Choose `compare` to add contract differences from the last managed refresh that touched files. Compare uses the prior generation for up to 100 touched files and 2,000 contract facts, reporting up to 200 changes. Check `uncompared_paths`. Standalone and scoped readers have no private baseline. No-op refreshes preserve it. An edit elsewhere replaces it. Prior removed callers have separate retention. Use [Git comparison](SMALL_TEAM.md#review-git-edits) for the exact proposed bytes.
 
 `snapshot_info` records generation, UTC analysis and indexing times, up to 100 visible Git revisions, verification state, limitations and available baseline. Managed checkout commits are hints for filesystem snapshots. Missing revision data is explicit. Tiny `investigate_change` budgets can omit revisions and details. Request `index_status` separately. For any tool that accepts `offset` or `after`, copy the first `snapshot_info.generation` to `expected_generation` on each continuation. Restart from the first page on a mismatch. For legacy responses check each page and discard mixed generations.
 
 Evidence quality uses **Compiler-resolved**, **Declared**, **Observed**, **Inferred**, **Unresolved** and **Stale**. Verify original provenance, unresolved targets, telemetry age and prior citations independently. `citations` and `own_citations` distinguish displayed and omitted edges. A complete search with no matches can still miss dynamic callers.
 
-For a path review, inspect `related_policies` for missing conditions and UTC expiry dates. A rule marked `conditions_met` still needs a matching business requirement and reachable endpoint for a decision. Verify `mapping_suggestions` against the cited contract before recording a capability. Use `warning_actions` to follow up on coverage flags. `suggest_tests` and `review_change` can return fixed runner commands from retained manifests. Review each manifest before running tests.
+### Policy and test guidance
+
+For a path review, inspect up to 50 `related_policies` for missing conditions and UTC expiry dates. Check `policy_limit` in `gaps` and `mapping_suggestions_truncated` for omitted results. A rule marked `conditions_met` still needs a matching business requirement and reachable endpoint for a decision. Verify `mapping_suggestions` against the cited contract before recording a capability. Use `warning_actions` to follow up on coverage flags. `suggest_tests` and `review_change` can return fixed runner commands from retained manifests. Review each manifest before running tests. To inspect the same suggestions from the CLI, substitute the saved workspace and selected file.
+
+```sh
+depvoyage suggest_tests orders/api.py --workspace shop
+depvoyage check_policy "Allow partial order cancellation" --conditions paid --conditions before_dispatch --workspace shop
+```
+
+`suggest_tests` returns `test_commands` separately from test files. Check each command’s `directory` and manifest `path`. The [runner detection rules](SMALL_TEAM.md#draft-a-team-review) depend on retained source. `check_policy` uses native declarations. A missing policy or test command can reflect limited visibility.
 
 ### Proposal limits
 
@@ -49,6 +58,8 @@ depvoyage simulate_proposal remove topic:order.cancelled --workspace shop
 ```
 
 Use exact visible graph identifiers. The full registry inspects old and new topics, declared type requirements for `change_return`, manifest ranges for `upgrade_library`, table references for `remove_column` and current component boundaries for `split_service`. Supply the proposed topic, type, version, column or destination in `replacement`. Inspect `gaps`. These are current dependency leads. Payload delivery, executable return compatibility, package resolution, column-level use and the topology after a split remain unverified.
+
+### Compact MCP workflow
 
 After [installing DepVoyage](../README.md#install-it-yourself), run `depvoyage workspaces list` and verify the root. Start a local MCP client with `depvoyage serve --workspace shop --compact` as its server command, replacing `shop` with your workspace. For a new client, try `depvoyage connect --workspace shop --compact --print`. Use **Integrations → Copy compact configuration** for a ready-made entry. Omit `--compact` for specialist tools such as `python_impact` and `find_path`. The compact option changes which tools the client can call. It leaves folder access unchanged.
 
@@ -64,7 +75,7 @@ After [installing DepVoyage](../README.md#install-it-yourself), run `depvoyage w
 
 Use exactly one starting input for `impact_summary`. For a file set, pass up to 100 paths in one array or [repeat the CLI flag](../README.md#review-files-before-changing-them). Duplicates count once. Inspect `unknown_paths` and `search_incomplete` even when results are present. Missing and inaccessible paths look alike. Follow `next_offset` for more groups. A complete traversal covers only visible indexed links. Check `analysis.evidence`, `warnings`, `compiler_gaps`, `enabled_compilers`, `indexed_at` and `working_tree` separately. Even a parse error under `elsewhere` can hide a consumer. No compiler diagnostics can also mean no compiler was enabled. An MCP read never compares source on disk. Check unresolved calls and run the relevant tests before merging.
 
-For deleted files, use [Compare branches](../README.md#review-a-repository-or-a-small-workspace) or the pinned snapshots below. A current index alone cannot show a removed handler.
+For deleted files, check [previous callers](SMALL_TEAM.md#draft-a-team-review) in a managed workspace. To verify the full revisions, use [Compare branches](../README.md#review-a-repository-or-a-small-workspace) or the pinned snapshots below. The current graph alone can omit a removed handler.
 
 ## Choose the right revision
 

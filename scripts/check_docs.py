@@ -1,4 +1,4 @@
-"""Check local Markdown links and the documented MCP tool list from a checkout."""
+"""Check local Markdown links, evidence examples and the documented MCP registry."""
 
 import json
 import re
@@ -7,6 +7,20 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from depvoyage import engine, graph
+
+
+def check_tool_inputs(readme, tools):
+    """Check the Inputs column independently of examples in the Result column."""
+    rows = dict(re.findall(r"^\| `([a-z_]+)` \| ([^|\n]*)\|", readme, re.M))
+    names = {tool["name"] for tool in tools}
+    if names != rows.keys():
+        yield f"README tool differences: {sorted(names ^ rows.keys())}"
+    for tool in tools:
+        name = tool["name"]
+        if name in rows:
+            missing = set(tool["inputSchema"]["properties"]) - set(re.findall(r"\w+", rows[name]))
+            if missing:
+                yield f"README inputs missing for {name}: {sorted(missing)}"
 
 
 def check_shadow():
@@ -87,15 +101,13 @@ def check():
     for doc in ("README.md", "CHANGELOG.md", "architecture/CONTEXT.md", "architecture/COMPILER.md"):
         if "format " + engine.INDEX_FORMAT not in Path(doc).read_text().lower():
             errors.append(f"Refresh index upgrade instructions in {doc}")
-    tools = {tool["name"] for tool in graph.TOOLS}
-    if f"exposes {len(tools)} read-only MCP tools" not in Path("README.md").read_text():
+    readme = Path("README.md").read_text()
+    if f"exposes {len(graph.TOOLS)} read-only MCP tools" not in readme:
         errors.append("Refresh the README MCP tool count")
-    documented = set(re.findall(r"^\| `([a-z_]+)` \|", Path("README.md").read_text(), re.M))
-    if tools != documented:
-        errors.append(f"README tool differences: {sorted(tools ^ documented)}")
+    errors.extend(check_tool_inputs(readme, graph.TOOLS))
     if errors:
         raise SystemExit("\n".join(errors))
-    print(f"Checked {count} local references and {len(tools)} MCP tools")
+    print(f"Checked {count} local references and {len(graph.TOOLS)} MCP tools and their inputs")
 
 
 if __name__ == "__main__":

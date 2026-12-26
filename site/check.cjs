@@ -73,6 +73,9 @@ const { chromium } = require("playwright-core"),
     const sitemap = await page.request.get(base + "sitemap.xml");
     assert.ok(sitemap.ok());
     assert.match(await sitemap.text(), /\/products\.html<\/loc>/);
+    for (const guide of ["vscode", "setup", "regressions"]) {
+      assert.ok((await sitemap.text()).includes("/" + guide + ".html</loc>"));
+    }
     assert.doesNotMatch(await sitemap.text(), /commerce[-.]|\/teams\.html/);
     assert.ok(!pages.includes("teams.html"));
     const robots = await page.request.get(base + "robots.txt");
@@ -148,6 +151,7 @@ const { chromium } = require("playwright-core"),
     assert.match(await page.locator("#setup code").textContent(), /depvoyage\/setup\.md/);
     const guide = await page.request.get(base + "setup.md");
     assert.equal(guide.status(), 200);
+    assert.equal(await guide.text(), fs.readFileSync(__dirname + "/../setup.md", "utf8"));
     assert.match(await guide.text(), /depvoyage init --yes --client codex/);
     assert.match(await guide.text(), /--repos-only/);
     assert.match(await guide.text(), /depvoyage worktrees list/);
@@ -183,18 +187,33 @@ const { chromium } = require("playwright-core"),
     await page.click('.cards a[href="small-team.html"]');
     await page.waitForURL("**/small-team.html");
     await page.goto(base);
+    await page.click('#setup a[href="setup.html"]');
+    await page.waitForURL("**/setup.html");
+    assert.equal(await page.locator('article a[href="enterprise.html#check-cucumber-steps"]').count(), 1);
+    for (const guide of ["vscode", "setup", "regressions"]) {
+      assert.equal(await page.locator(`#directory a[href="${guide}.html"]`).count(), 1);
+    }
+    await page.goto(base);
     await page.click('.cards a[href="tools.html#compact-mode"]');
     await page.waitForURL("**/tools.html#compact-mode");
     assert.equal(await page.locator("#review-tools + p + p a").count(),8);
-    assert.match(await page.locator("#review_change + p + ul").innerText(), /paths · array of strings · 1–100 items/);
+    const reviewArgs = await page.locator("#review_change + p + ul").innerText();
+    assert.match(reviewArgs, /paths · array of strings · 1–100 items · each string · 1–512 characters/);
+    assert.match(reviewArgs, /conditions · array of strings · up to 16 items · each string · 1–100 characters/);
     await page.click('article a[href="#impact_summary"]');
     await page.waitForURL("**/tools.html#impact_summary");
     assert.match(await page.locator("#impact_summary + p + ul").innerText(), /paths · array of strings · 1–100 items/);
     await page.goto(base);
-    for (const target of ["products.html", "small-team.html#draft-a-team-review", "review-portal.html", "dashboard.html?view=review"]) {
+    for (const target of ["products.html", "small-team.html#draft-a-team-review", "vscode.html",
+      "enterprise.html#choose-pr-gate-checks", "review-portal.html", "dashboard.html?view=review"]) {
       await page.click(`#teams a[href="${target}"]`);
       await page.waitForURL(`**/${target}`);
       if (target.includes("#")) await page.locator("#" + target.split("#")[1]).waitFor();
+      if (target === "vscode.html") {
+        const extension = require("../editors/vscode/package.json");
+        const guide = await page.locator("article").innerText();
+        for (const command of extension.contributes.commands) assert.ok(guide.includes(command.title));
+      }
       if (target.includes("?")) assert.equal(await page.frameLocator(".demo-page iframe").locator("h1").innerText(), "Team review");
       await page.goto(base);
     }
@@ -256,6 +275,16 @@ const { chromium } = require("playwright-core"),
     assert.ok(await page.locator(".results a:last-child").evaluate(el => el === document.activeElement));
     await page.keyboard.press("Home");
     assert.ok(await page.locator(".results a:first-child").evaluate(el => el === document.activeElement));
+    for (const [query, target] of [
+      ["VS Code extension", "vscode.html#depvoyage-for-visual-studio-code"],
+      ["compare saved reviews", "small-team.html#compare-saved-reviews"],
+      ["--gate-on", "enterprise.html#choose-pr-gate-checks"],
+      ["impact_summary --expected_generation", "tools.html#impact_summary"],
+      ["--analysis_mode", "tools.html#review_change"],
+    ]) {
+      await page.fill("dialog input", query);
+      assert.equal(await page.locator(`.results a[href="${target}"]`).count(), 1);
+    }
     await page.fill("dialog input", "python_impact");
     await page.keyboard.press("Enter");
     await page.waitForURL("**/tools.html#python_impact", { timeout: 5000 });

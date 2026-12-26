@@ -80,6 +80,8 @@ With federation, configure the relay's private token path and service UID separa
 
 ## Change gate
 
+Use this gate to evaluate a business requirement against declared partner policies. For pull request coverage, [choose checks with `depvoyage-pr --gate`](ENTERPRISE.md#choose-pr-gate-checks). For a registered release, [run the governance gate](ENTERPRISE.md#enforce-the-release-policy) on the trusted query host. Each command evaluates its own inputs and has its own exit rules.
+
 ```sh
 python3 -m depvoyage.impact_gate --db "$lab/db" "Allow partial order cancellation" \
   --conditions paid --conditions before_dispatch

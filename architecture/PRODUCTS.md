@@ -60,7 +60,9 @@ Open **Team review** and build a draft from your changed files. Use the owner an
 
 These commands leave agent settings alone. [Connect an assistant](../README.md#connect-a-coding-agent) or [share a portable team.json](SMALL_TEAM.md#share-a-portable-workspace) so colleagues can index their own checkouts.
 
-Teams uses manual Markdown exchange for collaboration. Review drafts carry no index snapshot identifier, and ordinary drafts omit repository commits. A scoped Enterprise baseline can compare the last indexed local commits with release pins. Working tree edits can still differ. Team configuration files use exact checkout names and have no schema version or checkout aliases. Teams has no built-in pull request posting, Checks integration or shared draft hosting.
+Indexed drafts show the snapshot generation when available. In the private dashboard you can include indexed branches, commits and file digests in Markdown and [compare up to five saved drafts](SMALL_TEAM.md#compare-saved-reviews) two at a time. A checkout commit can differ from the indexed working files. A [scoped Enterprise baseline](ENTERPRISE.md#compare-a-local-change-with-the-shared-graph) compares the last indexed local commits with release pins.
+
+Teammates exchange Markdown manually. Draft history stays in the browser. The separate [PR reporting command](ENTERPRISE.md#report-on-pull-requests) can publish a detailed GitHub comment or count-only results in trusted CI. A team configuration uses exact checkout names and has no schema version or checkout aliases.
 
 ### Evaluate Teams
 
@@ -100,4 +102,4 @@ Both review commands can succeed while reporting gaps. To hold a release, [run t
 
 ## Upgrade an existing installation
 
-[Upgrade to the latest release](../README.md#upgrade-depvoyage). Team reviews and shared release governance require v0.10.4. The Enterprise **Organization** view requires v0.10.5. See [release compatibility](../CHANGELOG.md#release-compatibility) for details. Preserve installed extras, refresh the workspace and restart running processes. Existing indexes at the current format need no migration. The portal stays disabled until configured. [Back up the review database](ENTERPRISE.md#back-up-and-upgrade) before upgrades.
+[Upgrade to the latest release](../README.md#upgrade-depvoyage). Team reviews and shared release governance require v0.10.4 or later. The Enterprise **Organization** view requires v0.10.5 or later. See [release compatibility](../CHANGELOG.md#release-compatibility) for details. Preserve installed extras, refresh the workspace and restart running processes. Existing indexes at the current format need no migration. The portal stays disabled until configured. [Back up the review database](ENTERPRISE.md#back-up-and-upgrade) before upgrades.

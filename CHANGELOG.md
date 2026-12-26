@@ -1,9 +1,15 @@
 # Project updates
 
+## v1.1.4 · Review guides and searchable MCP arguments · 26 December 2026
+
+- [Choose a review workflow](README.md#choose-a-review-workflow), [compare saved drafts](architecture/SMALL_TEAM.md#compare-saved-reviews) or [review in VS Code](editors/vscode/README.md). The site now includes the editor guide and [agent setup prompt](setup.md).
+- Search the [MCP reference](https://linson007.github.io/depvoyage/tools.html) by argument name and check array item limits. Find CLI flags in shell examples. Documentation checks now compare README input names with the registry.
+- Clarified [PR gate selection and publication](architecture/ENTERPRISE.md#choose-pr-gate-checks) and [gateway source access](GATEWAY.md#limit-tools-and-check-service-health). No runtime, dependency or index changes.
+
 ## v1.1.3 · Review guidance, saved comparisons and editor commands · 26 December 2026
 
 - [Review a change](architecture/SMALL_TEAM.md#draft-a-team-review) with condition checks, expiry dates, capability mapping suggestions and warning follow-ups. Inspect fixed npm, pytest and tox commands before running them.
-- Choose a project type for a relevant shortcut and checklist. Compare any two of the five saved drafts. Open local files in Cursor or VS Code and try the [VS Code extension](https://github.com/linson007/depvoyage/tree/main/editors/vscode) from source.
+- Choose a project type for a relevant shortcut and checklist. Compare any two of the five saved drafts. Open local files in Cursor or VS Code and try the [VS Code extension](editors/vscode/README.md) from source.
 - [Choose PR gate checks](architecture/ENTERPRISE.md#report-on-pull-requests) explicitly. Existing gate defaults are unchanged. [Event and library simulations](architecture/CONTEXT.md#proposal-limits) compare visible subscriptions and declared versions.
 - Large Files views can page folder searches directly. Managed Kubernetes refreshes limit selector updates to affected repository namespaces. Existing indexes remain readable without a migration.
 
@@ -277,5 +283,11 @@ Java projects can [group related source sets](architecture/PUBLIC_BENCHMARK.md#j
 | Named workspaces and repository-scoped refresh | v0.10.0 | Refresh using the saved workspace selection. |
 | Team review drafts and Enterprise release governance | v0.10.4 | Keep installed extras. Refresh the workspace and restart running processes. Back up the Enterprise review state before upgrading. |
 | Enterprise Organization overview and release-readiness panel | v0.10.5 | Restart the dashboard. Use a synchronized graph and configured review state for the policy panel. |
+| Local Git review and indexed `review_change` | v0.12.0 | Restart MCP servers and check tool grants. |
+| Stable local review and MCP input baseline | v1.0.0 | [Rehearse upgrade and rollback](architecture/READINESS.md#upgrade-and-rollback) with a known caller. |
+| Focused MCP, managed contract comparisons and private draft history | v1.1.0 | Refresh managed workspaces before editing. Reload the dashboard and verify the configured client profile. |
+| Git path coverage and optional Cucumber hints | v1.1.1 | Reindex both Git revisions with matching options. Use retained source for Cucumber hints. |
+| Generation checks across remote PR batches and guided investigations | v1.1.2 | Upgrade clients and servers together. Restart an interrupted review on a new snapshot. |
+| Configurable PR gates, saved draft comparisons and VS Code commands | v1.1.3 | Keep the default gate or list every required check. Reload the dashboard. Run the extension from source. |
 
 See the [upgrade commands](README.md#upgrade-depvoyage) and [Enterprise backup instructions](architecture/ENTERPRISE.md#back-up-and-upgrade).

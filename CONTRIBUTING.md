@@ -71,7 +71,9 @@ Keep the fixture list in MANIFEST.in current when adding sample files. Review th
 
 ## Publish documentation
 
-The [project site](https://linson007.github.io/depvoyage/) is built from this checkout. Edit the README, gateway, security or contributing guide, or any top-level Markdown file in [architecture](architecture). Stage new architecture guides and screenshots before building. The site discovers them with `git ls-files`. Add an entry to `groups` in [the site builder](site/build.mjs) for a specific navigation section. The MCP reference uses the full registry, compact subset and argument schemas from [graph.py](depvoyage/graph.py). The [agent setup prompt](setup.md) is copied verbatim.
+The [project site](https://linson007.github.io/depvoyage/) is built from this checkout. Edit the README, gateway, security or contributing guide, or any top-level Markdown file in [architecture](architecture). Stage new architecture guides and screenshots before building. The site discovers them with `git ls-files`. Add an entry to `groups` in [the site builder](site/build.mjs) for a specific navigation section. The MCP reference uses the full registry, focused and compact profiles and argument schemas from [graph.py](depvoyage/graph.py). Include every input name in the README table. The documentation check compares its Inputs column with the registry. Search covers MCP input names and flags from fenced shell examples. Keep the notes on argument combinations in `site/build.mjs` aligned with runtime validation.
+
+The site renders the [VS Code guide](editors/vscode/README.md) and [agent setup prompt](setup.md) as HTML. It also copies `setup.md` verbatim for agents. Use absolute project site URLs for links from the raw prompt to other guides. Run `node --test editors/vscode/extension.test.js` for the editor commands. The browser suite checks the command titles against the extension manifest.
 
 The [Enterprise dashboard](https://linson007.github.io/depvoyage/enterprise-dashboard.html) and [review portal](https://linson007.github.io/depvoyage/review-portal.html) share one synthetic release. Keep `site/portal-preview.js` read-only and cover all portal tabs in `site/check.cjs`. The build removes the login form and blocks network calls inside the sample frames.
 
@@ -94,7 +96,7 @@ Open [the local preview](http://127.0.0.1:8000/). With Chrome installed and the 
 
 Run `npm ci --prefix site --ignore-scripts` and `node site/check-dashboard.cjs` with Chrome installed. Set `PYTHON` to an absolute interpreter path to test a specific environment. The check creates and removes its own temporary workspace.
 
-With the identity extra installed, run `node site/check-portal.cjs` to exercise the authenticated shared review UI against disposable identities and an in-memory ASGI fixture. The portal never runs in the public sample.
+With the identity extra installed, run `node site/check-portal.cjs` to exercise the authenticated shared review UI against disposable identities and an in-memory ASGI fixture. The public demo reuses the portal UI with read-only sample responses. It has no authenticated backend.
 
 To refresh the tracked screenshots, use the bundled disposable Commerce sample. The dashboard, API and events catalog, file review and architecture map show the local dashboard, including local-only navigation. The change review shows the offline HTML report generated from the same synthetic workflow. Inspect the images before committing them, then rebuild the site.
 

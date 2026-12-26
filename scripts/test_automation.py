@@ -9,11 +9,20 @@ from pathlib import Path
 
 from scripts import release
 from scripts.check_changes import check
+from scripts.check_docs import check_tool_inputs
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class AutomationTests(unittest.TestCase):
+    def test_documented_tool_inputs(self):
+        tools = [{"name": "lookup", "inputSchema": {"properties": {"path": {}, "offset": {}}}}]
+        row = "| `lookup` | path, optional offset | Results |"
+        self.assertEqual(list(check_tool_inputs(row, tools)), [])
+        stale = "| `lookup` | paths, optional offset | Result path |"
+        self.assertEqual(list(check_tool_inputs(stale, tools)), ["README inputs missing for lookup: ['path']"])
+        self.assertEqual(list(check_tool_inputs("", tools)), ["README tool differences: ['lookup']"])
+
     def test_new_series_starts_at_zero(self):
         self.assertEqual(release.version(1), release.SERIES + ".0")
         self.assertEqual(release.version(2), release.SERIES + ".1")

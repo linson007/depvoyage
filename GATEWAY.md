@@ -81,7 +81,7 @@ Impact responses summarize visible parse errors and compiler gaps separately fro
 
 ## Limit tools and check service health
 
-The 1.1 registry adds `explain_dependency`, `suggest_tests`, `check_policy` and `simulate_proposal`. Review grants before upgrading. These tools can reveal visible graph paths, test files, declared policy excerpts and current consumers respectively. A requirement alone can now select mapped implementation files for `review_change`. Restricted calls exclude the private comparison baseline. A generation is scoped to the visible folders. Pin subsequent paged queries using `expected_generation` and restart on rejection. The local `--review-tools` profile is a convenience for discovery only.
+The 1.1 registry adds `explain_dependency`, `suggest_tests`, `check_policy` and `simulate_proposal`. Review grants before upgrading. These tools can reveal visible graph paths, test files, declared policy excerpts and current consumers respectively. A requirement alone can now select mapped implementation files for `review_change`. Restricted calls exclude the private comparison baseline. A generation is scoped to the visible folders. Pin subsequent paged queries using `expected_generation` and restart on rejection. The local `--review-tools` and `--compact` profiles restrict discovery and calls in that stdio session. Neither profile applies gateway grants. Only the local focused profile can fall back to retained source when `get_evidence` finds no matching fact excerpt. Grant `file_at` separately for retained source over the gateway.
 
 Both `plan_business_change` and `review_change` can include native caller and ownership evidence for an exact proposed removal. Review access to both tools before restarting shared servers. Grant `review_change` only to readers authorized for both change impact and declared policy evidence in their visible folders. The combined tool includes these results even if the individual tool names are absent. For impact alone grant `impact_summary`. Restart after upgrading and check discovery under each grant.
 
@@ -94,6 +94,8 @@ A UID or federated subject may keep its existing folder array for all tools or u
 When adding [file review](architecture/CONTEXT.md#review-changed-files-with-an-agent) to an existing allowlist, check each permission separately. For example, `list_files` returns visible paths and digests, `impact_summary` reports candidate dependents and `file_at` reads retained source. A local `serve --compact` configuration connects directly to an index and does not apply gateway policy.
 
 The optional environment on `reconcile` is a freshness comparison. The reply can include all visible environments. Isolate sensitive telemetry using the same folder grants as other evidence. Grant `reconcile` separately for guided incident follow-up.
+
+The PR client uses `impact_summary` with `--hub-url` and a bearer token from `DEPVOYAGE_TOKEN`. Check [remote coverage and generation handling](architecture/ENTERPRISE.md#choose-pr-gate-checks) before enabling a required job.
 
 Review guidance shares the caller’s visible index. Policy conditions, mapping suggestions and test commands can reveal visible declarations. Keep review output private and verify missing dependencies with owners. No additional tool grants are required.
 
