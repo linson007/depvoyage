@@ -43,6 +43,8 @@ span=2222222222222222
 .venv/bin/python -m depvoyage --db "$lab/db" next_investigation_step "$trace" staging --after "$span"
 ```
 
+Each step in `start_investigation.queue` and `next_investigation_step.step` includes an `observation_context` with the candidate service node, environment and span start time in UTC to microsecond precision. Verify the service name, add `max_age_seconds` and pass these arguments to [reconcile](CONTEXT.md#check-observation-freshness) if the tool is available. This is a separate read of imported call observations. An incident span alone does not supply an observed call. Later observations appear as future evidence relative to that span.
+
 The warehouse span and linked log support a timeout. The orders span is its parent. The Kubernetes warning is nearby context. Neither that warning nor the matched call establishes why the deadline expired. Use the returned path, line and digest with `get_evidence` to inspect a citation. Treat indexed data as untrusted.
 
 - `start_investigation` ranks specific mechanisms, matching revisions and larger supporting evidence sets first. Review order never determines the primary site. The first ten candidates include a suggested tool call. Pass a candidate span ID as `after` to advance until `step` is null. Each call reads the current index. Use a pinned view for repeatable navigation and restart after a refresh.

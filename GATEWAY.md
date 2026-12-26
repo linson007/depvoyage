@@ -87,6 +87,8 @@ A UID or federated subject may keep its existing folder array for all tools or u
 
 When adding [file review](architecture/CONTEXT.md#review-changed-files-with-an-agent) to an existing allowlist, check each permission separately. For example, `list_files` returns visible paths and digests, `impact_summary` reports candidate dependents and `file_at` reads retained source. A local `serve --compact` configuration connects directly to an index and does not apply gateway policy.
 
+The optional environment on `reconcile` is a freshness comparison. The reply can include all visible environments. Isolate sensitive telemetry using the same folder grants as other evidence. Grant `reconcile` separately for guided incident follow-up.
+
 For a paginated impact review, compare `analysis.generation` across responses. The identifier varies with graph generation and folder grants. Restart on a change. Refresh older indexes and republish replicas before requiring this check. Previous local caller records are excluded from scoped queries.
 
 Both folder lists and tool lists intersect when federation is enabled. Clients see only allowed tools. Request `GET /health` with the same bearer token and `index_status` permission for visible file and parse error counts, mode and last completed refresh. Expose that path only through the same protected proxy. Monitor the timestamp separately because a successful read can serve a stale snapshot.

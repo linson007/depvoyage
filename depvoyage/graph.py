@@ -671,7 +671,7 @@ TOOLS = [
     ),
     tool(
         investigation.start_investigation,
-        "Rank failed spans for review without overriding abstention.",
+        "Rank failed spans for review without overriding abstention. Each observation_context supplies a candidate node, environment and reference time for reconcile. Choose max_age_seconds separately.",
         INCIDENT,
         list(INCIDENT),
     ),
@@ -771,8 +771,14 @@ TOOLS = [
     ),
     tool(
         reconcile,
-        "Compare directed pairs and unique HTTP templates with latest observations by environment.",
-        {"node": STRING, "mode": MODE},
+        "Compare directed pairs and unique HTTP templates. Supply environment and max_age_seconds together for freshness. Optional as_of requires a time zone. All visible evidence is retained.",
+        {
+            "node": STRING,
+            "mode": MODE,
+            "environment": STRING,
+            "max_age_seconds": {"type": "integer", "minimum": 1, "maximum": 31536000},
+            "as_of": STRING,
+        },
         ["node"],
     ),
     tool(

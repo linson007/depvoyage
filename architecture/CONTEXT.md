@@ -122,6 +122,17 @@ Omit the prefix for a single checkout. The importer checks the operator-supplied
 
 For Spring, use `--spring-profile qa` to select `application-qa.yml`, `application-qa.yaml`, `application-qa.properties` and include a matching YAML document selected by `spring.config.activate.on-profile` or scalar `spring.profiles`. Later selected scalar keys replace earlier ones in the same file. Selected profile files override defaults in the same directory by key. Properties win over YAML at equal priority. Configurations using external imports, lists or multiple simultaneous profiles require manual verification. Deployment overrides, placeholder expressions and complex selectors can leave missing or misleading edges. Check the cited source line and application configuration.
 
+### Check observation freshness
+
+```sh
+depvoyage reconcile service:orders --workspace shop --environment staging --max_age_seconds 3600
+depvoyage reconcile service:orders --workspace shop --environment staging --max_age_seconds 3600 --as_of 2026-09-21T14:15:00Z
+```
+
+Supply both the environment and a maximum age of 1–31,536,000 seconds. The optional reference time requires a UTC offset. It defaults to the current UTC time. Without these options the result retains its original shape. For incident follow-up, [use the candidate span time](INVESTIGATION.md#guided-investigation) and a threshold based on the expected observation frequency.
+
+Inspect `window.counts` and each pair's `observation`. An age equal to the threshold is `current`. Older evidence is `stale`, timestamps after the reference are `future`, and an environment with no visible observation for that pair is `unseen`. Check `observed_only` for traffic lacking a matched static or declared link. The tool compares the latest visible timestamp with the reference. It cannot reconstruct a past deployment or select a previously overwritten observation. Check `truncated` and the citations. The environment selects the clock comparison only. Evidence from other visible environments stays in the result and existing folder grants still apply.
+
 For each directed interface, `reconcile` shows the available sources, signal kinds, missing categories and latest observation in each environment. Add a reviewed declaration to a `.depvoyage.jsonl` file using the same identifiers as the static and observed facts.
 
 ```json

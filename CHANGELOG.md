@@ -1,5 +1,10 @@
 # Project updates
 
+## v0.17.0 · Runtime observation freshness · 26 December 2026
+
+- [Check observation ages](architecture/CONTEXT.md#check-observation-freshness) in a chosen environment. Distinguish current, stale, future and unseen call evidence. An optional reference time supports incident follow-up.
+- [Investigation steps](architecture/INVESTIGATION.md#guided-investigation) include a candidate service node, environment and span time. Confirm the service mapping and choose a threshold before calling `reconcile`. The environment is not an access control. Restart existing MCP servers to expose the new options. No index migration.
+
 ## v0.16.0 · CI review reports · 26 December 2026
 
 - [Report PR review checks](architecture/ENTERPRISE.md#count-only-ci-reports) in GitHub Actions summaries and JUnit XML. Count-only output keeps file names and ownership details out of the summary. The existing four gate conditions also drive XML failures.

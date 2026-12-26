@@ -1,5 +1,6 @@
 """Stateless incident navigation. Each call uses the caller's scoped read snapshot."""
 
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
 from depvoyage.correlation import correlate
@@ -48,13 +49,20 @@ def _find(report, span):
 
 
 def _step(report, span, finding):
+    site = report["evidence"][finding["site"]]
+    instant = datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(microseconds=site["at"] // 1000)
     return dict(
+        observation_context=dict(
+            node="service:" + site["service"],
+            environment=site["environment"],
+            as_of=instant.isoformat(),
+        ),
         span=span,
         service=finding["service"],
         mechanisms=sorted(finding["support"]),
         check=finding["next_check"],
         tool="trace_failure_cause",
-        arguments={k: report["evidence"][finding["site"]][k] for k in ("trace", "environment", "span")},
+        arguments={k: site[k] for k in ("trace", "environment", "span")},
     )
 
 

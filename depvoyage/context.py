@@ -4,7 +4,7 @@ from bisect import bisect_right
 import heapq
 import re
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timezone
 from contextlib import closing
 from urllib.parse import urlsplit
 
@@ -528,7 +528,58 @@ def merge_routes(pairs):
     return list(pairs.values())
 
 
-def reconcile(db, node, mode="native"):
+def observation_window(pairs, environment, max_age_seconds, as_of):
+    """Annotate latest visible evidence. Other environments never make a pair current."""
+    if not environment or not max_age_seconds:
+        raise ValueError("Provide both environment and max_age_seconds for observation freshness.")
+    try:
+        now = datetime.fromisoformat(as_of.replace("Z", "+00:00")) if as_of else datetime.now(timezone.utc)
+        if now.utcoffset() is None:
+            raise ValueError
+        now = now.astimezone(timezone.utc)
+    except (ValueError, OverflowError) as exc:
+        raise ValueError("Use a time with a UTC offset for as_of.") from exc
+    counts = dict(current=0, stale=0, future=0, unseen=0)
+    for item in pairs:
+        stamp = item["last_seen"].get(environment)
+        age = (now - datetime.fromisoformat(stamp.replace("Z", "+00:00"))).total_seconds() if stamp else None
+        if age is None:
+            state = "unseen"
+        elif age < 0:
+            state = "future"
+        elif age > max_age_seconds:
+            state = "stale"
+        else:
+            state = "current"
+        counts[state] += 1
+        static = bool({"static", "declared"}.intersection(item["signals"]))
+        if state == "future":
+            action = "Check the source clock and timestamp."
+        elif state == "unseen":
+            action = "Check sampling, instrumentation and environment coverage."
+        elif state == "stale":
+            action = "Refresh observations before inferring current use."
+        elif not static:
+            action = "Inspect an observed dependency without a visible declaration or static link."
+        else:
+            action = "Verify method, caller identity and version against the cited sources."
+        item["observation"] = dict(
+            status=state,
+            age_seconds=age,
+            observed_at=stamp,
+            observed_only=bool(stamp and not static),
+            action=action,
+        )
+    return dict(
+        environment=environment,
+        max_age_seconds=max_age_seconds,
+        as_of=now.isoformat(),
+        counts=counts,
+        scope="Latest visible observation per pair. Missing or stale telemetry cannot establish inactivity. Other environments remain visible. The reference time does not replay history.",
+    )
+
+
+def reconcile(db, node, mode="native", environment=None, max_age_seconds=None, as_of=None):
     result = references(db, node, mode=mode)
     if node.startswith("service:") and (mode.startswith("native") or mode == "combined"):
         spring_clients(db, node, result)
@@ -578,12 +629,15 @@ def reconcile(db, node, mode="native"):
         for key in ("signals", "sources"):
             item[key] = sorted(item[key])
         item["missing"] = sorted({"static", "declared", "observed"} - set(item["signals"]))
-    return {
+    report = {
         "pairs": merge_routes(pairs) if not result["truncated"] else list(pairs.values()),
         "evidence": result["evidence"],
         "truncated": result["truncated"],
         "mode": mode,
     }
+    if any(v is not None for v in (environment, max_age_seconds, as_of)):
+        report["window"] = observation_window(report["pairs"], environment, max_age_seconds, as_of)
+    return report
 
 
 def endpoint_key(node, relation):

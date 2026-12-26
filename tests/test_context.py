@@ -421,6 +421,63 @@ class ContextTests(unittest.TestCase):
         )
         self.assertEqual(scores[0]["files@5"]["hits"], 0)
 
+    def test_observation_freshness(self):
+        calls = []
+        for name, env, second in [
+            ("new", "qa", "59"),
+            ("old", "qa", "01"),
+            ("old", "prod", "59"),
+            ("absent", "prod", "50"),
+            ("clock", "qa", "59"),
+            ("edge", "qa", "45"),
+        ]:
+            stamp = f"2025-01-01T00:00:{second}Z" if name != "clock" else "2025-01-01T00:02:00Z"
+            calls.append(
+                dict(
+                    source="service:shop",
+                    target="url:https://shop.example/" + name,
+                    method="GET",
+                    relation="observed_call",
+                    environment=env,
+                    observed_at=stamp,
+                )
+            )
+        calls.append(
+            dict(
+                source="service:shop",
+                target="url:https://shop.example/new",
+                method="GET",
+                relation="declared_call",
+            )
+        )
+        self.write("a/trace.depvoyage.jsonl", "\n".join(map(json.dumps, calls)))
+        engine.index(self.db, self.root)
+
+        def run(**kw):
+            return graph.run(self.db, "reconcile", node="service:shop", **kw)
+
+        original = run()
+        self.assertNotIn("window", original)
+        result = run(environment="qa", max_age_seconds=15, as_of="2025-01-01T01:01:00+01:00")
+        self.assertEqual(result["window"]["counts"], dict(current=2, stale=1, future=1, unseen=1))
+        by_path = {p["target"].split("/")[-1]: p for p in result["pairs"]}
+        self.assertFalse(by_path["new"]["observation"]["observed_only"])
+        self.assertTrue(by_path["edge"]["observation"]["observed_only"])
+        self.assertEqual(by_path["old"]["observation"]["age_seconds"], 59)
+        self.assertEqual(by_path["old"]["observation"]["status"], "stale")
+        self.assertIsNone(by_path["absent"]["observation"]["age_seconds"])
+        self.assertEqual(result["evidence"], original["evidence"])
+        for kw in [
+            dict(environment="qa"),
+            dict(max_age_seconds=60),
+            dict(as_of="2025-01-01"),
+            dict(environment="qa", max_age_seconds=15, as_of="2025-01-01"),
+        ]:
+            with self.assertRaises(ValueError):
+                run(**kw)
+        graph.restrict(self.db, ["other"])
+        self.assertEqual(run(environment="qa", max_age_seconds=60)["pairs"], [])
+
     def test_http_reconciliation_separates_verbs(self):
         calls = [
             {

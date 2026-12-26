@@ -55,6 +55,12 @@ class InvestigationTests(unittest.TestCase):
         first = self.call("next_investigation_step")["step"]
         self.assertEqual(first, start["queue"][0])
         self.assertEqual(first["span"], third)
+        context = first["observation_context"]
+        self.assertEqual(context["node"], "service:warehouse")
+        self.assertEqual(context["environment"], WMS["environment"])
+        result = graph.run(self.db, "reconcile", **context, max_age_seconds=60)
+        self.assertEqual(result["window"]["as_of"], context["as_of"])
+        self.assertEqual(result["window"]["environment"], WMS["environment"])
         self.assertEqual(self.call("next_investigation_step", after=third)["step"]["span"], CHILD)
         self.assertIsNone(self.call("next_investigation_step", after=CHILD)["step"])
         self.assertEqual(

@@ -511,6 +511,8 @@ For a [guided investigation](architecture/INVESTIGATION.md#guided-investigation)
 
 In **Incidents**, filter recent traces by service, environment, trace ID or HTTP status. Inspect deployment matches, timeout settings, failure paths, retries and previous failures when recorded. Open the cited frames or callers and add them to a review. Check that the indexed revision matches the deployed build before attributing a change.
 
+Run `depvoyage reconcile service:orders --environment staging --max_age_seconds 3600 --workspace shop` to check recent dependency observations. Use a threshold appropriate to the traffic and sampling schedule. A missing observation cannot prove a dependency is inactive.
+
 Ask an agent to run `diagnose_incident` with the trace ID and environment. Inspect [failure branches and HTTP resends](architecture/INVESTIGATION.md#http-resends-and-failure-branches) before treating an earlier timeout as the cause of a request failure. In the [warehouse replay](architecture/INVESTIGATION.md#try-the-warehouse-example), a failed warehouse span records HTTP 504 and a linked log reports a timeout. DepVoyage traces the failure back to the orders service, cites the possible release call and suggests checking deadlines, retries and downstream latency. It leaves the primary cause unset when evidence is ambiguous or incomplete. This runs locally against imported snapshots.
 
 The [operations guide](architecture/OPERATIONS.md) covers deployment revision checks, stack frames, prior failures, continuous OTLP batch imports, the incident dashboard, an optional local model and an explicit CI policy gate. [Replica publishing](architecture/OPERATIONS.md#separate-indexing-workers-and-replicas) combines independently indexed Git groups. [Remote access](architecture/OPERATIONS.md#remote-mcp-access) uses operator-configured SSH aliases.
@@ -574,7 +576,7 @@ The table covers the full source registry. The [generated MCP reference](https:/
 | `find_symbol` | symbol, optional limit | Exact region names and candidate graph IDs |
 | `symbol_occurrences` | symbol, optional limit and versions | SCIP definitions, implementations and references from binary or JSON exports |
 | `references` | node, optional kind and mode | One-hop callers, implementations, consumers or all adjacent edges |
-| `reconcile` | node, optional mode | Static, declared and observed evidence for directed pairs, grouped by source and target |
+| `reconcile` | node, optional mode, environment with max_age_seconds and optional as_of | Static, declared and observed evidence with [observation freshness](architecture/CONTEXT.md#check-observation-freshness) |
 | `investigate_change` | requirement, optional conditions, capability, mode and token_budget | Prioritized decisions, citations and omitted item count |
 | `inspect_flow` | Python, Java, TypeScript or Go path and line | Statement graph, local definitions, control dependencies and nested regions |
 | `start_investigation` | trace, environment | Ranked failure candidates with span IDs and checks |
