@@ -1,5 +1,12 @@
 # Project updates
 
+## v0.14.0 · Large pull request reviews · 26 December 2026
+
+- [Local PR reports](architecture/ENTERPRISE.md#report-on-pull-requests) traverse once per batch across multiple pages. Citations remain tied to the reader's transaction. Remote pagination and permissions are unchanged.
+- Enforce the 5,000-service limit across batches, including a partially filled page. Reaching exactly the limit on a complete final page no longer implies truncation.
+- The private Files view reuses the last filtered ordering for paging within an unchanged snapshot. Live Git changes and maintenance views bypass this cache.
+- Added a [reproducible page comparison](architecture/READINESS.md#measure-the-review-workflow). No index or command changes are required.
+
 ## v0.13.0 · Review summaries and draft editing · 26 December 2026
 
 - [Team review](architecture/SMALL_TEAM.md#draft-a-team-review) shows scope, counts and a suggested next check. When no other service is found it expands the evidence within changed services. Commerce demonstrates this with the Shipping and Warehouse subscribers.

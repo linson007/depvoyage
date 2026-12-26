@@ -267,6 +267,24 @@ def file_list(db, inputs, filters, offset, section, changed, cache):
         if "file_rows" not in cache:
             cache["file_rows"] = file_rows(db, inputs, filters, section, changed)
         candidates, counts, first = cache["file_rows"]
+    # Keep only the most recent ordering for one private read snapshot.
+    # Live Git status and maintenance sections have additional inputs.
+    key = frozenset(filters.items()) if filters and not section and not changed else None
+    if key and cache.get("filter_key") == key:
+        rows = cache["filtered_rows"]
+    else:
+        rows = filter_rows(candidates, filters, section, changed)
+        if key:
+            cache.update(filter_key=key, filtered_rows=rows)
+    return dict(
+        **insights.page(rows, offset, 20 if section else 25),
+        counts=counts,
+        files=len(inputs.rows),
+        history_start=first,
+    )
+
+
+def filter_rows(candidates, filters, section, changed):
     query = filters.get("query", "").casefold()
     status = filters.get("status", "all")
     since = filters.get("since")
@@ -310,12 +328,7 @@ def file_list(db, inputs, filters, offset, section, changed, cache):
     if sort != "code" or section or changed:
         key = sort_keys.get(sort, lambda f: ())
         rows = sorted(rows, key=lambda f: (key(f), f["path"]))
-    return dict(
-        **insights.page(rows, offset, 20 if section else 25),
-        counts=counts,
-        files=len(inputs.rows),
-        history_start=first,
-    )
+    return rows
 
 
 def decorate(files, history, gaps, unresolved, sources, flags, ignored, changed):

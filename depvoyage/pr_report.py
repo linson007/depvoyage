@@ -11,9 +11,9 @@ from contextlib import closing
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from depvoyage import graph, review
+from depvoyage import review
 from depvoyage.assessment import parse_warning
-from depvoyage.impact import path_nodes, traverse
+from depvoyage.impact import node_pages, path_nodes, traverse
 from depvoyage.test_selection import exclude_from_package, java_tests
 from depvoyage.publish_index import reader
 from depvoyage.services import Catalog
@@ -107,6 +107,19 @@ def remote(url, token):
     return run
 
 
+def impact_pages(run, nodes, detail):
+    if isinstance(run, sqlite3.Connection):
+        if not run.in_transaction:
+            raise ValueError("Local PR pagination requires a single read transaction")
+        yield from node_pages(run, nodes, limit=200, **detail)
+        return
+    offset = 0
+    while offset is not None:
+        page = run(nodes=nodes, offset=offset, limit=200, **detail)
+        yield page
+        offset = page["next_offset"]
+
+
 def dependents(run, nodes, own):
     """Read every page and merge services found through several contracts."""
     services = {}
@@ -127,9 +140,7 @@ def dependents(run, nodes, own):
     # detail there and explicitly label aggregate-only merges.
     detail = {"detail": "files"} if len(nodes) > BATCH and not getattr(run, "remote", False) else {}
     for start in range(0, len(nodes), BATCH):
-        offset = 0
-        while offset is not None:
-            page = run(nodes=nodes[start : start + BATCH], offset=offset, limit=200, **detail)
+        for page in impact_pages(run, nodes[start : start + BATCH], detail):
             notes.update(page["search_incomplete"])
             if page.get("status") == "unknown_start":
                 notes.add("unknown_start")
@@ -150,6 +161,9 @@ def dependents(run, nodes, own):
                 group = dict(group)
                 paths = group.pop("member_paths", None)
                 if root not in services:
+                    if len(services) >= MAX_SERVICES:
+                        notes.add("service_limit")
+                        continue
                     services[root] = dict(group)
                     memberships[root] = set(paths) if paths is not None else None
                     continue
@@ -165,12 +179,18 @@ def dependents(run, nodes, own):
                     memberships[root] = None
                     entry["files"] = max(entry["files"], group["files"])
                     entry["files_lower_bound"] = True
-            offset = page["next_offset"]
-            if len(services) >= MAX_SERVICES:
+            if len(services) >= MAX_SERVICES and page["next_offset"] is not None:
                 notes.add("service_limit")
-                offset = None
+                break
     ordered = sorted(services.values(), key=lambda g: (g["hops"], g["service"], g["root"]))
-    return ordered, sorted(notes), errors, unresolved, next(iter(snapshots), None), compiler_gaps
+    return (
+        ordered,
+        sorted(notes),
+        errors,
+        unresolved,
+        next(iter(snapshots), None),
+        compiler_gaps,
+    )
 
 
 def build(base, head, run) -> dict:
@@ -308,9 +328,15 @@ def main():
     parser.add_argument("--output", type=Path, help="Write Markdown here instead of standard output")
     parser.add_argument("--json", type=Path, help="Write the full report")
     parser.add_argument(
-        "--gate", action="store_true", help="Exit 2 when results are incomplete or lack an owner"
+        "--gate",
+        action="store_true",
+        help="Exit 2 when results are incomplete or lack an owner",
     )
-    parser.add_argument("--post", metavar="OWNER/REPO#NUMBER", help="Create or update one GitHub comment")
+    parser.add_argument(
+        "--post",
+        metavar="OWNER/REPO#NUMBER",
+        help="Create or update one GitHub comment",
+    )
     args = parser.parse_args()
     target = re.fullmatch(r"([\w.-]+/[\w.-]+)#(\d+)", args.post) if args.post else None
     if args.post and (not target or not os.environ.get("GITHUB_TOKEN")):
@@ -321,7 +347,7 @@ def main():
         if args.graph:
             with closing(reader(args.graph)) as shared:
                 shared.execute("BEGIN")
-                report = build(base, head, lambda **query: graph.run(shared, "impact_summary", **query))
+                report = build(base, head, shared)
         else:
             report = build(base, head, remote(args.hub_url, os.environ["DEPVOYAGE_TOKEN"]))
     body = markdown(report)
@@ -333,7 +359,10 @@ def main():
         print(body)
     if target:
         api = os.environ.get("GITHUB_API_URL", "https://api.github.com")
-        print(post(api, target[1], int(target[2]), body, os.environ["GITHUB_TOKEN"]), file=sys.stderr)
+        print(
+            post(api, target[1], int(target[2]), body, os.environ["GITHUB_TOKEN"]),
+            file=sys.stderr,
+        )
     return (
         2
         if args.gate
@@ -350,7 +379,14 @@ def main():
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (ValueError, KeyError, TypeError, OSError, sqlite3.Error, http.client.HTTPException) as exc:
+    except (
+        ValueError,
+        KeyError,
+        TypeError,
+        OSError,
+        sqlite3.Error,
+        http.client.HTTPException,
+    ) as exc:
         # Keep credentials and private paths out of public build logs.
         print(f"Impact report unavailable ({type(exc).__name__}).", file=sys.stderr)
         sys.exit(2)

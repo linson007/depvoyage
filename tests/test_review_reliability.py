@@ -194,6 +194,33 @@ class Reliability(unittest.TestCase):
         self.assertNotIn("cart", json.dumps(page()))
         self.assertEqual(page(query="sub.py")["total"], 0)
 
+    def test_filters_reuse_only_a_matching_snapshot(self):
+        db, _ = self.build({f"svc/file{i:03}.py": "pass" for i in range(60)})
+        cache = {}
+
+        def page(filters, offset=0, changed=()):
+            return dashboard_browse.browse(
+                db, web.LINKS, "files", filters=filters, offset=offset, cache=cache, changed=changed
+            )
+
+        with patch.object(dashboard_browse, "filter_rows", wraps=dashboard_browse.filter_rows) as select:
+            query = {"query": "file", "sort": "service"}
+            first = page(query)
+            first["items"][0]["path"] = "changed"
+            self.assertEqual(
+                page(dict(reversed(list(query.items()))), 25)["items"][0]["path"], "svc/file025.py"
+            )
+            self.assertEqual(page(query)["items"][0]["path"], "svc/file000.py")
+            self.assertEqual(select.call_count, 1)
+            query["query"] = "file030"
+            self.assertEqual(page(query)["total"], 1)
+            self.assertEqual(select.call_count, 2)
+            query["status"] = "changed"
+            self.assertEqual(page(query)["total"], 0)
+            self.assertEqual(page(query, changed={"svc/file030.py"})["total"], 1)
+            self.assertEqual(page(query)["total"], 0)
+            self.assertEqual(select.call_count, 4)
+
     def test_dashboard_reader_observes_commits_and_replacements(self):
         _, root = self.build({"orders/pub.py": PUBLISH})
         path = root.parent / (root.name + ".sqlite")
@@ -207,7 +234,7 @@ class Reliability(unittest.TestCase):
 
         def page():
             with reader.snapshot(path) as (db, cache):
-                return dashboard_browse.browse(db, web.LINKS, "files", cache=cache)
+                return dashboard_browse.browse(db, web.LINKS, "files", filters={"query": "pub"}, cache=cache)
 
         self.assertEqual(page()["total"], 1)
         with writer:

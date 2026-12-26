@@ -3,7 +3,8 @@
 import json
 import re
 from collections import defaultdict
-from typing import Any
+from copy import deepcopy
+from typing import Any, Iterator
 
 from depvoyage import change_evidence
 from depvoyage.assessment import ImpactOptions, ImpactResult, assess
@@ -146,8 +147,24 @@ def stale_repositories(metadata):
 
 
 def summarize(
-    db, seeds, depth=8, group_by="service", offset=0, limit=50, origin=(), suggest=False, *, detail=None
+    db,
+    seeds,
+    depth=8,
+    group_by="service",
+    offset=0,
+    limit=50,
+    origin=(),
+    suggest=False,
+    *,
+    detail=None,
 ) -> ImpactResult:
+    return next(_summary_pages(db, seeds, depth, group_by, offset, limit, origin, suggest, detail=detail))
+
+
+def _summary_pages(
+    db, seeds, depth, group_by, offset, limit, origin=(), suggest=False, *, detail=None
+) -> Iterator[ImpactResult]:
+    """Traverse and aggregate once. Materialize only the requested page's citations."""
     catalog = Catalog(db)
     _, rows, reasons = traverse(db, seeds, depth, catalog)
     discover_origins = not origin
@@ -230,43 +247,21 @@ def summarize(
                     subsets[owner].append(fact)
             for owner, facts in subsets.items():
                 by_team[owner].append(
-                    dict(entry, facts=facts, hops=min(f[0] for f in facts), files={f[1] for f in facts})
+                    dict(
+                        entry,
+                        facts=facts,
+                        hops=min(f[0] for f in facts),
+                        files={f[1] for f in facts},
+                    )
                 )
         ordered_teams = sorted(by_team.items(), key=lambda kv: (-len(kv[1]), kv[0]))
-        groups = [
-            {
-                "team": team,
-                "service_count": len(entries),
-                "services": sorted(entry["service"] for entry in entries)[:50],
-                "files": len({path for entry in entries for path in entry["files"]}),
-                "evidence": cite(min(entries, key=lambda e: (e["hops"], e["root"])), 2),
-            }
-            for team, entries in ordered_teams[offset : offset + limit]
-        ]
         count = len(ordered_teams)
     else:
-        ordered = sorted(external, key=lambda e: (e["hops"], -len(e["files"]), e["service"], e["root"]))
-        groups = [
-            {
-                "service": entry["service"],
-                "root": entry["root"],
-                "owners": sorted(entry["owners"]),
-                "owner_source": entry["owner_source"],
-                "hops": entry["hops"],
-                "files": len(entry["files"]),
-                "relations": sorted(entry["relations"]),
-                "evidence": cite(entry),
-            }
-            for entry in ordered[offset : offset + limit]
-        ]
+        ordered = sorted(
+            external,
+            key=lambda e: (e["hops"], -len(e["files"]), e["service"], e["root"]),
+        )
         count = len(ordered)
-        if detail == "files":
-            # Bound extra response size even for very large fan-out.
-            remaining = 2048
-            for group, entry in zip(groups, ordered[offset : offset + limit]):
-                if len(entry["files"]) <= remaining:
-                    group["member_paths"] = sorted(entry["files"])
-                    remaining -= len(entry["files"])
     unresolved: dict[str, int] = defaultdict(int)
     for path, unresolved_count in db.execute(
         "SELECT path,count(*) FROM edges WHERE dst GLOB 'unresolved:*' GROUP BY path"
@@ -286,11 +281,11 @@ def summarize(
     result: ImpactOptions = {
         "totals": totals,
         "group_by": group_by,
-        "groups": groups,
+        "groups": [],
         "own_service_evidence": cite(
             {"facts": [fact for root in home if root in affected for fact in affected[root]["facts"]]}
         ),
-        "next_offset": offset + limit if offset + limit < count else None,
+        "next_offset": None,
         "complete": not reasons,
         "search_incomplete": reasons,
         "parse_errors": {
@@ -314,7 +309,47 @@ def summarize(
         compiler_gaps,
         change_evidence.visible_generation(db, metadata.get("generation")),
     )
-    return ImpactResult(**result, analysis=analysis)
+    common = ImpactResult(**result, analysis=analysis)
+    while True:
+        if group_by == "team":
+            groups = [
+                {
+                    "team": team,
+                    "service_count": len(entries),
+                    "services": sorted(entry["service"] for entry in entries)[:50],
+                    "files": len({path for entry in entries for path in entry["files"]}),
+                    "evidence": cite(min(entries, key=lambda e: (e["hops"], e["root"])), 2),
+                }
+                for team, entries in ordered_teams[offset : offset + limit]
+            ]
+        else:
+            groups = [
+                {
+                    "service": entry["service"],
+                    "root": entry["root"],
+                    "owners": sorted(entry["owners"]),
+                    "owner_source": entry["owner_source"],
+                    "hops": entry["hops"],
+                    "files": len(entry["files"]),
+                    "relations": sorted(entry["relations"]),
+                    "evidence": cite(entry),
+                }
+                for entry in ordered[offset : offset + limit]
+            ]
+            if detail == "files":
+                # Bound extra response size even for very large fan-out.
+                remaining = 2048
+                for group, entry in zip(groups, ordered[offset : offset + limit]):
+                    if len(entry["files"]) <= remaining:
+                        group["member_paths"] = sorted(entry["files"])
+                        remaining -= len(entry["files"])
+        page = deepcopy(common)
+        page["groups"] = groups
+        offset += limit
+        page["next_offset"] = offset if offset < count else None
+        yield page
+        if offset >= count:
+            return
 
 
 def impact_summary(
@@ -342,7 +377,10 @@ def impact_summary(
         marks = ",".join("?" * len(requested))
         visible = [
             p
-            for (p,) in db.execute(f"SELECT path FROM files WHERE path IN ({marks}) ORDER BY path", requested)
+            for (p,) in db.execute(
+                f"SELECT path FROM files WHERE path IN ({marks}) ORDER BY path",
+                requested,
+            )
         ]
         result = from_paths(db, visible, depth, group_by, offset, limit, suggest=True)
         result["unknown_paths"] = sorted(set(requested) - set(visible))
@@ -355,21 +393,8 @@ def impact_summary(
         append_removals(db, result, requested)
         return result
     if node or nodes is not None:
-        if nodes == []:
-            raise ValueError("Provide at least one node")
-        seeds = sorted(set(nodes or [node]))
-        # File placeholders are also sent for SCIP lookup. A file can be indexed
-        # without any SCIP occurrences, so check its existence separately.
-        unknown = []
-        for n in seeds:
-            if n.startswith("file:") and db.execute("SELECT 1 FROM files WHERE path=?", (n[5:],)).fetchone():
-                continue
-            elif not (
-                db.execute("SELECT 1 FROM edges WHERE src=? OR dst=? LIMIT 1", (n, n)).fetchone()
-                or db.execute("SELECT 1 FROM bindings WHERE node=? LIMIT 1", (n,)).fetchone()
-            ):
-                unknown.append(n)
-        known = len(unknown) < len(seeds)
+        selected = nodes if nodes is not None else [node]
+        return next(node_pages(db, selected, depth, group_by, offset, limit, detail))
     else:
         if path:
             origin = [path]
@@ -388,15 +413,46 @@ def impact_summary(
                     "Several folders use this service name. Choose a path or declare the services."
                 )
             known = bool(origin)
-        result = from_paths(db, origin if known else [], depth, group_by, offset, limit, suggest=bool(path))
+        result = from_paths(
+            db,
+            origin if known else [],
+            depth,
+            group_by,
+            offset,
+            limit,
+            suggest=bool(path),
+        )
         if path:
             append_removals(db, result, [path])
         return result
-    result = summarize(db, seeds, depth, group_by, offset, limit, detail=detail)
-    if unknown and known:
-        result["search_incomplete"].append("unknown_start")
-    result["unknown_nodes"] = unknown
-    return coverage(result, known, len(seeds), 0)
+
+
+def node_pages(
+    db, nodes, depth=8, group_by="service", offset=0, limit=50, detail=None
+) -> Iterator[ImpactResult]:
+    """Consume within one read transaction. Never retain results across requests."""
+    if limit < 1:
+        raise ValueError("Choose a positive page size.")
+    if not nodes:
+        raise ValueError("Provide at least one node")
+    seeds = sorted(set(nodes))
+    # File placeholders are also sent for SCIP lookup. A file can be indexed
+    # without any SCIP occurrences, so check its existence separately.
+    unknown = []
+    for n in seeds:
+        if n.startswith("file:") and db.execute("SELECT 1 FROM files WHERE path=?", (n[5:],)).fetchone():
+            continue
+        elif not (
+            db.execute("SELECT 1 FROM edges WHERE src=? OR dst=? LIMIT 1", (n, n)).fetchone()
+            or db.execute("SELECT 1 FROM bindings WHERE node=? LIMIT 1", (n,)).fetchone()
+        ):
+            unknown.append(n)
+    known = len(unknown) < len(seeds)
+    for result in _summary_pages(db, seeds, depth, group_by, offset, limit, detail=detail):
+        if unknown and known:
+            result["search_incomplete"].append("unknown_start")
+        result["unknown_nodes"] = list(unknown)
+        yield coverage(result, known, len(seeds), 0)
 
 
 def from_paths(db, paths, depth=8, group_by="service", offset=0, limit=50, *, suggest=False) -> ImpactResult:
