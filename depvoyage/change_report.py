@@ -323,9 +323,14 @@ def markdown(report: ReviewReport, *, provenance=False, scope_note=None, choices
     if not impact["groups"]:
         lines.append("No other visible service found.")
     if impact["next_offset"] is not None:
-        lines.append(
-            f"More results available. Continue with `impact_summary` at offset {impact['next_offset']}."
-        )
+        generation = impact["analysis"].get("generation")
+        if generation:
+            lines.append(
+                f"Continue with `impact_summary` at offset {impact['next_offset']} "
+                f"using `expected_generation` {code(generation)}. Restart if the snapshot changes."
+            )
+        else:
+            lines.append("More results available. Refresh and restart the review to verify page consistency.")
     lines += ["", "## Suggested tests", "", "No tests were run.", ""]
     tests = impact.get("tests", {})
     for test in tests.get("candidates", []):

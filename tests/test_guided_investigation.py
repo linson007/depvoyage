@@ -61,12 +61,15 @@ class InvestigationTests(unittest.TestCase):
         result = graph.run(self.db, "reconcile", **context, max_age_seconds=60)
         self.assertEqual(result["window"]["as_of"], context["as_of"])
         self.assertEqual(result["window"]["environment"], WMS["environment"])
-        self.assertEqual(self.call("next_investigation_step", after=third)["step"]["span"], CHILD)
+        cursor = dict(after=third, expected_generation=start["snapshot_info"]["generation"])
+        self.assertEqual(self.call("next_investigation_step", **cursor)["step"]["span"], CHILD)
         self.assertIsNone(self.call("next_investigation_step", after=CHILD)["step"])
         self.assertEqual(
             self.call("evaluate_hypothesis", span=third, mechanism="timeout")["verdict"], "observed_only"
         )
         self.index(dict(BASE, error=False))
+        with self.assertRaisesRegex(ValueError, "Restart"):
+            self.call("next_investigation_step", **cursor)
         with self.assertRaises(ValueError):
             self.call("next_investigation_step", after=third)
         self.assertEqual(self.call("explain_root_cause")["branches"], [])

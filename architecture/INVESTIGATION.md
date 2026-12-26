@@ -37,11 +37,14 @@ After indexing the warehouse example, run the following commands in the same she
 trace=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 span=2222222222222222
 .venv/bin/python -m depvoyage --db "$lab/db" explain_root_cause "$trace" staging
-.venv/bin/python -m depvoyage --db "$lab/db" start_investigation "$trace" staging
+queue=$(.venv/bin/python -m depvoyage --db "$lab/db" start_investigation "$trace" staging)
+generation=$(printf '%s' "$queue" | .venv/bin/python -c 'import json, sys; print(json.load(sys.stdin)["snapshot_info"]["generation"] or "")')
 .venv/bin/python -m depvoyage --db "$lab/db" trace_failure_cause "$trace" staging "$span"
 .venv/bin/python -m depvoyage --db "$lab/db" evaluate_hypothesis "$trace" staging "$span" timeout
-.venv/bin/python -m depvoyage --db "$lab/db" next_investigation_step "$trace" staging --after "$span"
+.venv/bin/python -m depvoyage --db "$lab/db" next_investigation_step "$trace" staging --after "$span" --expected_generation "$generation"
 ```
+
+For MCP, pass the same token as `expected_generation` alongside `after`. If the token is missing, refresh the index. If the graph or folder grants change, restart with `start_investigation` and choose a span from the new queue. The token protects the continuation only. Other commands read their own snapshots.
 
 Each step in `start_investigation.queue` and `next_investigation_step.step` includes an `observation_context` with the candidate service node, environment and span start time in UTC to microsecond precision. Verify the service name, add `max_age_seconds` and pass these arguments to [reconcile](CONTEXT.md#check-observation-freshness) if the tool is available. This is a separate read of imported call observations. An incident span alone does not supply an observed call. Later observations appear as future evidence relative to that span.
 

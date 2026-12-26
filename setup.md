@@ -26,7 +26,7 @@ For CI reviews, prefer `depvoyage-pr --summary-only` with the approved base, hea
 
 When asked to review files, call `index_status`, then `list_files` if available. Pass exact indexed paths to `impact_summary` using `path` for one file or `paths` for up to 100 files when supported. Inspect `analysis.indexed_at`, `analysis.working_tree`, `analysis.enabled_compilers` and `analysis.warnings` when available. Report unknown paths, incomplete results, visible parse errors even outside reached services, compiler gaps and unresolved calls. A complete traversal only covers indexed relationships. For an unchecked working tree, report that limitation and refresh an authorized managed workspace after edits. Verify citations with `file_at` using the returned digest as `revision_id`. Distinguish suggested tests from tests actually run.
 
-When reviewing modified or deleted files, check `removed_contracts` and `analysis.warnings`. Previous callers are historical leads. Verify them against the earlier revision. Compare `analysis.generation` across impact pages and repeat the review if it changes. For missing generations report unverified consistency.
+When reviewing modified or deleted files, check `removed_contracts` and `analysis.warnings`. Previous callers are historical leads. Verify them against the earlier revision. For tools that accept `expected_generation`, pass the first `snapshot_info.generation` when continuing with `offset` or `after`. Compare `analysis.generation` across legacy impact pages and repeat the review if it changes. For missing generations report unverified consistency.
 
 ## Choose the index scope
 

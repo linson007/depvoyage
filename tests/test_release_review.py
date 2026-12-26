@@ -25,6 +25,29 @@ class ReleaseReview(unittest.TestCase):
         self.db = sqlite3.connect(":memory:")
         self.addCleanup(self.db.close)
 
+    def test_every_paged_tool_rejects_a_generation_from_another_scope(self):
+        engine.index(self.db, self.root)
+        token = evidence.token(self.db)
+        graph.restrict(self.db, ["orders"])
+        cases = {
+            "workspace_report": {},
+            "list_symbols": {},
+            "impact_summary": {"paths": ["orders/api.py"]},
+            "package_usage": {"package": "npm:shop"},
+            "list_files": {},
+            "list_services": {},
+            "next_investigation_step": {"trace": "a" * 32, "environment": "prod", "after": "b" * 16},
+        }
+        paged = {
+            t["name"] for t in graph.TOOLS if {"offset", "after"} & t["inputSchema"]["properties"].keys()
+        }
+        self.assertEqual(paged, cases.keys())
+        for name, args in cases.items():
+            if "after" not in args:
+                args["offset"] = 1
+            with self.subTest(tool=name), self.assertRaisesRegex(ValueError, "Restart"):
+                graph.run(self.db, name, expected_generation=token, **args)
+
     def test_modes_and_generations(self):
         for repo in self.root.iterdir():
             commit(repo, 1700000000)

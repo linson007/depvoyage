@@ -57,6 +57,17 @@ class Reliability(unittest.TestCase):
         self.assertNotIn("cart/sub.py", kept)
         self.assertNotIn("orders/test.py", kept)
 
+    def test_draft_pins_impact_continuation_or_requests_refresh(self):
+        db, _ = self.build({"orders/pub.py": PUBLISH, "cart/sub.py": SUBSCRIBE})
+        report = change_report.build(db, ["orders/pub.py"])
+        report["impact"]["next_offset"] = 200
+        token = report["impact"]["analysis"]["generation"]
+        self.assertIn(f"offset 200 using `expected_generation` `{token}`", change_report.markdown(report))
+        report["impact"]["analysis"]["generation"] = None
+        draft = change_report.markdown(report)
+        self.assertIn("Refresh and restart", draft)
+        self.assertNotIn("offset 200", draft)
+
     def test_invisible_and_unparsed_subscribers(self):
         db, root = self.build({"orders/pub.py": PUBLISH, "cart/sub.py": SUBSCRIBE})
         paths = ["orders/pub.py"]

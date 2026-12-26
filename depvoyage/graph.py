@@ -684,7 +684,7 @@ TOOLS = [
     ),
     tool(
         investigation.next_investigation_step,
-        "Get the first review step or the one after a candidate span ID.",
+        "Get the first review step or the one after a candidate span ID. Pin the queue with expected_generation.",
         {**INCIDENT, "after": STRING},
         list(INCIDENT),
     ),
@@ -853,7 +853,7 @@ REVIEW_TOOLS = frozenset(
 )
 for entry in TOOLS:
     properties = entry["inputSchema"]["properties"]
-    if "offset" in properties:
+    if "offset" in properties or "after" in properties:
         properties["expected_generation"] = STRING
 
 COMPACT = frozenset(

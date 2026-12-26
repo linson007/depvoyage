@@ -1,5 +1,10 @@
 # Project updates
 
+## v1.1.2 · Consistent review pages · 26 December 2026
+
+- [Remote PR reports](architecture/ENTERPRISE.md#report-on-pull-requests) send the first snapshot generation on later pages and contract batches. They stop on conflicting generations or invalid offsets. Private review drafts explain how to continue a large result.
+- [Guided investigations](architecture/INVESTIGATION.md#guided-investigation) accept an optional generation with the candidate span ID. Restart the investigation if the index or folder grants change.
+
 ## v1.1.1 · Git coverage and Java review improvements · 26 December 2026
 
 - [Check changed Cucumber features](architecture/ENTERPRISE.md#check-cucumber-steps) against Java step definitions in a private PR report. The optional hints preserve the original path coverage and gate decision.

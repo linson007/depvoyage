@@ -116,8 +116,29 @@ def impact_pages(run, nodes, detail):
     offset = 0
     while offset is not None:
         page = run(nodes=nodes, offset=offset, limit=200, **detail)
+        following = page["next_offset"]
+        if following is not None and (
+            type(following) is not int or not offset < following <= offset + min(200, len(page["groups"]))
+        ):
+            raise ValueError("Invalid impact page offset. Restart the review.")
         yield page
-        offset = page["next_offset"]
+        offset = following
+
+
+def page_generation(page):
+    """Older registries may supply only the analysis token, or neither token."""
+    info = page.get("snapshot_info", {})
+    analysis = page.get("analysis", {})
+    if not isinstance(info, dict) or not isinstance(analysis, dict):
+        raise ValueError("Invalid impact snapshot metadata. Restart the review.")
+    generation = info.get("generation", analysis.get("generation"))
+    if analysis.get("generation", generation) != generation:
+        raise ValueError("Impact snapshot changed during review. Retry.")
+    if generation is not None and (
+        not isinstance(generation, str) or not generation.strip() or len(generation) > 512
+    ):
+        raise ValueError("Invalid impact snapshot generation. Restart the review.")
+    return generation
 
 
 def dependents(run, nodes, own, *, snapshot=None):
@@ -138,9 +159,14 @@ def dependents(run, nodes, own, *, snapshot=None):
     memberships = {}
     # The remote endpoint may run an older registry. Avoid requiring file
     # detail there and explicitly label aggregate-only merges.
-    detail = {"detail": "files"} if len(nodes) > BATCH and not getattr(run, "remote", False) else {}
+    is_remote = getattr(run, "remote", False)
+    options = {"detail": "files"} if len(nodes) > BATCH and not is_remote else {}
     for start in range(0, len(nodes), BATCH):
-        for page in impact_pages(run, nodes[start : start + BATCH], detail):
+        for page in impact_pages(run, nodes[start : start + BATCH], options):
+            generation = page_generation(page)
+            # The iterator reads these options again for the next page and batch.
+            if is_remote and page.get("snapshot_info", {}).get("generation"):
+                options["expected_generation"] = generation
             if snapshot is not None and not snapshot:
                 snapshot.update(page.get("snapshot_info", {}))
             notes.update(page["search_incomplete"])
@@ -149,8 +175,8 @@ def dependents(run, nodes, own, *, snapshot=None):
             compiler_gaps = max(compiler_gaps, page.get("analysis", {}).get("compiler_gaps", 0))
             snapshots.add(page.get("analysis", {}).get("indexed_at"))
             requests += 1
-            generations.add(page.get("analysis", {}).get("generation"))
-            if requests > 1 and getattr(run, "remote", False) and None in generations:
+            generations.add(generation)
+            if requests > 1 and is_remote and None in generations:
                 notes.add("unverified_snapshot")
             if len(snapshots) > 1 or len(generations) > 1:
                 raise ValueError("Impact snapshot changed during review. Retry.")

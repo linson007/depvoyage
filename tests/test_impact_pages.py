@@ -18,6 +18,70 @@ class ImpactPages(unittest.TestCase):
     def separate(self, **kw):
         return graph.run(self.db, "impact_summary", **kw)
 
+    def test_remote_pins_pages_and_later_batches(self):
+        calls = []
+
+        def run(**kw):
+            calls.append(kw)
+            return self.separate(**kw)
+
+        run.remote = True
+        snapshot = {}
+        with patch.object(pr_report, "BATCH", 1):
+            rows, _, *_ = pr_report.dependents(run, ["topic:orders", "topic:z"], set(), snapshot=snapshot)
+        self.assertEqual(len(rows), 451)
+        self.assertEqual([c["offset"] for c in calls], [0, 200, 400, 0])
+        self.assertNotIn("expected_generation", calls[0])
+        self.assertTrue(snapshot["generation"])
+        for call in calls[1:]:
+            self.assertEqual(call.get("expected_generation"), snapshot["generation"])
+
+    def test_remote_detects_conflicting_or_changed_snapshot_metadata(self):
+        def run(offset, **kw):
+            page = self.separate(offset=offset, **kw)
+            if snapshot_only:
+                del page["analysis"]["generation"]
+            if offset:
+                page["snapshot_info"]["generation"] = "different"
+            return page
+
+        run.remote = True
+        for snapshot_only in (False, True):
+            with (
+                self.subTest(snapshot_only=snapshot_only),
+                self.assertRaisesRegex(ValueError, "snapshot changed"),
+            ):
+                pr_report.dependents(run, ["topic:orders"], set())
+
+    def test_reject_invalid_continuation_before_requesting_another_page(self):
+        page = self.separate(nodes=["topic:orders"])
+        for invalid in (0, -1, True, "1", 201):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "offset"):
+                next(pr_report.impact_pages(lambda **kw: dict(page, next_offset=invalid), [], {}))
+
+    def test_legacy_analysis_only_checks_tokens_without_sending_new_arguments(self):
+        def run(**kw):
+            self.assertNotIn("expected_generation", kw)
+            page = self.separate(**kw)
+            del page["snapshot_info"]
+            if drift and kw["offset"]:
+                page["analysis"]["generation"] = "changed"
+            return page
+
+        run.remote = True
+        drift = False
+        rows, notes, *_ = pr_report.dependents(run, ["topic:orders"], set())
+        self.assertEqual(len(rows), 451)
+        self.assertNotIn("unverified_snapshot", notes)
+        drift = True
+        with self.assertRaisesRegex(ValueError, "snapshot changed"):
+            pr_report.dependents(run, ["topic:orders"], set())
+
+    def test_remote_rejects_invalid_generation(self):
+        for token in ("", "  ", 0, [], "x" * 513):
+            with self.subTest(token=token), self.assertRaisesRegex(ValueError, "Invalid"):
+                pr_report.page_generation({"snapshot_info": {"generation": token}})
+
     def test_node_and_team_pages(self):
         with self.db:
             self.db.execute("BEGIN")
